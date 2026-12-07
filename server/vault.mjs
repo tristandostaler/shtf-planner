@@ -181,15 +181,24 @@ const emit = () => bus.emit('change', { collections: ['vault', 'documents'], sou
 const cleanName = (n) => String(n || '').replace(/[\u0000-\u001f\u007f]/g, '').trim().slice(0, 300) || 'file';
 const cleanMime = (m) => (/^[\w.+-]+\/[\w.+-]+$/.test(String(m || '')) ? String(m).toLowerCase() : 'application/octet-stream');
 
-function checkDocument(id) {
-  if (id == null || id === '') return null;
-  const n = Number(id);
-  if (!Number.isInteger(n) || !getDb().prepare('SELECT 1 FROM documents WHERE id = ?').get(n)) throw err(`Document ${id} does not exist`);
-  return n;
+/** Validates a list of checklist document ids (a single id or null also works). */
+function checkDocuments(ids) {
+  const list = ids == null || ids === '' ? [] : Array.isArray(ids) ? ids : [ids];
+  if (list.length > 200) throw err('Link a file to at most 200 documents');
+  const out = [...new Set(list.map(Number))];
+  for (const n of out) if (!Number.isInteger(n) || !getDb().prepare('SELECT 1 FROM documents WHERE id = ?').get(n)) throw err(`Document ${n} does not exist`);
+  return out;
+}
+
+function setLinks(fileId, docIds) {
+  const db = getDb();
+  db.prepare('DELETE FROM vault_links WHERE file_id = ?').run(fileId);
+  const ins = db.prepare('INSERT INTO vault_links(file_id, document_id) VALUES (?, ?)');
+  for (const d of docIds) ins.run(fileId, d);
 }
 
 /** Adds a file (sealed). For Drive files, an existing copy with the same drive_id is replaced in place. */
-export function addFile({ name, mime, data, documentId = null, source = 'upload', driveId = null, driveVersion = null, driveFolder = null, path = null }, { quiet = false } = {}) {
+export function addFile({ name, mime, data, documentId = null, documentIds = null, source = 'upload', driveId = null, driveVersion = null, driveFolder = null, path = null }, { quiet = false } = {}) {
   const buf = Buffer.isBuffer(data) ? data : Buffer.from(data || '');
   if (!buf.length) throw err('That file is empty');
   if (buf.length > MAX_FILE_BYTES) throw err(`Files can be at most ${MAX_FILE_BYTES / 1024 / 1024} MB`, 413);
@@ -197,7 +206,7 @@ export function addFile({ name, mime, data, documentId = null, source = 'upload'
   const meta = seal(Buffer.from(JSON.stringify({ name: cleanName(name), mime: cleanMime(mime), ...(path ? { path: String(path).slice(0, 1000) } : {}) })), pub);
   const sealed = seal(buf, pub);
   const db = getDb();
-  const doc = checkDocument(documentId);
+  const docs = checkDocuments(documentIds ?? documentId);
   const existing = driveId ? db.prepare('SELECT id FROM vault_files WHERE drive_id = ?').get(driveId) : null;
   let id;
   if (existing) {
@@ -205,21 +214,28 @@ export function addFile({ name, mime, data, documentId = null, source = 'upload'
       .run(buf.length, meta, sealed, driveVersion, driveFolder, existing.id);
     id = existing.id;
   } else {
-    id = Number(db.prepare('INSERT INTO vault_files(document_id, source, size, meta, data, drive_id, drive_version, drive_folder) VALUES (?,?,?,?,?,?,?,?)')
-      .run(doc, source, buf.length, meta, sealed, driveId, driveVersion, driveFolder).lastInsertRowid);
+    id = Number(db.prepare('INSERT INTO vault_files(source, size, meta, data, drive_id, drive_version, drive_folder) VALUES (?,?,?,?,?,?,?)')
+      .run(source, buf.length, meta, sealed, driveId, driveVersion, driveFolder).lastInsertRowid);
+    if (docs.length) setLinks(id, docs);
   }
   if (!quiet) emit();
   return { id, size: buf.length };
 }
 
-const linked = 'CASE WHEN document_id IN (SELECT id FROM documents) THEN document_id END';
+/** { [fileId]: [documentId, …] } for documents that still exist. */
+function linksByFile() {
+  const out = {};
+  for (const r of getDb().prepare('SELECT file_id f, document_id d FROM vault_links WHERE document_id IN (SELECT id FROM documents) ORDER BY document_id').all()) (out[r.f] ||= []).push(r.d);
+  return out;
+}
 
 /** File list with names: needs an unlocked key. */
 export function listFiles(priv) {
-  return getDb().prepare(`SELECT id, ${linked} document_id, source, size, meta, drive_id, drive_folder, drive_missing, created_at, updated_at FROM vault_files ORDER BY id DESC`).all().map((r) => {
+  const links = linksByFile();
+  return getDb().prepare(`SELECT id, source, size, meta, drive_id, drive_folder, drive_missing, created_at, updated_at FROM vault_files ORDER BY id DESC`).all().map((r) => {
     let m = {};
     try { m = JSON.parse(unseal(r.meta, priv).toString('utf8')); } catch { m = { name: '(unreadable)', mime: 'application/octet-stream' }; }
-    return { id: r.id, document_id: r.document_id, source: r.source, size: r.size, name: m.name, mime: m.mime, path: m.path || null, from_drive: !!r.drive_id, drive_folder: r.drive_folder || null, drive_missing: !!r.drive_missing, created_at: r.created_at, updated_at: r.updated_at };
+    return { id: r.id, document_ids: links[r.id] || [], source: r.source, size: r.size, name: m.name, mime: m.mime, path: m.path || null, from_drive: !!r.drive_id, drive_folder: r.drive_folder || null, drive_missing: !!r.drive_missing, created_at: r.created_at, updated_at: r.updated_at };
   });
 }
 
@@ -230,9 +246,12 @@ export function readFile(id, priv) {
   return { name: m.name, mime: m.mime, data: unseal(r.data, priv) };
 }
 
-export function linkFile(id, documentId) {
-  const info = getDb().prepare(`UPDATE vault_files SET document_id = ?, updated_at = strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id = ?`).run(checkDocument(documentId), Number(id));
-  if (!info.changes) throw err('File not found', 404);
+/** Sets the checklist documents a file backs up (replaces the previous list; [] unlinks). */
+export function linkFile(id, documentIds) {
+  const docs = checkDocuments(documentIds);
+  const fileId = Number(id);
+  if (!getDb().prepare('SELECT 1 FROM vault_files WHERE id = ?').get(fileId)) throw err('File not found', 404);
+  tx(() => setLinks(fileId, docs));
   emit();
   return { ok: true };
 }
@@ -247,7 +266,7 @@ export function deleteFile(id) {
 /** { [documentId]: number of vault files }, only for documents that still exist. Needs no password. */
 export function filesByDocument() {
   const out = {};
-  for (const r of getDb().prepare('SELECT document_id d, COUNT(*) n FROM vault_files WHERE document_id IN (SELECT id FROM documents) GROUP BY document_id').all()) out[r.d] = r.n;
+  for (const r of getDb().prepare('SELECT document_id d, COUNT(*) n FROM vault_links WHERE document_id IN (SELECT id FROM documents) GROUP BY document_id').all()) out[r.d] = r.n;
   return out;
 }
 

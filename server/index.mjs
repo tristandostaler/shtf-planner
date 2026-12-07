@@ -206,7 +206,7 @@ app.delete('/api/vault', wrap((req) => {
 app.post('/api/vault/files', express.raw({ type: () => true, limit: vault.MAX_FILE_BYTES }), wrap((req) => {
   let name = 'file';
   try { name = decodeURIComponent(req.get('x-file-name') || 'file'); } catch {}
-  return vault.addFile({ name, mime: req.get('content-type'), data: Buffer.isBuffer(req.body) ? req.body : null, documentId: req.query.document_id || null });
+  return vault.addFile({ name, mime: req.get('content-type'), data: Buffer.isBuffer(req.body) ? req.body : null, documentIds: req.query.document_id ? String(req.query.document_id).split(',') : null });
 }));
 app.get('/api/vault/files', wrap((req, res) => { noStore(res); return vault.listFiles(vault.requireKey(vaultToken(req))); }));
 app.get('/api/vault/files/:id', wrap((req, res) => {
@@ -217,7 +217,7 @@ app.get('/api/vault/files/:id', wrap((req, res) => {
   res.setHeader('X-File-Type', f.mime);
   res.send(f.data);
 }));
-app.patch('/api/vault/files/:id', wrap((req) => { vault.requireKey(vaultToken(req)); return vault.linkFile(req.params.id, req.body?.document_id ?? null); }));
+app.patch('/api/vault/files/:id', wrap((req) => { vault.requireKey(vaultToken(req)); return vault.linkFile(req.params.id, req.body?.document_ids ?? req.body?.document_id ?? []); }));
 app.delete('/api/vault/files/:id', wrap((req) => { vault.requireKey(vaultToken(req)); return vault.deleteFile(req.params.id); }));
 app.put('/api/vault/drive', wrap((req) => gdrive.connect(req.body || {})));
 app.delete('/api/vault/drive', wrap(() => gdrive.disconnect()));

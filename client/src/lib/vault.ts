@@ -41,9 +41,9 @@ export async function lockVault() { await call('/lock', { body: {} }).catch(() =
 export async function changeVaultPassword(oldPassword: string, newPassword: string) { token = (await call('/password', { body: { oldPassword, newPassword } })).token; await loadVault(); }
 export async function eraseVault() { await call('', { method: 'DELETE', body: { confirm: 'DELETE' } }); token = ''; await loadVault(); }
 
-export type VaultFile = { id: number; document_id: number | null; source: string; size: number; name: string; mime: string; path: string | null; from_drive: boolean; drive_folder: string | null; drive_missing: boolean; created_at: string; updated_at: string };
+export type VaultFile = { id: number; document_ids: number[]; source: string; size: number; name: string; mime: string; path: string | null; from_drive: boolean; drive_folder: string | null; drive_missing: boolean; created_at: string; updated_at: string };
 export const listVaultFiles = () => call<VaultFile[]>('/files');
-export const linkVaultFile = (id: number, document_id: number | null) => call(`/files/${id}`, { method: 'PATCH', body: { document_id } });
+export const linkVaultFile = (id: number, document_ids: number[]) => call(`/files/${id}`, { method: 'PATCH', body: { document_ids } });
 export const deleteVaultFile = (id: number) => call(`/files/${id}`, { method: 'DELETE' });
 
 /** Uploads need no password: files are encrypted for the vault as they arrive. */

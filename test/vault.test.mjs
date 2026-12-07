@@ -142,7 +142,7 @@ test('google drive: folder is synced into the vault, only changes are downloaded
   assert.deepEqual([r2.added, r2.updated, r2.unchanged, r2.missing], [0, 1, 1, 1]);
   assert.equal(downloads, 1, 'unchanged files are not downloaded again');
   const after2 = vault.listFiles(vault.requireKey(token));
-  assert.equal(after2.find((f) => f.id === policy.id).document_id, doc.id);
+  assert.deepEqual(after2.find((f) => f.id === policy.id).document_ids, [doc.id]);
   assert.equal(vault.readFile(policy.id, vault.requireKey(token)).data.toString(), 'home insurance policy v2');
   assert.ok(after2.find((f) => f.name === 'passport.pdf').drive_missing, 'files removed from Drive are kept, flagged');
   assert.ok(calc.hasDigitalBackup(doc));
@@ -196,6 +196,41 @@ test('google drive: a 1.3.0 single-folder connection is upgraded', async () => {
   gdrive.disconnect();
   assert.equal(gdrive.status().connected, false);
   assert.ok(vault.listFiles(vault.requireKey(token)).length >= 4, 'disconnecting keeps the files');
+});
+
+test('vault: one file can back up several documents', async () => {
+  const c = () => ({ source: 'user', batch: crud.newBatch() });
+  const docs = ['Emergency contact list', 'Medication list', 'Blood types'].map((name) => crud.create('documents', { name, category: 'Contacts' }, c()));
+  const ids = docs.map((d) => d.id);
+  const { id } = vault.addFile({ name: 'ready-to-print.pdf', mime: 'application/pdf', data: Buffer.from('all the info'), documentIds: ids.slice(0, 2) });
+  const file = () => vault.listFiles(vault.requireKey(token)).find((f) => f.id === id);
+  assert.deepEqual(file().document_ids, ids.slice(0, 2));
+
+  vault.linkFile(id, ids);
+  assert.deepEqual(file().document_ids, ids);
+  for (const d of docs) assert.ok(calc.hasDigitalBackup(d), `${d.name} counts as backed up`);
+  assert.throws(() => vault.linkFile(id, [ids[0], 99999]), /does not exist/);
+  assert.deepEqual(file().document_ids, ids, 'a bad id changes nothing');
+
+  // Deleting one checklist document drops only that link; undo brings it back.
+  const del = crud.newBatch();
+  crud.remove('documents', ids[1], { source: 'user', batch: del });
+  assert.deepEqual(file().document_ids, [ids[0], ids[2]]);
+  crud.undoBatch(del);
+  assert.deepEqual(file().document_ids, ids);
+
+  vault.linkFile(id, []);
+  assert.deepEqual(file().document_ids, []);
+  assert.ok(!calc.hasDigitalBackup(docs[2]));
+
+  // A 1.4.0 database (single vault_files.document_id) is moved into the link table on start.
+  const db = await import('../server/db.mjs');
+  db.getDb().prepare('UPDATE vault_files SET document_id = ? WHERE id = ?').run(ids[2], id);
+  db.openDb();
+  assert.deepEqual(file().document_ids, [ids[2]]);
+  assert.equal(db.getDb().prepare('SELECT document_id FROM vault_files WHERE id = ?').get(id).document_id, null);
+  vault.deleteFile(id);
+  assert.equal(db.getDb().prepare('SELECT COUNT(*) n FROM vault_links WHERE file_id = ?').get(id).n, 0, 'links go with the file');
 });
 
 test('vault: erasing removes files and keys', () => {

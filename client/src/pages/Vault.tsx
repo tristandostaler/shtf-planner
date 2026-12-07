@@ -2,9 +2,9 @@ import { useEffect, useRef, useState } from 'react';
 import { Vault as VaultIcon, LockKeyhole, LockKeyholeOpen, Upload, Download, Eye, Trash2, RefreshCw, Cloud, Link2, KeyRound, AlertTriangle, Loader2, FolderOpen, Plus, ExternalLink } from 'lucide-react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { useRows } from '../lib/store';
-import { PageHead, Empty, Bar, toast, toastError, confirmDialog, Modal, Switch } from '../components/ui';
+import { PageHead, Empty, Bar, toast, toastError, confirmDialog, Modal, Switch, SearchBox, Check } from '../components/ui';
 import { usePageContext } from '../App';
-import { relDate } from '../lib/format';
+import { relDate, groupBy, DOC_EMOJI } from '../lib/format';
 import {
   useVault, loadVault, setupVault, unlockVault, lockVault, changeVaultPassword, eraseVault, listVaultFiles, linkVaultFile, deleteVaultFile,
   uploadToVault, downloadVaultFile, viewVaultFile, connectDrive, disconnectDrive, addDriveFolder, removeDriveFolder, syncDrive, fmtBytes, type VaultFile,
@@ -209,16 +209,67 @@ function DriveCard() {
   );
 }
 
+/** Choose every checklist document a file backs up (a combined print-out can cover many). */
+function LinkPicker({ file, onClose }: { file: VaultFile; onClose: () => void }) {
+  const docs = useRows('documents');
+  const [sel, setSel] = useState<Set<number>>(new Set(file.document_ids));
+  const [q, setQ] = useState('');
+  const [busy, setBusy] = useState(false);
+  const shown = docs.filter((d: any) => !q || `${d.name} ${d.category}`.toLowerCase().includes(q.toLowerCase()));
+  const groups = groupBy(shown, (d: any) => d.category);
+  const flip = (id: number) => setSel((s) => { const n = new Set(s); if (n.has(id)) n.delete(id); else n.add(id); return n; });
+  const setMany = (ids: number[], on: boolean) => setSel((s) => { const n = new Set(s); for (const id of ids) { if (on) n.add(id); else n.delete(id); } return n; });
+  const save = async () => {
+    setBusy(true);
+    try { await linkVaultFile(file.id, [...sel]); await loadVault(); toast(sel.size ? `Backs up ${sel.size} document${sel.size === 1 ? '' : 's'}` : 'Unlinked'); onClose(); } catch (e) { toastError(e); } finally { setBusy(false); }
+  };
+  return (
+    <Modal title={<>What does “{file.name}” back up?</>} onClose={onClose}
+      footer={<>
+        <span className="small muted grow">{sel.size} selected</span>
+        {sel.size > 0 && <button className="btn ghost" onClick={() => setSel(new Set())}>Clear</button>}
+        <button className="btn primary" disabled={busy} onClick={save}>{busy ? <Loader2 size={16} className="spin" /> : null} Save</button>
+      </>}>
+      <div className="col" style={{ gap: 12 }}>
+        <p className="small muted">Tick every document this file is a copy of. Each one then counts as backed up digitally.</p>
+        <div className="row"><SearchBox value={q} onChange={setQ} placeholder="Filter documents…" /></div>
+        {docs.length === 0 && <p className="small">No documents on the checklist yet. Add them on the <Link to="/documents" style={{ color: 'var(--accent)' }}>Documents</Link> page.</p>}
+        <div className="card flush">
+          {[...groups.entries()].map(([g, rows]) => {
+            const ids = rows.map((d: any) => d.id);
+            const all = ids.every((id) => sel.has(id));
+            return (
+              <div key={g}>
+                <div className="group-head">{DOC_EMOJI[g]} {g}
+                  <button type="button" className="btn sm ghost" style={{ marginLeft: 'auto', height: 24 }} onClick={() => setMany(ids, !all)}>{all ? 'None' : 'All'}</button>
+                </div>
+                {rows.map((d: any) => (
+                  <div key={d.id} className="item-row" style={{ cursor: 'pointer' }} onClick={() => flip(d.id)}>
+                    <Check on={sel.has(d.id)} onChange={() => flip(d.id)} label={d.name} />
+                    <span className="grow">{d.name}</span>
+                    {d.priority === 'critical' && <span className="badge red">critical</span>}
+                  </div>
+                ))}
+              </div>
+            );
+          })}
+        </div>
+      </div>
+    </Modal>
+  );
+}
+
 function FileList({ docFilter }: { docFilter: number | null }) {
   const v = useVault();
   const docs = useRows('documents');
   const [files, setFiles] = useState<VaultFile[] | null>(null);
+  const [picking, setPicking] = useState<VaultFile | null>(null);
   const load = () => listVaultFiles().then(setFiles).catch((e) => { setFiles(null); if (e.code !== 'VAULT_LOCKED') toastError(e); });
   // Reload when the vault changes (uploads, Drive sync, other devices).
   useEffect(() => { if (v?.unlocked) load(); }, [v?.unlocked, v?.files, v?.bytes, JSON.stringify(v?.byDocument), v?.drive?.lastSuccessAt]);
   if (!files) return <div className="card"><Loader2 size={16} className="spin" /> Decrypting…</div>;
-  const docName = (id: number | null) => docs.find((d: any) => d.id === id)?.name;
-  const shown = docFilter ? files.filter((f) => f.document_id === docFilter) : files;
+  const docName = (id: number) => docs.find((d: any) => d.id === id)?.name;
+  const shown = docFilter ? files.filter((f) => f.document_ids.includes(docFilter)) : files;
   const act = (fn: () => Promise<any>) => fn().catch(toastError);
   const remove = async (f: VaultFile) => {
     if (!(await confirmDialog(`Delete “${f.name}” from the vault?`, { danger: true, ok: 'Delete', detail: f.from_drive && !f.drive_missing ? 'It is still in Google Drive, so the next sync brings it back. Remove it from the Drive folder to keep it out.' : 'This copy cannot be recovered.' }))) return;
@@ -239,19 +290,18 @@ function FileList({ docFilter }: { docFilter: number | null }) {
               <span>{relDate(f.updated_at.slice(0, 10))}</span>
             </div>
           </div>
-          <select className="select sm" style={{ width: 210, height: 32 }} aria-label="Checklist document" value={f.document_id ?? ''}
-            onChange={(e) => act(async () => { await linkVaultFile(f.id, e.target.value ? Number(e.target.value) : null); await loadVault(); })}>
-            <option value="">Not linked to a document</option>
-            {docs.map((d: any) => <option key={d.id} value={d.id}>{d.name}</option>)}
-          </select>
+          <button className="btn sm" style={{ maxWidth: 240 }} onClick={() => setPicking(f)} title="Choose the checklist documents this file backs up">
+            <Link2 size={14} /> <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{f.document_ids.length === 0 ? 'Link to documents' : f.document_ids.length === 1 ? docName(f.document_ids[0]) : `Backs up ${f.document_ids.length} documents`}</span>
+          </button>
           <div className="row" style={{ gap: 6 }}>
             {viewable(f.mime) && <button className="btn icon sm" title="Open" aria-label={`Open ${f.name}`} onClick={() => act(() => viewVaultFile(f))}><Eye size={15} /></button>}
             <button className="btn icon sm" title="Download" aria-label={`Download ${f.name}`} onClick={() => act(() => downloadVaultFile(f))}><Download size={15} /></button>
             <button className="btn icon sm danger" title="Delete" aria-label={`Delete ${f.name}`} onClick={() => remove(f)}><Trash2 size={15} /></button>
           </div>
-          {docFilter == null && f.document_id && <div className="tiny muted" style={{ width: '100%' }}>Backs up: {docName(f.document_id)}</div>}
+          {f.document_ids.length > 1 && <div className="tiny muted" style={{ width: '100%' }}>Backs up: {f.document_ids.map(docName).filter(Boolean).join(' · ')}</div>}
         </div>
       ))}
+      {picking && <LinkPicker file={picking} onClose={() => { setPicking(null); load(); }} />}
     </div>
   );
 }

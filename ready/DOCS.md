@@ -33,7 +33,7 @@ there and can only be opened with your vault password. The JSON export does not 
 
 Open **Document vault** in the sidebar and choose a vault password (separate from Home Assistant). Add scans or photos
 of passports, insurance policies, prescriptions and so on, either there or with the upload button on a document in
-**Documents**. A file linked to a document counts as its digital backup. Adding files does not need the password;
+**Documents**. A file can be linked to several documents (a single print-out with your contacts and medical lists, say); each linked document counts as backed up digitally. Adding files does not need the password;
 opening, downloading or deleting them does. The vault locks itself after 10 idle minutes. **A lost vault password
 cannot be recovered.**
 

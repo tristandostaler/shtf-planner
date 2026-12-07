@@ -12,7 +12,7 @@ A self-hosted planner for getting a household ready for anything from a weekend 
 | **Supplies** | Inventory with quantities, targets, calories, liters, battery types, locations and expiry dates. **Scan photo**: snap your shelves or gear and the assistant identifies the items (counts, expiry dates it can read), updates your inventory and suggests what's missing |
 | **Lists & kits** | Go-bags, car kits, first aid, EDC, pet, baby and more, per person; "Inspected today", duplicate, uncheck all |
 | **Documents** | 34 recommended documents to print, keep in the go-bag and back up digitally |
-| **Document vault** | Encrypted copies of your documents, readable only with a vault password. A file linked to a checklist document counts as its digital backup. Optional **Google Drive sync** copies one or more shared folders into the vault on a schedule for an offline backup |
+| **Document vault** | Encrypted copies of your documents, readable only with a vault password. A file can be linked to several checklist documents (one combined print-out can cover many), and each one counts as backed up digitally. Optional **Google Drive sync** copies one or more shared folders into the vault on a schedule for an offline backup |
 | **Power & batteries** | Batteries needed per type from your devices and target days; generator fuel |
 | **Cash** | Stashes and a cash goal |
 | **Comms** | PACE plan, contacts (ICE, radio), meeting points |

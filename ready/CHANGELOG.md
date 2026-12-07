@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.5.0
+
+- A file in the document vault can now back up several checklist documents, for example one ready-to-print Google Doc that holds your contact list, medication list and medical records. Click the link button on a file (it shows **Link to documents** or the documents it covers) and tick every document it contains; each **All** button ticks a whole category. Every ticked document counts as backed up digitally.
+- Files you already linked keep their link when you update.
+
 ## 1.4.0
 
 - Google Drive sync now handles several folders. Under **Document vault → Google Drive sync**, share another folder with the same service account and paste its link in **Add a folder**. Each folder shows how many files it has, when it last synced and any problem reading it; one folder failing no longer stops the others.

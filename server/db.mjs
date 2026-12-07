@@ -93,11 +93,21 @@ function migrate() {
     );
     CREATE INDEX IF NOT EXISTS vault_files_document ON vault_files(document_id);
     CREATE UNIQUE INDEX IF NOT EXISTS vault_files_drive ON vault_files(drive_id) WHERE drive_id IS NOT NULL;
+    -- Which checklist documents a vault file backs up (one file can cover several).
+    CREATE TABLE IF NOT EXISTS vault_links (
+      file_id INTEGER NOT NULL REFERENCES vault_files(id) ON DELETE CASCADE,
+      document_id INTEGER NOT NULL,
+      PRIMARY KEY (file_id, document_id)
+    );
+    CREATE INDEX IF NOT EXISTS vault_links_document ON vault_links(document_id);
   `);
 
   // Columns added to vault_files after 1.3.0.
   const vaultCols = new Set(db.prepare('PRAGMA table_info(vault_files)').all().map((r) => r.name));
   if (!vaultCols.has('drive_folder')) db.exec('ALTER TABLE vault_files ADD COLUMN drive_folder TEXT');
+  // Up to 1.4.0 a file linked to one document through vault_files.document_id: move those links (once).
+  db.exec(`INSERT OR IGNORE INTO vault_links(file_id, document_id) SELECT id, document_id FROM vault_files WHERE document_id IS NOT NULL;
+    UPDATE vault_files SET document_id = NULL WHERE document_id IS NOT NULL;`);
 
   for (const [name, c] of Object.entries(collections)) {
     db.exec(`CREATE TABLE IF NOT EXISTS ${name} (
