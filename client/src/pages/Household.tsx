@@ -3,7 +3,7 @@ import { Plus, Pencil, Users, Sparkles, Pill } from 'lucide-react';
 import { useRows, useSettings, useMeta, saveSettings, useDashboard } from '../lib/store';
 import { PageHead, Empty, toast, toastError } from '../components/ui';
 import { RecordForm } from '../components/RecordForm';
-import { KIND_EMOJI, fmtNum, fmtVolume } from '../lib/format';
+import { KIND_EMOJI, fmtNum, fmtVolume, ageLabel } from '../lib/format';
 import { askAssistant, usePageContext } from '../App';
 
 export function SettingField({ k, label, type = 'text', options, hint, suffix, normalize }: { k: string; label: string; type?: string; options?: string[]; hint?: string; suffix?: string; normalize?: (v: string) => string }) {
@@ -65,19 +65,23 @@ export default function Household() {
         <div className="grid auto">
           {members.map((m: any) => {
             const d = meta.kindDefaults[m.kind] || meta.kindDefaults.adult;
+            const mn = n?.household.memberNeeds?.[m.id];
+            const kind: string = mn?.kind || m.kind;
+            const kcal = mn?.kcal ?? (m.calories_per_day || d.kcal);
+            const water = mn?.waterL ?? (m.water_l_per_day || d.water * climate);
             return (
               <div key={m.id} className="card link" onClick={() => setEdit(m)}>
                 <div className="row">
-                  <div className="icon-tile lg">{KIND_EMOJI[m.kind] || '🧑'}</div>
+                  <div className="icon-tile lg">{KIND_EMOJI[kind] || '🧑'}</div>
                   <div className="grow">
                     <h3>{m.name}</h3>
-                    <div className="small muted">{m.kind.replace('_', ' ')}{m.age ? ` · ${m.age} yrs` : ''}{m.blood_type ? ` · ${m.blood_type}` : ''}</div>
+                    <div className="small muted">{kind.replace('_', ' ')}{ageLabel(m) ? ` · ${ageLabel(m)}` : ''}{m.weight_kg ? ` · ${fmtNum(m.weight_kg, 1)} kg` : ''}{m.blood_type ? ` · ${m.blood_type}` : ''}</div>
                   </div>
                   <button className="icon-btn" aria-label="Edit"><Pencil size={16} /></button>
                 </div>
                 <div className="row mt-16" style={{ gap: 18 }}>
-                  <div className="stat"><div className="k">kcal/day</div><div className="num strong">{fmtNum(m.calories_per_day || d.kcal, 0)}</div></div>
-                  <div className="stat"><div className="k">water/day</div><div className="num strong">{fmtVolume(m.water_l_per_day || d.water * climate, s.units)}</div></div>
+                  <div className="stat"><div className="k">kcal/day</div><div className="num strong">{fmtNum(kcal, 0)}</div>{mn && <div className="small muted">{mn.kcalBasis === 'formula' ? 'from weight' : mn.kcalBasis === 'override' ? 'set by hand' : 'add a weight'}</div>}</div>
+                  <div className="stat"><div className="k">water/day</div><div className="num strong">{fmtVolume(water, s.units)}</div></div>
                 </div>
                 {(m.medications || m.medical || m.allergies) && (
                   <div className="col mt-16" style={{ gap: 4 }}>
@@ -105,7 +109,9 @@ export default function Household() {
       </div>
 
       {edit && <RecordForm collection="members" record={edit.id ? edit : undefined} onClose={() => setEdit(null)}
-        fields={['name', 'kind', 'age', 'blood_type', 'medications', 'medical', 'allergies', 'calories_per_day', 'water_l_per_day', 'notes']} />}
+        fields={['name', 'kind', 'birth_date', ...(edit.age && !edit.birth_date ? ['age'] : []), 'sex', 'weight_kg', 'activity', 'blood_type', 'medications', 'medical', 'allergies', 'calories_per_day', 'water_l_per_day', 'notes']}
+        visible={(f, draft) => f !== 'sex' || !['dog', 'cat', 'other_pet'].includes(draft.kind)}
+        hints={{ weight_kg: 'Daily calories are calculated from weight, age and activity. Leave empty to use a typical value.', birth_date: 'Age is worked out from this. An estimate is fine for a rescue pet.', calories_per_day: 'Only to override the calculated value.' }} />}
     </div>
   );
 }

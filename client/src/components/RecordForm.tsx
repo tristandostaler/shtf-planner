@@ -6,7 +6,7 @@ import { createRow, updateRow, deleteRow, useMeta } from '../lib/store';
 const LABELS: Record<string, string> = {
   qty: 'Quantity', target_qty: 'Target quantity', calories_per_unit: 'Calories per unit (kcal)', volume_l: 'Liters per unit',
   battery_type: 'Battery type', expiry_date: 'Expiry date', purchased_date: 'Purchased', cost_per_unit: 'Cost per unit',
-  calories_per_day: 'Calories / day', water_l_per_day: 'Water / day (L)', blood_type: 'Blood type', duration_days: 'Self-sufficient for (days)',
+  birth_date: 'Date of birth', weight_kg: 'Weight (kg)', calories_per_day: 'Calories / day (override)', water_l_per_day: 'Water / day (L)', blood_type: 'Blood type', duration_days: 'Self-sufficient for (days)',
   in_go_bag: 'Copy in go-bag', digital_backup: 'Encrypted digital backup', last_reviewed: 'Last reviewed', is_ice: 'ICE contact (in case of emergency)',
   alt_phone: 'Alternate phone', distance_km: 'Distance (km)', interval_days: 'Repeat every (days)', due_date: 'Due date', last_done: 'Last done',
   target_level: 'Target level (0–5)', level: 'Current level (0–5)', last_practiced: 'Last practiced', batteries_per_set: 'Batteries per set',

@@ -21,6 +21,21 @@ export function fmtKcal(n: number) {
   return `${fmtNum(n, 0)} kcal`;
 }
 
+/** Age text from a birth date ("5 mo", "3 yrs"), falling back to the legacy whole-years age. */
+export function ageLabel(m: { birth_date?: string | null; age?: number | null }) {
+  const b = /^(\d{4})-(\d{2})-(\d{2})$/.exec(m.birth_date || '');
+  let months: number | null = null;
+  if (b) {
+    const n = new Date();
+    months = (n.getFullYear() - +b[1]) * 12 + (n.getMonth() + 1 - +b[2]) - (n.getDate() < +b[3] ? 1 : 0);
+    if (months < 0) months = null;
+  }
+  if (months == null) return m.age ? `${m.age} yrs` : '';
+  if (months < 24) return `${months} mo`;
+  const y = Math.floor(months / 12);
+  return `${y} yrs`;
+}
+
 export const todayStr = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
 
 export function daysUntil(date?: string | null) {

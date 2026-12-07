@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.7.0
+
+- **Age comes from the date of birth.** Household members now have a **Date of birth** instead of a typed-in age. Their age, and for people their life stage (infant, child, teen, adult, senior), is worked out from it and stays correct as time passes. An estimated date is fine for a rescue pet. Members you already added keep their age until you enter a birth date.
+- **Calories come from weight.** Enter a member's weight (kg) and Ready calculates their daily calories instead of using one number per kind. People use the Schofield equations (WHO/FAO) from weight, age and sex, times an activity level; babies under a year use the IOM infant formula. Dogs and cats use the standard veterinary formula (70 × kg^0.75) with puppy, kitten and activity adjustments. Other pets get a rough mammal estimate; set the calories by hand for birds, reptiles and the like. Without a weight nothing changes, and a calories value you set yourself still wins.
+- Each member card says whether the calories are calculated, set by hand or a default, and shows the weight and age.
+
 ## 1.6.0
 
 - **Power stations and home batteries** (Power & batteries page): add big batteries like EcoFlow DELTA or RIVER units, Jackery, Bluetti or Anker SOLIX. Pick a model to fill in its capacity and output, or enter your own, then list the appliances you would run (**Add common appliances** gives a fridge, router, CPAP and more). Ready shows how many days your stored power lasts for essentials and for everything, how much solar panels add back each day (set your peak sun hours there or on the Settings page), and warns when an appliance or everything at once is more than a station can deliver.

@@ -1,6 +1,7 @@
 import { getDb } from './db.mjs';
 import { getSettings, list, today, addDays } from './crud.mjs';
 import { filesByDocument } from './vault.mjs';
+import { memberKcal } from './nutrition.mjs';
 
 /** A document has a digital backup when it is ticked, or when a copy is stored in the vault. */
 export const hasDigitalBackup = (d, inVault = filesByDocument()) => !!d.digital_backup || (inVault[d.id] || 0) > 0;
@@ -36,14 +37,21 @@ export function householdProfile() {
   const settings = getSettings();
   const members = list('members');
   const climate = CLIMATE_WATER[settings.climate] ?? 1;
+  const at = today();
   let kcal = 0, water = 0, people = 0, pets = 0;
+  const memberNeeds = {};
   for (const m of members) {
-    const d = KIND_DEFAULTS[m.kind] || KIND_DEFAULTS.adult;
-    kcal += m.calories_per_day || d.kcal;
-    water += (m.water_l_per_day || d.water) * (m.water_l_per_day ? 1 : climate);
-    d.person ? people++ : pets++;
+    // A person's life stage follows their birth date; pets keep their kind.
+    const base = KIND_DEFAULTS[m.kind] || KIND_DEFAULTS.adult;
+    const k = memberKcal(m, base.kcal, at);
+    const d = base.person ? KIND_DEFAULTS[k.kind] || base : base;
+    const w = round((m.water_l_per_day || d.water) * (m.water_l_per_day ? 1 : climate), 2);
+    kcal += k.kcal;
+    water += w;
+    base.person ? people++ : pets++;
+    memberNeeds[m.id] = { kind: k.kind, ageMonths: k.ageMonths, kcal: k.kcal, kcalBasis: k.basis, waterL: w };
   }
-  return { settings, members, people, pets, kcalPerDay: kcal, waterLPerDay: round(water, 2) };
+  return { settings, members, memberNeeds, people, pets, kcalPerDay: kcal, waterLPerDay: round(water, 2) };
 }
 
 /** Compute supply needs for N days versus what is on hand. */
@@ -87,7 +95,7 @@ export function computeNeeds(days) {
 
   return {
     days,
-    household: { people: hp.people, pets: hp.pets, members: hp.members.length, kcalPerDay: hp.kcalPerDay, waterLPerDay: hp.waterLPerDay },
+    household: { people: hp.people, pets: hp.pets, members: hp.members.length, kcalPerDay: hp.kcalPerDay, waterLPerDay: hp.waterLPerDay, memberNeeds: hp.memberNeeds },
     water: { perDayL: hp.waterLPerDay, needL: round(hp.waterLPerDay * days), haveL: round(waterStock), daysCovered: hp.waterLPerDay ? round(waterStock / hp.waterLPerDay) : 0 },
     food: { perDayKcal: hp.kcalPerDay, needKcal: Math.round(hp.kcalPerDay * days), haveKcal: Math.round(foodStock), daysCovered: hp.kcalPerDay ? round(foodStock / hp.kcalPerDay) : 0, uncountedItems: foodUncounted },
     batteries,

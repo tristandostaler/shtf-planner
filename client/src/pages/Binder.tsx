@@ -3,7 +3,7 @@ import { useState } from 'react';
 import { Printer } from 'lucide-react';
 import { useRows, useSettings, useDashboard } from '../lib/store';
 import { PageHead } from '../components/ui';
-import { fmtVolume, fmtNum, groupBy, todayStr, KIND_EMOJI } from '../lib/format';
+import { fmtVolume, fmtNum, groupBy, todayStr, KIND_EMOJI, ageLabel } from '../lib/format';
 import { usePageContext } from '../App';
 
 const SECTIONS = [
@@ -57,7 +57,7 @@ export default function Binder() {
           <div className="binder-section">
             <h2>Household & medical</h2>
             <table><thead><tr><th>Name</th><th>Type / age</th><th>Blood</th><th>Medications</th><th>Conditions / allergies</th></tr></thead>
-              <tbody>{members.map((m: any) => <tr key={m.id}><td>{KIND_EMOJI[m.kind]} {m.name}</td><td>{m.kind}{m.age ? `, ${m.age}` : ''}</td><td>{m.blood_type}</td><td>{m.medications}</td><td>{[m.medical, m.allergies && `Allergies: ${m.allergies}`].filter(Boolean).join(' · ')}</td></tr>)}</tbody></table>
+              <tbody>{members.map((m: any) => <tr key={m.id}><td>{KIND_EMOJI[m.kind]} {m.name}</td><td>{m.kind}{ageLabel(m) ? `, ${ageLabel(m)}` : ''}</td><td>{m.blood_type}</td><td>{m.medications}</td><td>{[m.medical, m.allergies && `Allergies: ${m.allergies}`].filter(Boolean).join(' · ')}</td></tr>)}</tbody></table>
           </div>
         )}
 
