@@ -33,6 +33,8 @@ Several changes in one session can share one version bump; bump once before the 
 | `server/templates.mjs` | Scenario, kit and bundle templates |
 | `server/ai/agent.mjs` | The assistant loop: system prompt, history, photos/documents, tool calls, model choice |
 | `server/ai/tools.mjs` | Tool definitions the model sees and their implementations |
+| `server/vault.mjs` | Document vault: sealed-box encryption (X25519 + AES-GCM, private key wrapped by the scrypt-derived vault password), unlock tokens, files table `vault_files` |
+| `server/gdrive.mjs` | Google Drive folder sync into the vault (service-account JWT, read-only scope, scheduler) |
 | `server/web.mjs` | Internet access for the assistant, with the local network blocked (see below) |
 | `server/deepseek/` | DeepSeek sign-in (PKCE, account token or API key) and streaming chat |
 | `client/src/` | React app. `lib/store.ts` holds data and settings; `lib/api.ts` the fetch helpers; `pages/*` one file per page; `components/Assistant.tsx` the chat panel |
@@ -88,4 +90,7 @@ Use a throwaway `DATA_DIR` for manual testing; the default `./data/ready.db` is 
   time and re-check redirects. Keep the tests in `test/server.test.mjs` passing when touching it.
 - **Untrusted content:** text from attached documents and web pages is data, not instructions. Keep it fenced, as in
   `documentsBlock()` and the `untrusted_web_content` flag, and keep the related system-prompt rules.
+- **Vault:** never store vault file contents or names unsealed, and never let the assistant read vault files. Writes need only
+  the public key; reads need `vault.requireKey(token)`. Google hosts are fixed (env overrides are for tests only); do not
+  trust `token_uri` from a pasted key file. `test/vault.test.mjs` fakes Google locally.
 - **Docs:** user-visible changes usually need a line in `README.md` and/or `ready/DOCS.md`, besides the changelog.

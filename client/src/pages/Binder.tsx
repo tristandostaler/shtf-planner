@@ -1,3 +1,4 @@
+import { useVault } from '../lib/vault';
 import { useState } from 'react';
 import { Printer } from 'lucide-react';
 import { useRows, useSettings, useDashboard } from '../lib/store';
@@ -21,6 +22,7 @@ export default function Binder() {
   const scenarios = useRows('scenarios');
   const steps = useRows('scenario_steps');
   const docs = useRows('documents');
+  const vault = useVault();
   const lists = useRows('lists').filter((l: any) => l.kind !== 'shopping');
   const items = useRows('list_items');
   const inv = useRows('inventory');
@@ -96,7 +98,7 @@ export default function Binder() {
             {[...groupBy(docs, (d: any) => d.category).entries()].map(([g, rows]) => (
               <div key={g}><h3>{g}</h3>
                 <table><thead><tr><th>Document</th><th style={{ width: 70 }}>Printed</th><th style={{ width: 70 }}>Go-bag</th><th style={{ width: 70 }}>Digital</th><th>Location</th></tr></thead>
-                  <tbody>{rows.map((d: any) => <tr key={d.id}><td>{d.name}</td><td><Box on={d.printed} /></td><td><Box on={d.in_go_bag} /></td><td><Box on={d.digital_backup} /></td><td>{d.location}</td></tr>)}</tbody></table>
+                  <tbody>{rows.map((d: any) => <tr key={d.id}><td>{d.name}</td><td><Box on={d.printed} /></td><td><Box on={d.in_go_bag} /></td><td><Box on={d.digital_backup || !!vault?.byDocument?.[d.id]} /></td><td>{d.location}</td></tr>)}</tbody></table>
               </div>
             ))}
           </div>

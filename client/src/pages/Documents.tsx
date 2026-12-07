@@ -1,11 +1,13 @@
 import { useState } from 'react';
-import { Plus, FileText, Sparkles, Printer, Backpack, HardDrive, CheckCircle2 } from 'lucide-react';
+import { Plus, FileText, Sparkles, Printer, Backpack, HardDrive, CheckCircle2, Vault as VaultIcon, Upload } from 'lucide-react';
+import { Link } from 'react-router-dom';
 import { useRows, updateRow, refresh } from '../lib/store';
 import { api, uid } from '../lib/api';
 import { PageHead, Empty, Bar, Seg, toast, toastError } from '../components/ui';
 import { RecordForm } from '../components/RecordForm';
 import { DOC_EMOJI, groupBy, PRIORITY_ORDER, relDate } from '../lib/format';
 import { askAssistant, usePageContext } from '../App';
+import { useVault, uploadToVault, loadVault } from '../lib/vault';
 
 const FIELDS = ['name', 'category', 'priority', 'why', 'printed', 'copies', 'in_go_bag', 'digital_backup', 'location', 'last_reviewed', 'notes'];
 
@@ -21,13 +23,16 @@ function Toggle({ on, onClick, icon, label }: { on: boolean; onClick: () => void
 
 export default function Documents() {
   const docs = useRows('documents');
+  const vault = useVault();
+  const inVault = (d: any) => vault?.byDocument?.[d.id] || 0;
+  const hasDigital = (d: any) => !!d.digital_backup || inVault(d) > 0;
   const [edit, setEdit] = useState<any>(null);
   const [filter, setFilter] = useState<'all' | 'todo' | 'done'>('all');
   usePageContext(`Documents to print (${docs.length} documents)`);
   const printed = docs.filter((d: any) => d.printed).length;
   const bag = docs.filter((d: any) => d.in_go_bag).length;
-  const digital = docs.filter((d: any) => d.digital_backup).length;
-  const complete = (d: any) => d.printed && d.in_go_bag && d.digital_backup;
+  const digital = docs.filter(hasDigital).length;
+  const complete = (d: any) => d.printed && d.in_go_bag && hasDigital(d);
   const shown = docs.filter((d: any) => filter === 'all' || (filter === 'done' ? complete(d) : !complete(d)));
   const groups = groupBy([...shown].sort((a: any, b: any) => (PRIORITY_ORDER[a.priority] ?? 2) - (PRIORITY_ORDER[b.priority] ?? 2)), (d: any) => d.category);
 
@@ -40,6 +45,17 @@ export default function Documents() {
     } catch (e) { toastError(e); }
   };
   const toggle = (d: any, k: string) => updateRow('documents', d.id, { [k]: !d[k] }).catch(toastError);
+  const pickFor = (d: any) => {
+    const input = document.createElement('input');
+    input.type = 'file'; input.multiple = true;
+    input.onchange = async () => {
+      try {
+        for (const f of Array.from(input.files || [])) await uploadToVault(f, d.id);
+        toast(`Encrypted and stored in the vault for ${d.name}`);
+      } catch (e) { toastError(e); } finally { loadVault(); }
+    };
+    input.click();
+  };
 
   return (
     <div className="page">
@@ -89,14 +105,17 @@ export default function Documents() {
                     <div className="row" style={{ gap: 6 }}>
                       <Toggle on={d.printed} onClick={() => toggle(d, 'printed')} icon={Printer} label="Printed" />
                       <Toggle on={d.in_go_bag} onClick={() => toggle(d, 'in_go_bag')} icon={Backpack} label="Go-bag" />
-                      <Toggle on={d.digital_backup} onClick={() => toggle(d, 'digital_backup')} icon={HardDrive} label="Digital" />
+                      {inVault(d) > 0
+                        ? <Link to={`/vault?doc=${d.id}`} className="chip on" style={{ background: 'var(--green)', borderColor: 'var(--green)', color: '#0b130a' }} onClick={(e) => e.stopPropagation()} title={`${inVault(d)} file${inVault(d) === 1 ? '' : 's'} in the vault`}><VaultIcon size={14} /> <span className="hide-mobile">Vault · {inVault(d)}</span></Link>
+                        : <Toggle on={d.digital_backup} onClick={() => toggle(d, 'digital_backup')} icon={HardDrive} label="Digital" />}
+                      {vault?.configured && <button className="chip" title="Add a scan to the vault" aria-label={`Add a scan of ${d.name} to the vault`} onClick={(e) => { e.stopPropagation(); pickFor(d); }}><Upload size={14} /></button>}
                     </div>
                   </div>
                 ))}
               </div>
             ))}
           </div>
-          <p className="tiny muted mt-16">Tip: keep originals in a fireproof/waterproof safe, printed copies in a zip bag in each go-bag, and an encrypted USB with scans. Store one copy off-site with a trusted out-of-area contact.</p>
+          <p className="tiny muted mt-16">Tip: keep originals in a fireproof/waterproof safe, printed copies in a zip bag in each go-bag, and scans in the password-protected <Link to="/vault" style={{ color: 'var(--accent)' }}>document vault</Link> (a file there counts as a digital backup) or on an encrypted USB. Store one copy off-site with a trusted out-of-area contact.</p>
         </>
       )}
       {edit && <RecordForm collection="documents" record={edit.id ? edit : undefined} fields={FIELDS} onClose={() => setEdit(null)} />}

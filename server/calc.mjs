@@ -1,5 +1,9 @@
 import { getDb } from './db.mjs';
 import { getSettings, list, today, addDays } from './crud.mjs';
+import { filesByDocument } from './vault.mjs';
+
+/** A document has a digital backup when it is ticked, or when a copy is stored in the vault. */
+export const hasDigitalBackup = (d, inVault = filesByDocument()) => !!d.digital_backup || (inVault[d.id] || 0) > 0;
 
 export const KIND_DEFAULTS = {
   adult: { kcal: 2200, water: 3.8, person: true },
@@ -114,10 +118,11 @@ export function readiness() {
   const docs = list('documents');
   if (docs.length) {
     let got = 0, tot = 0;
+    const inVault = filesByDocument();
     for (const d of docs) {
       const w = PRIORITY_W[d.priority] || 1;
       tot += w;
-      got += w * ((d.printed ? 0.5 : 0) + (d.in_go_bag ? 0.25 : 0) + (d.digital_backup ? 0.25 : 0));
+      got += w * ((d.printed ? 0.5 : 0) + (d.in_go_bag ? 0.25 : 0) + (hasDigitalBackup(d, inVault) ? 0.25 : 0));
     }
     areas.documents = { score: got / tot, detail: `${docs.filter((d) => d.printed).length}/${docs.length} printed` };
   } else areas.documents = { score: null, detail: 'Add documents to print' };

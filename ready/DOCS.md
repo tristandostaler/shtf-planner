@@ -26,6 +26,22 @@ For an app installed from the local apps folder this is `/app_configs/local_read
 
 Treat backups as sensitive: they contain your household details and your DeepSeek sign-in.
 
+The **document vault** is stored in the same database, so Home Assistant backups include it. Its files stay encrypted
+there and can only be opened with your vault password. The JSON export does not include the vault.
+
+## Document vault and Google Drive
+
+Open **Document vault** in the sidebar and choose a vault password (separate from Home Assistant). Add scans or photos
+of passports, insurance policies, prescriptions and so on, either there or with the upload button on a document in
+**Documents**. A file linked to a document counts as its digital backup. Adding files does not need the password;
+opening, downloading or deleting them does. The vault locks itself after 10 idle minutes. **A lost vault password
+cannot be recovered.**
+
+To keep an offline copy of a Google Drive folder, create a service account in Google Cloud (enable the Google Drive
+API, then create a JSON key), share the folder with the service account's email as Viewer, and connect it under
+**Document vault → Google Drive sync**. Ready copies the folder into the vault on a schedule (every 24 hours by
+default); Google Docs are saved as PDF. Files deleted from Drive stay in the vault.
+
 ## The AI assistant (DeepSeek)
 
 In **Settings & AI** choose one of:

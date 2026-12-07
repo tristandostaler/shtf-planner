@@ -76,6 +76,22 @@ function migrate() {
       created_at TEXT DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
     );
     CREATE INDEX IF NOT EXISTS chat_documents_chat ON chat_documents(chat_id);
+    -- Document vault (server/vault.mjs). meta and data are sealed: unreadable without the vault password.
+    CREATE TABLE IF NOT EXISTS vault_files (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      document_id INTEGER,
+      source TEXT NOT NULL DEFAULT 'upload',
+      size INTEGER NOT NULL DEFAULT 0,
+      meta BLOB NOT NULL,
+      data BLOB NOT NULL,
+      drive_id TEXT,
+      drive_version TEXT,
+      drive_missing INTEGER NOT NULL DEFAULT 0,
+      created_at TEXT DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
+      updated_at TEXT DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
+    );
+    CREATE INDEX IF NOT EXISTS vault_files_document ON vault_files(document_id);
+    CREATE UNIQUE INDEX IF NOT EXISTS vault_files_drive ON vault_files(drive_id) WHERE drive_id IS NOT NULL;
   `);
 
   for (const [name, c] of Object.entries(collections)) {

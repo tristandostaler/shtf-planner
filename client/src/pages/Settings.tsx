@@ -211,7 +211,7 @@ export default function SettingsPage() {
     } catch (e) { toastError(e); }
   };
   const reset = async () => {
-    if (!(await confirmDialog('Erase everything and start over?', { danger: true, ok: 'Erase all data', detail: 'Deletes all supplies, lists, plans, documents and settings. This cannot be undone. Your DeepSeek sign-in is kept.' }))) return;
+    if (!(await confirmDialog('Erase everything and start over?', { danger: true, ok: 'Erase all data', detail: 'Deletes all supplies, lists, plans, documents and settings. This cannot be undone. Your DeepSeek sign-in and the document vault are kept (erase the vault on its own page).' }))) return;
     await api('/reset', { body: {} });
     await bootstrap();
   };
@@ -274,7 +274,7 @@ export default function SettingsPage() {
 
         <div className="card col" style={{ gap: 14 }}>
           <h2>Your data</h2>
-          <p className="small muted">Everything is stored in a local SQLite database on the machine running Ready — nothing is sent anywhere except the messages you send to the assistant (which go to DeepSeek).</p>
+          <p className="small muted">Everything is stored in a local SQLite database on the machine running Ready — nothing is sent anywhere except the messages you send to the assistant (which go to DeepSeek) and, if you connect it, Google Drive sync, which only downloads. The JSON backup does not include the document vault; the vault is in the database, so Home Assistant backups contain it, encrypted.</p>
           <div className="row wrap">
             <a className="btn" href="api/export"><Download size={16} /> Export backup (JSON)</a>
             <button className="btn" onClick={() => fileRef.current?.click()}><Upload size={16} /> Restore backup</button>

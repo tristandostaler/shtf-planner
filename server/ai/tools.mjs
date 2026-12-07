@@ -5,8 +5,9 @@ import { templateCatalog, applyTemplate } from '../templates.mjs';
 import { addShortfallsToShopping } from '../shopping.mjs';
 import { tx, getDb } from '../db.mjs';
 import { fetchPage, webSearch, BlockedError } from '../web.mjs';
+import { filesByDocument } from '../vault.mjs';
 
-export const PAGES = ['dashboard', 'household', 'scenarios', 'scenario', 'supplies', 'lists', 'list', 'documents', 'power', 'cash', 'comms', 'tasks', 'skills', 'shopping', 'binder', 'settings', 'history'];
+export const PAGES = ['dashboard', 'household', 'scenarios', 'scenario', 'supplies', 'lists', 'list', 'documents', 'vault', 'power', 'cash', 'comms', 'tasks', 'skills', 'shopping', 'binder', 'settings', 'history'];
 
 const collectionEnum = { type: 'string', enum: COLLECTION_NAMES };
 
@@ -90,6 +91,13 @@ export function schemaSummary() {
   }).join('\n');
 }
 
+/** Documents also say how many files the user keeps in the (password-protected) vault; the files stay unreadable to the assistant. */
+function withVault(collection, rows) {
+  if (collection !== 'documents') return rows;
+  const inVault = filesByDocument();
+  return rows.map((r) => (inVault[r.id] ? { ...r, files_in_vault: inVault[r.id], digital_backup: true } : r));
+}
+
 function trimRow(r) {
   const o = {};
   for (const [k, v] of Object.entries(r)) if (v !== null && v !== '' && k !== 'created_at' && k !== 'updated_at') o[k] = v;
@@ -129,10 +137,10 @@ export function runTool(name, args, ctx) {
       return { result: compactOverview() };
     case 'list_records': {
       const rows = crud.list(args.collection, { filter: args.filter, search: args.search, limit: Math.min(args.limit || 200, 500) });
-      return { result: { count: rows.length, records: rows.map(trimRow) } };
+      return { result: { count: rows.length, records: withVault(args.collection, rows.map(trimRow)) } };
     }
     case 'get_record': {
-      const rec = trimRow(crud.get(args.collection, args.id));
+      const [rec] = withVault(args.collection, [trimRow(crud.get(args.collection, args.id))]);
       if (args.collection === 'lists') rec.items = crud.list('list_items', { filter: { list_id: args.id } }).map(trimRow);
       if (args.collection === 'scenarios') rec.steps = crud.list('scenario_steps', { filter: { scenario_id: args.id } }).map(trimRow);
       return { result: rec };

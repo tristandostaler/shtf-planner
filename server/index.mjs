@@ -10,6 +10,8 @@ import { templateCatalog, applyTemplate, applyScenario, applyList, BUNDLES, LIST
 import { addShortfallsToShopping } from './shopping.mjs';
 import * as ds from './deepseek/auth.mjs';
 import { runTurn, chatMessagesForClient, storeImages, storeDocuments } from './ai/agent.mjs';
+import * as vault from './vault.mjs';
+import * as gdrive from './gdrive.mjs';
 
 const PORT = Number(process.env.PORT || 8787);
 const HOST = process.env.HOST || '127.0.0.1';
@@ -187,6 +189,40 @@ app.post('/api/reset', wrap(() => {
   return { ok: true };
 }));
 
+// ---------------- document vault ----------------
+// Files are sealed on arrival; reading them needs the vault password (an unlock token in x-vault-token).
+const vaultToken = (req) => req.get('x-vault-token') || '';
+const noStore = (res) => res.setHeader('Cache-Control', 'no-store');
+app.get('/api/vault', wrap((req, res) => { noStore(res); return { ...vault.summary(vaultToken(req)), drive: gdrive.status() }; }));
+app.post('/api/vault/setup', wrap((req, res) => { noStore(res); return vault.setup(req.body?.password); }));
+app.post('/api/vault/unlock', wrap((req, res) => { noStore(res); return vault.unlock(req.body?.password); }));
+app.post('/api/vault/lock', wrap((req) => { vault.lock(vaultToken(req)); return { ok: true }; }));
+app.post('/api/vault/password', wrap((req, res) => { noStore(res); return vault.changePassword(req.body?.oldPassword, req.body?.newPassword); }));
+app.delete('/api/vault', wrap((req) => {
+  if (req.body?.confirm !== 'DELETE') throw Object.assign(new Error('Send {"confirm":"DELETE"} to erase the vault'), { status: 400 });
+  vault.destroy();
+  return { ok: true };
+}));
+app.post('/api/vault/files', express.raw({ type: () => true, limit: vault.MAX_FILE_BYTES }), wrap((req) => {
+  let name = 'file';
+  try { name = decodeURIComponent(req.get('x-file-name') || 'file'); } catch {}
+  return vault.addFile({ name, mime: req.get('content-type'), data: Buffer.isBuffer(req.body) ? req.body : null, documentId: req.query.document_id || null });
+}));
+app.get('/api/vault/files', wrap((req, res) => { noStore(res); return vault.listFiles(vault.requireKey(vaultToken(req))); }));
+app.get('/api/vault/files/:id', wrap((req, res) => {
+  const f = vault.readFile(req.params.id, vault.requireKey(vaultToken(req)));
+  noStore(res);
+  res.setHeader('Content-Type', 'application/octet-stream');
+  res.setHeader('Content-Disposition', `attachment; filename*=UTF-8''${encodeURIComponent(f.name)}`);
+  res.setHeader('X-File-Type', f.mime);
+  res.send(f.data);
+}));
+app.patch('/api/vault/files/:id', wrap((req) => { vault.requireKey(vaultToken(req)); return vault.linkFile(req.params.id, req.body?.document_id ?? null); }));
+app.delete('/api/vault/files/:id', wrap((req) => { vault.requireKey(vaultToken(req)); return vault.deleteFile(req.params.id); }));
+app.put('/api/vault/drive', wrap((req) => gdrive.connect(req.body || {})));
+app.delete('/api/vault/drive', wrap(() => gdrive.disconnect()));
+app.post('/api/vault/drive/sync', wrap(async () => ({ result: await gdrive.syncNow(), drive: gdrive.status() })));
+
 // ---------------- live sync (SSE) ----------------
 app.get('/api/events', (req, res) => {
   res.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-cache, no-transform', Connection: 'keep-alive', 'X-Accel-Buffering': 'no' });
@@ -277,6 +313,8 @@ app.post('/api/chats/:id/messages', async (req, res) => {
 app.post('/api/chats/:id/stop', (req, res) => { running.get(Number(req.params.id))?.abort(); res.json({ ok: true }); });
 
 app.use('/api', (req, res) => res.status(404).json({ error: 'Not found' }));
+// Errors from body parsers (e.g. an upload over the size limit) as JSON.
+app.use('/api', (e, req, res, next) => (res.headersSent ? next(e) : res.status(e.status || 500).json({ error: e.type === 'entity.too.large' ? 'That file is too large' : e.message })));
 
 // ---------------- static client ----------------
 if (existsSync(DIST)) {
@@ -308,4 +346,5 @@ if (process.env.DIRECT_ACCESS === '0') {
   console.log(`\n  ▲ Ready — SHTF planner running at http://${loop ? 'localhost' : HOST}:${PORT}\n`);
   if (!loop && !PASSCODE) console.warn('  ⚠  Listening on the network without APP_PASSCODE. Anyone on your network can read your plan and use your DeepSeek credits.\n');
 });
+if (process.env.GDRIVE_SYNC !== '0') gdrive.startScheduler();
 if (process.env.DEEPSEEK_PLATFORM_ORIGIN) console.log(`  DeepSeek platform: ${ds.config.platformOrigin} · API: ${ds.config.apiOrigin}\n`);

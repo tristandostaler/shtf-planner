@@ -12,6 +12,7 @@ A self-hosted planner for getting a household ready for anything from a weekend 
 | **Supplies** | Inventory with quantities, targets, calories, liters, battery types, locations and expiry dates. **Scan photo**: snap your shelves or gear and the assistant identifies the items (counts, expiry dates it can read), updates your inventory and suggests what's missing |
 | **Lists & kits** | Go-bags, car kits, first aid, EDC, pet, baby and more, per person; "Inspected today", duplicate, uncheck all |
 | **Documents** | 34 recommended documents to print, keep in the go-bag and back up digitally |
+| **Document vault** | Encrypted copies of your documents, readable only with a vault password. A file linked to a checklist document counts as its digital backup. Optional **Google Drive sync** copies a shared folder into the vault on a schedule for an offline backup |
 | **Power & batteries** | Batteries needed per type from your devices and target days; generator fuel |
 | **Cash** | Stashes and a cash goal |
 | **Comms** | PACE plan, contacts (ICE, radio), meeting points |
@@ -23,6 +24,29 @@ A self-hosted planner for getting a household ready for anything from a weekend 
 Changes show up live on every open device. It installs as an app (PWA) and the last-loaded data stays readable offline.
 
 Ideas were borrowed from open-source prep projects on GitHub (HomePrep, Prepper for Android, TASK, BugOutBag and others): area readiness scores, expiry tracking, recurring maintenance, shortfalls → shopping list, and per-scenario plans.
+
+## Document vault
+
+Files in the vault are encrypted in the database: each file and its name are sealed to the vault's X25519 public key
+(ephemeral ECDH + HKDF-SHA256 + AES-256-GCM). The private key is encrypted with a key derived from the vault password
+(scrypt) and is only held in server memory for 10 idle minutes after an unlock. So adding files (uploads, Drive sync)
+never needs the password, but opening, downloading, linking or deleting does. Wrong passwords are slowed down and
+locked out after five tries. The password cannot be recovered; **Erase vault** is the way out if it is lost. Readable
+without the password: the number of files, their sizes and dates, which checklist document each one backs up, and
+Google Drive file ids.
+
+**Google Drive sync** uses a Google Cloud service account (read-only Drive scope), so it needs no browser sign-in and
+works under Home Assistant:
+
+1. In Google Cloud Console create a project, enable the **Google Drive API**, create a service account and download a
+   JSON key for it.
+2. Share the Drive folder with the service account's email address (Viewer).
+3. In Ready, open **Document vault → Google Drive sync**, choose the key file, paste the folder link and pick how often
+   to sync (default every 24 h).
+
+Subfolders are included. Google Docs, Slides and Drawings are saved as PDF and Sheets as `.xlsx`; files over 50 MB are
+skipped. Files deleted from Drive are kept in the vault and marked "No longer in Drive". Set `GDRIVE_SYNC=0` to turn
+the scheduler off.
 
 ## Run it
 

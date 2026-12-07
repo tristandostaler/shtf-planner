@@ -1,0 +1,158 @@
+// Document vault and Google Drive sync. Google is replaced by a local fake server.
+import { test, before, after } from 'node:test';
+import assert from 'node:assert/strict';
+import { mkdtempSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { createServer } from 'node:http';
+import { generateKeyPairSync, createVerify } from 'node:crypto';
+
+process.env.DATA_DIR = mkdtempSync(join(tmpdir(), 'ready-vault-test-'));
+
+// ---- fake Google (token endpoint + Drive v3) ----
+const { privateKey, publicKey } = generateKeyPairSync('rsa', { modulusLength: 2048 });
+const SA = { type: 'service_account', client_email: 'ready@test-project.iam.gserviceaccount.com', private_key: privateKey.export({ type: 'pkcs8', format: 'pem' }) };
+const FOLDER = 'folderAAAAAAAAAAAA';
+const drive = {
+  [FOLDER]: { id: FOLDER, name: 'Emergency docs', mimeType: 'application/vnd.google-apps.folder' },
+  sub1: { id: 'sub1', name: 'Insurance', mimeType: 'application/vnd.google-apps.folder', parent: FOLDER },
+  f1: { id: 'f1', name: 'passport.pdf', mimeType: 'application/pdf', parent: FOLDER, md5Checksum: 'aaa', body: 'PDF passport scan' },
+  f2: { id: 'f2', name: 'policy.pdf', mimeType: 'application/pdf', parent: 'sub1', md5Checksum: 'bbb', body: 'home insurance policy' },
+  g1: { id: 'g1', name: 'Contacts', mimeType: 'application/vnd.google-apps.document', parent: FOLDER, modifiedTime: '2026-01-01T00:00:00Z', body: 'exported contacts pdf' },
+  form: { id: 'form', name: 'Survey', mimeType: 'application/vnd.google-apps.form', parent: FOLDER },
+};
+let downloads = 0;
+const google = createServer((req, res) => {
+  const url = new URL(req.url, 'http://x');
+  const json = (code, o) => { res.writeHead(code, { 'content-type': 'application/json' }); res.end(JSON.stringify(o)); };
+  if (url.pathname === '/token') {
+    let body = '';
+    req.on('data', (c) => (body += c));
+    req.on('end', () => {
+      const [h, p, sig] = new URLSearchParams(body).get('assertion').split('.');
+      const ok = createVerify('RSA-SHA256').update(`${h}.${p}`).verify(publicKey, Buffer.from(sig, 'base64url'));
+      const claims = JSON.parse(Buffer.from(p, 'base64url'));
+      if (!ok || claims.iss !== SA.client_email || !/drive\.readonly/.test(claims.scope)) return json(400, { error: 'invalid_grant' });
+      json(200, { access_token: 'tok', expires_in: 3600 });
+    });
+    return;
+  }
+  if (req.headers.authorization !== 'Bearer tok') return json(401, { error: { message: 'unauthenticated' } });
+  if (url.pathname === '/drive/v3/files') {
+    const parent = url.searchParams.get('q').match(/'([^']+)' in parents/)[1];
+    return json(200, { files: Object.values(drive).filter((f) => f.parent === parent).map(({ body, parent: _p, ...f }) => ({ ...f, ...(body ? { size: String(body.length) } : {}) })) });
+  }
+  const m = url.pathname.match(/^\/drive\/v3\/files\/([^/]+)(\/export)?$/);
+  const f = m && drive[decodeURIComponent(m[1])];
+  if (!f) return json(404, { error: { message: 'File not found' } });
+  if (m[2] || url.searchParams.get('alt') === 'media') { downloads++; res.writeHead(200, { 'content-type': 'application/octet-stream' }); return res.end(f.body); }
+  json(200, { id: f.id, name: f.name, mimeType: f.mimeType });
+});
+
+let crud, vault, gdrive, calc;
+before(async () => {
+  await new Promise((r) => google.listen(0, '127.0.0.1', r));
+  const origin = `http://127.0.0.1:${google.address().port}`;
+  process.env.GOOGLE_OAUTH_ORIGIN = origin;
+  process.env.GOOGLE_API_ORIGIN = origin;
+  crud = await import('../server/crud.mjs');
+  vault = await import('../server/vault.mjs');
+  gdrive = await import('../server/gdrive.mjs');
+  calc = await import('../server/calc.mjs');
+});
+after(() => google.close());
+
+const PW = 'correct horse battery';
+let token;
+
+test('vault: files are encrypted at rest and need the password to read', async () => {
+  assert.equal(vault.isConfigured(), false);
+  await assert.rejects(vault.setup('short'), /at least 8/);
+  token = (await vault.setup(PW)).token;
+  await assert.rejects(vault.setup(PW), /already set up/);
+
+  const doc = crud.create('documents', { name: 'Passports', category: 'Identity', priority: 'critical' }, { source: 'user', batch: crud.newBatch() });
+  assert.equal(calc.hasDigitalBackup(doc), false);
+  const before = calc.readiness().areas.documents.score;
+  const { id } = vault.addFile({ name: 'passport-scan.pdf', mime: 'application/pdf', data: Buffer.from('SECRET PASSPORT NUMBER 123'), documentId: doc.id });
+
+  const raw = (await import('../server/db.mjs')).getDb().prepare('SELECT meta, data FROM vault_files WHERE id = ?').get(id);
+  assert.ok(!Buffer.from(raw.data).includes('SECRET'), 'content is not stored in the clear');
+  assert.ok(!Buffer.from(raw.meta).includes('passport-scan'), 'file name is not stored in the clear');
+
+  assert.equal(calc.hasDigitalBackup(doc), true, 'a vault file counts as a digital backup');
+  assert.ok(calc.readiness().areas.documents.score > before);
+  assert.deepEqual(vault.filesByDocument(), { [doc.id]: 1 });
+
+  assert.throws(() => vault.requireKey('nope'), /Unlock the vault/);
+  const files = vault.listFiles(vault.requireKey(token));
+  assert.equal(files[0].name, 'passport-scan.pdf');
+  assert.equal(vault.readFile(id, vault.requireKey(token)).data.toString(), 'SECRET PASSPORT NUMBER 123');
+  vault.lock(token);
+  assert.equal(vault.sessionKey(token), null);
+
+  // Deleting the checklist document unlinks the file but keeps it.
+  crud.remove('documents', doc.id, { source: 'user', batch: crud.newBatch() });
+  assert.deepEqual(vault.filesByDocument(), {});
+  assert.throws(() => vault.addFile({ name: 'x', data: Buffer.from('x'), documentId: 99999 }), /does not exist/);
+  assert.throws(() => vault.addFile({ name: 'x', data: Buffer.alloc(0) }), /empty/);
+});
+
+test('vault: wrong passwords are refused, then throttled; the password can be changed', async () => {
+  await assert.rejects(vault.unlock('wrong password'), /Wrong vault password/);
+  token = (await vault.unlock(PW)).token;
+  assert.ok(vault.sessionKey(token));
+  await assert.rejects(vault.changePassword('wrong password', 'a new password'), /Wrong/);
+  const t2 = (await vault.changePassword(PW, 'a new password')).token;
+  assert.equal(vault.sessionKey(token), null, 'changing the password locks other sessions');
+  assert.equal(vault.listFiles(vault.requireKey(t2)).length, 1, 'files stay readable with the new password');
+  await assert.rejects(vault.unlock(PW), /Wrong/);
+  token = (await vault.unlock('a new password')).token;
+});
+
+test('google drive: folder is synced into the vault, only changes are downloaded', async () => {
+  assert.throws(() => gdrive.parseFolderId('https://example.com'), /folder/);
+  assert.equal(gdrive.parseFolderId(`https://drive.google.com/drive/folders/${FOLDER}?usp=sharing`), FOLDER);
+  await assert.rejects(gdrive.connect({ key: '{"type":"user"}', folder: FOLDER }), /service account/);
+  await assert.rejects(gdrive.connect({ key: SA, folder: 'missingFolderXXXX' }), /Share the folder with ready@/);
+
+  const st = await gdrive.connect({ key: JSON.stringify(SA), folder: `https://drive.google.com/drive/folders/${FOLDER}`, intervalHours: 12 });
+  assert.equal(st.folderName, 'Emergency docs');
+  assert.equal(st.intervalHours, 12);
+
+  const r1 = await gdrive.syncNow();
+  assert.deepEqual([r1.added, r1.updated, r1.unchanged], [3, 0, 0]);
+  assert.equal(r1.skipped.length, 1, 'Google Forms cannot be downloaded');
+  const files = vault.listFiles(vault.requireKey(token));
+  const policy = files.find((f) => f.name === 'policy.pdf');
+  assert.equal(policy.path, 'Insurance/policy.pdf');
+  assert.ok(files.some((f) => f.name === 'Contacts.pdf' && f.mime === 'application/pdf'), 'Google Docs are exported as PDF');
+  assert.equal(vault.readFile(policy.id, vault.requireKey(token)).data.toString(), 'home insurance policy');
+
+  // Link a synced file to a checklist document; an update in Drive keeps the link.
+  const doc = crud.create('documents', { name: 'Home insurance', category: 'Property & Insurance' }, { source: 'user', batch: crud.newBatch() });
+  vault.linkFile(policy.id, doc.id);
+  downloads = 0;
+  drive.f2 = { ...drive.f2, md5Checksum: 'ccc', body: 'home insurance policy v2' };
+  delete drive.f1;
+  const r2 = await gdrive.syncNow();
+  assert.deepEqual([r2.added, r2.updated, r2.unchanged, r2.missing], [0, 1, 1, 1]);
+  assert.equal(downloads, 1, 'unchanged files are not downloaded again');
+  const after2 = vault.listFiles(vault.requireKey(token));
+  assert.equal(after2.find((f) => f.id === policy.id).document_id, doc.id);
+  assert.equal(vault.readFile(policy.id, vault.requireKey(token)).data.toString(), 'home insurance policy v2');
+  assert.ok(after2.find((f) => f.name === 'passport.pdf').drive_missing, 'files removed from Drive are kept, flagged');
+  assert.ok(calc.hasDigitalBackup(doc));
+
+  assert.equal(gdrive.status().lastResult.updated, 1);
+  gdrive.disconnect();
+  assert.equal(gdrive.status().connected, false);
+  assert.ok(vault.listFiles(vault.requireKey(token)).length >= 4, 'disconnecting keeps the files');
+});
+
+test('vault: erasing removes files and keys', () => {
+  vault.destroy();
+  assert.equal(vault.isConfigured(), false);
+  assert.equal(vault.summary('').files, 0);
+  assert.equal(vault.sessionKey(token), null);
+});

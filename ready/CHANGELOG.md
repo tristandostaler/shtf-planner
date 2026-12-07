@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.3.0
+
+- New **Document vault** (sidebar → Document vault): keep encrypted copies of passports, insurance policies, prescriptions and other important papers in Ready. Choose a vault password; it is needed to open, download or delete files, and the vault locks itself after 10 idle minutes. A lost vault password cannot be recovered.
+- A file in the vault linked to a document on the **Documents** checklist counts as that document's digital backup, in the checklist, the print binder and the readiness score. Use the new upload button on any document to add a scan straight from the checklist.
+- **Google Drive sync**: connect a Drive folder (with a Google Cloud service account) and Ready copies everything in it into the vault on a schedule, for an offline backup. Google Docs are saved as PDF, Sheets as Excel. Files deleted from Drive are kept. Syncing does not need the vault password.
+- The assistant knows which documents have a copy in the vault, but cannot open the vault.
+
 ## 1.2.0
 
 - Give the assistant documents: use the paperclip in the assistant (or drag and drop / paste) to attach PDFs, Word files and text files such as an insurance policy, a manual or a contact sheet. It reads them and puts what is useful into your plan. Text is extracted on your device; scanned PDFs need to be sent as photos.

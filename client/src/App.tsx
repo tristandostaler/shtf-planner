@@ -2,7 +2,7 @@ import { useEffect, useState, useSyncExternalStore } from 'react';
 import { BrowserRouter, NavLink, Route, Routes, useLocation, useNavigate, Link } from 'react-router-dom';
 import {
   LayoutDashboard, Users, Siren, Package, ListChecks, FileText, BatteryCharging, Banknote, Radio, CalendarCheck,
-  GraduationCap, ShoppingCart, Printer, History, Settings as SettingsIcon, Sparkles, Menu, WifiOff, Lock,
+  GraduationCap, ShoppingCart, Printer, History, Settings as SettingsIcon, Sparkles, Menu, WifiOff, Lock, Vault as VaultIcon,
 } from 'lucide-react';
 import { bootstrap, connectLive, useStore, useDashboard } from './lib/store';
 import { api, setUnauthorizedHandler, BASE } from './lib/api';
@@ -14,6 +14,7 @@ import Scenarios, { ScenarioDetail } from './pages/Scenarios';
 import Supplies from './pages/Supplies';
 import Lists, { ListDetail } from './pages/Lists';
 import Documents from './pages/Documents';
+import VaultPage from './pages/Vault';
 import Power from './pages/Power';
 import Cash from './pages/Cash';
 import Comms from './pages/Comms';
@@ -37,6 +38,7 @@ export const NAV = [
     { to: '/supplies', label: 'Supplies', icon: Package },
     { to: '/lists', label: 'Lists & kits', icon: ListChecks },
     { to: '/documents', label: 'Documents', icon: FileText },
+    { to: '/vault', label: 'Document vault', icon: VaultIcon },
     { to: '/power', label: 'Power & batteries', icon: BatteryCharging },
     { to: '/cash', label: 'Cash', icon: Banknote },
     { to: '/shopping', label: 'Shopping', icon: ShoppingCart },
@@ -75,7 +77,7 @@ export const clearPendingPrompt = () => { pendingPrompt = null; };
 
 export const ROUTE_FOR: Record<string, (id?: number | null) => string> = {
   dashboard: () => '/', household: () => '/household', scenarios: () => '/scenarios', scenario: (id) => (id ? `/scenarios/${id}` : '/scenarios'),
-  supplies: () => '/supplies', lists: () => '/lists', list: (id) => (id ? `/lists/${id}` : '/lists'), documents: () => '/documents', power: () => '/power',
+  supplies: () => '/supplies', lists: () => '/lists', list: (id) => (id ? `/lists/${id}` : '/lists'), documents: () => '/documents', vault: () => '/vault', power: () => '/power',
   cash: () => '/cash', comms: () => '/comms', tasks: () => '/tasks', skills: () => '/skills', shopping: () => '/shopping', binder: () => '/binder',
   settings: () => '/settings', history: () => '/history',
 };
@@ -168,6 +170,7 @@ function Shell() {
           <Route path="/lists" element={<Lists />} />
           <Route path="/lists/:id" element={<ListDetail />} />
           <Route path="/documents" element={<Documents />} />
+          <Route path="/vault" element={<VaultPage />} />
           <Route path="/power" element={<Power />} />
           <Route path="/cash" element={<Cash />} />
           <Route path="/comms" element={<Comms />} />

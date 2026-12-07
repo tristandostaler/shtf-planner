@@ -1,5 +1,6 @@
 import { useSyncExternalStore } from 'react';
 import { api, uid, BASE } from './api';
+import { loadVault } from './vault';
 
 export type Row = Record<string, any> & { id: number };
 type State = {
@@ -31,6 +32,7 @@ export async function bootstrap() {
     const [meta, boot] = await Promise.all([api('/meta'), api('/bootstrap')]);
     set({ meta, settings: boot.settings, data: boot.data, loaded: true, offline: false });
     refreshDashboard();
+    loadVault();
   } catch (e: any) {
     if (e.status === 503) set({ offline: true });
     throw e;
@@ -49,6 +51,7 @@ export async function refresh(names: string[]) {
   const wanted = names.includes('templates') ? Object.keys(state.data) : names;
   await Promise.all(wanted.map(async (n) => {
     if (n === 'settings') { set({ settings: await api('/settings') }); return; }
+    if (n === 'vault') { await loadVault(); return; }
     if (!(n in state.data)) return;
     const rows = await api(`/c/${n}`);
     set({ data: { ...state.data, [n]: rows } });
