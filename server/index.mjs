@@ -34,7 +34,9 @@ openDb();
 
 const app = express();
 app.disable('x-powered-by');
-app.use(express.json({ limit: '20mb' }));
+// Vault uploads are streamed (below), so their bodies must not be parsed here, even when the file is JSON.
+const jsonBody = express.json({ limit: '20mb' });
+app.use((req, res, next) => (req.method === 'POST' && req.path === '/api/vault/files' ? next() : jsonBody(req, res, next)));
 app.use((req, res, next) => {
   if (viaIngress(req) && normIp(req.socket.remoteAddress) !== INGRESS_PROXY_IP) return res.status(403).type('text').send('Forbidden');
   res.setHeader('X-Content-Type-Options', 'nosniff');
@@ -203,19 +205,51 @@ app.delete('/api/vault', wrap((req) => {
   vault.destroy();
   return { ok: true };
 }));
-app.post('/api/vault/files', express.raw({ type: () => true, limit: vault.MAX_FILE_BYTES }), wrap((req) => {
+// Streamed upload: the body is the raw file; name in x-file-name (URI-encoded), type in x-file-type.
+app.post('/api/vault/files', wrap(async (req) => {
   let name = 'file';
   try { name = decodeURIComponent(req.get('x-file-name') || 'file'); } catch {}
-  return vault.addFile({ name, mime: req.get('content-type'), data: Buffer.isBuffer(req.body) ? req.body : null, documentIds: req.query.document_id ? String(req.query.document_id).split(',') : null });
+  const declared = Number(req.get('content-length') || 0);
+  vault.checkSpace(declared);
+  const w = vault.createWriter({ name, mime: req.get('x-file-type') || req.get('content-type'), documentIds: req.query.document_id ? String(req.query.document_id).split(',') : null });
+  try {
+    for await (const chunk of req) w.write(chunk);
+    if (declared && w.size !== declared) throw Object.assign(new Error('The upload was cut off. Try again.'), { status: 400 });
+    return w.finish();
+  } catch (e) {
+    w.abort();
+    req.resume();
+    throw e;
+  }
 }));
 app.get('/api/vault/files', wrap((req, res) => { noStore(res); return vault.listFiles(vault.requireKey(vaultToken(req))); }));
-app.get('/api/vault/files/:id', wrap((req, res) => {
-  const f = vault.readFile(req.params.id, vault.requireKey(vaultToken(req)));
+// Streams a decrypted file. Errors after the first byte can only cut the response short.
+async function sendVaultFile(res, f, { inline = false } = {}) {
   noStore(res);
-  res.setHeader('Content-Type', 'application/octet-stream');
-  res.setHeader('Content-Disposition', `attachment; filename*=UTF-8''${encodeURIComponent(f.name)}`);
+  // Only types a browser shows harmlessly are opened in the tab; the sandbox stops any script in them.
+  const show = inline && /^(application\/pdf|image\/(png|jpe?g|gif|webp|heic|avif)|text\/plain)$/.test(f.mime);
+  res.setHeader('Content-Type', show ? f.mime : 'application/octet-stream');
+  // Chrome will not render a PDF in a sandboxed document; PDFs run no page script anyway.
+  if (!(show && f.mime === 'application/pdf')) res.setHeader('Content-Security-Policy', "sandbox; default-src 'none'; img-src 'self' data:; style-src 'unsafe-inline'");
+  res.setHeader('Content-Disposition', `${show ? 'inline' : 'attachment'}; filename*=UTF-8''${encodeURIComponent(f.name)}`);
+  res.setHeader('Content-Length', String(f.size));
   res.setHeader('X-File-Type', f.mime);
-  res.send(f.data);
+  try {
+    for (const piece of f.chunks()) {
+      if (res.destroyed) return;
+      if (!res.write(piece)) await new Promise((r) => { res.once('drain', r); res.once('close', r); });
+    }
+    res.end();
+  } catch (e) {
+    console.error('[vault] read failed:', e.message);
+    res.destroy(e);
+  }
+}
+app.get('/api/vault/files/:id', wrap((req, res) => sendVaultFile(res, vault.openFile(req.params.id, vault.requireKey(vaultToken(req))))));
+app.post('/api/vault/files/:id/ticket', wrap((req, res) => { noStore(res); return vault.createTicket(req.params.id, vault.requireKey(vaultToken(req)), { inline: !!req.body?.inline }); }));
+app.get('/api/vault/download/:ticket', wrap((req, res) => {
+  const { file, inline } = vault.redeemTicket(req.params.ticket);
+  return sendVaultFile(res, file, { inline });
 }));
 app.patch('/api/vault/files/:id', wrap((req) => { vault.requireKey(vaultToken(req)); return vault.linkFile(req.params.id, req.body?.document_ids ?? req.body?.document_id ?? []); }));
 app.delete('/api/vault/files/:id', wrap((req) => { vault.requireKey(vaultToken(req)); return vault.deleteFile(req.params.id); }));
@@ -338,15 +372,17 @@ if (existsSync(DIST)) {
   app.get('/', (req, res) => res.type('text').send('Client not built. Run `npm run build` (or `npm run dev` for development).'));
 }
 
+// Node ends any request that takes over 5 minutes to arrive; a multi-gigabyte vault upload can take longer.
+function allowLongUploads(server) { server.requestTimeout = 6 * 60 * 60 * 1000; return server; }
 if (INGRESS_PORT > 0 && INGRESS_PORT !== PORT) {
-  app.listen(INGRESS_PORT, '0.0.0.0', () => console.log(`  ▲ Home Assistant ingress listener on :${INGRESS_PORT} (only ${INGRESS_PROXY_IP} allowed)`));
+  allowLongUploads(app.listen(INGRESS_PORT, '0.0.0.0', () => console.log(`  ▲ Home Assistant ingress listener on :${INGRESS_PORT} (only ${INGRESS_PROXY_IP} allowed)`)));
 }
 if (process.env.DIRECT_ACCESS === '0') {
   console.log(`  ▲ Ready — direct access is off; open it from the Home Assistant sidebar.`);
-} else app.listen(PORT, HOST, () => {
+} else allowLongUploads(app.listen(PORT, HOST, () => {
   const loop = ['127.0.0.1', 'localhost', '::1'].includes(HOST);
   console.log(`\n  ▲ Ready — SHTF planner running at http://${loop ? 'localhost' : HOST}:${PORT}\n`);
   if (!loop && !PASSCODE) console.warn('  ⚠  Listening on the network without APP_PASSCODE. Anyone on your network can read your plan and use your DeepSeek credits.\n');
-});
+}));
 if (process.env.GDRIVE_SYNC !== '0') gdrive.startScheduler();
 if (process.env.DEEPSEEK_PLATFORM_ORIGIN) console.log(`  DeepSeek platform: ${ds.config.platformOrigin} · API: ${ds.config.apiOrigin}\n`);

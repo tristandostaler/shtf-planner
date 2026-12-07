@@ -10,10 +10,13 @@
 // What stays readable without the password: how many files there are, their sizes, dates, which checklist
 // document each is linked to, and Google Drive file ids (to know what is already synced).
 import { createCipheriv, createDecipheriv, createPrivateKey, createPublicKey, diffieHellman, generateKeyPairSync, hkdfSync, randomBytes, scrypt, timingSafeEqual } from 'node:crypto';
-import { getDb, tx, getSecret, setSecret } from './db.mjs';
+import { statfsSync } from 'node:fs';
+import { getDb, tx, getSecret, setSecret, DATA_DIR } from './db.mjs';
 import { bus } from './crud.mjs';
 
-export const MAX_FILE_BYTES = 50 * 1024 * 1024;
+// Largest file the vault accepts (VAULT_MAX_FILE_MB, default 4 GB) and the encryption chunk size.
+export const MAX_FILE_BYTES = Math.max(1, Number(process.env.VAULT_MAX_FILE_MB) || 4096) * 1024 * 1024;
+const CHUNK_BYTES = Math.max(1024, Number(process.env.VAULT_CHUNK_BYTES) || 4 * 1024 * 1024);
 const MIN_PASSWORD = 8;
 const SESSION_MS = 10 * 60 * 1000;
 const KDF = { N: 2 ** 15, r: 8, p: 1 };
@@ -167,7 +170,7 @@ export async function changePassword(oldPassword, newPassword) {
 /** Deletes every file and the keys. Used when the password is lost. */
 export function destroy() {
   tx(() => {
-    getDb().exec('DELETE FROM vault_files');
+    getDb().exec('DELETE FROM vault_chunks; DELETE FROM vault_links; DELETE FROM vault_files;');
     setSecret('vault_keys', null);
   });
   lockAll();
@@ -197,29 +200,126 @@ function setLinks(fileId, docIds) {
   for (const d of docIds) ins.run(fileId, d);
 }
 
-/** Adds a file (sealed). For Drive files, an existing copy with the same drive_id is replaced in place. */
-export function addFile({ name, mime, data, documentId = null, documentIds = null, source = 'upload', driveId = null, driveVersion = null, driveFolder = null, path = null }, { quiet = false } = {}) {
-  const buf = Buffer.isBuffer(data) ? data : Buffer.from(data || '');
-  if (!buf.length) throw err('That file is empty');
-  if (buf.length > MAX_FILE_BYTES) throw err(`Files can be at most ${MAX_FILE_BYTES / 1024 / 1024} MB`, 413);
+// Format 2 (current): each file gets a random content key K and nonce prefix P, sealed to the vault
+// (content_key). The content is split into CHUNK_BYTES pieces, each AES-256-GCM encrypted with K and
+// IV = P || index. The index and an is-last flag are authenticated, so chunks cannot be reordered,
+// swapped between positions or cut off at the end without decryption failing.
+// Format 1 (files added by 1.3.0–1.5.0): the whole file sealed in vault_files.data. Still readable.
+
+const chunkIv = (prefix, i) => { const iv = Buffer.alloc(12); prefix.copy(iv, 0); iv.writeUInt32BE(i, 8); return iv; };
+const chunkAad = (i, last) => { const a = Buffer.alloc(5); a.writeUInt32BE(i, 0); a[4] = last ? 1 : 0; return a; };
+
+function encryptChunk(key, prefix, i, last, plain) {
+  const c = createCipheriv('aes-256-gcm', key, chunkIv(prefix, i));
+  c.setAAD(chunkAad(i, last));
+  return Buffer.concat([c.update(plain), c.final(), c.getAuthTag()]);
+}
+function decryptChunk(key, prefix, i, last, blob) {
+  const b = Buffer.from(blob);
+  const d = createDecipheriv('aes-256-gcm', key, chunkIv(prefix, i));
+  d.setAAD(chunkAad(i, last));
+  d.setAuthTag(b.subarray(b.length - 16));
+  return Buffer.concat([d.update(b.subarray(0, b.length - 16)), d.final()]);
+}
+
+const tooBig = () => err(`Files can be at most ${fmtLimit()}`, 413);
+const fmtLimit = () => (MAX_FILE_BYTES >= 1024 ** 3 ? `${+(MAX_FILE_BYTES / 1024 ** 3).toFixed(1)} GB` : `${Math.round(MAX_FILE_BYTES / 1024 ** 2)} MB`);
+
+/** Free bytes on the disk holding the database, or Infinity when it cannot be read. */
+export function freeBytes() {
+  try { const s = statfsSync(DATA_DIR); return s.bavail * s.bsize; } catch { return Infinity; }
+}
+/** Refuses a file that would not fit, keeping some room for the database itself. */
+export function checkSpace(bytes) {
+  if (bytes > MAX_FILE_BYTES) throw tooBig();
+  if (bytes && bytes + 200 * 1024 * 1024 > freeBytes()) throw err('Not enough free disk space for that file', 507);
+}
+
+/**
+ * Starts adding a file. Feed it with write(buffer) (any sizes), then finish(); abort() on failure.
+ * Only the vault's public key is needed. For Drive files, finish() replaces an existing copy with the
+ * same drive_id in place (same id, so its document links stay).
+ */
+export function createWriter({ name, mime, documentId = null, documentIds = null, source = 'upload', driveId = null, driveVersion = null, driveFolder = null, path = null }) {
   const pub = publicKey();
-  const meta = seal(Buffer.from(JSON.stringify({ name: cleanName(name), mime: cleanMime(mime), ...(path ? { path: String(path).slice(0, 1000) } : {}) })), pub);
-  const sealed = seal(buf, pub);
-  const db = getDb();
   const docs = checkDocuments(documentIds ?? documentId);
-  const existing = driveId ? db.prepare('SELECT id FROM vault_files WHERE drive_id = ?').get(driveId) : null;
-  let id;
-  if (existing) {
-    db.prepare(`UPDATE vault_files SET size = ?, meta = ?, data = ?, drive_version = ?, drive_folder = COALESCE(?, drive_folder), drive_missing = 0, updated_at = strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id = ?`)
-      .run(buf.length, meta, sealed, driveVersion, driveFolder, existing.id);
-    id = existing.id;
-  } else {
-    id = Number(db.prepare('INSERT INTO vault_files(source, size, meta, data, drive_id, drive_version, drive_folder) VALUES (?,?,?,?,?,?,?)')
-      .run(source, buf.length, meta, sealed, driveId, driveVersion, driveFolder).lastInsertRowid);
-    if (docs.length) setLinks(id, docs);
-  }
-  if (!quiet) emit();
-  return { id, size: buf.length };
+  const db = getDb();
+  const key = randomBytes(32);
+  const prefix = randomBytes(8);
+  const meta = seal(Buffer.from(JSON.stringify({ name: cleanName(name), mime: cleanMime(mime), ...(path ? { path: String(path).slice(0, 1000) } : {}) })), pub);
+  const id = Number(db.prepare('INSERT INTO vault_files(source, size, meta, data, format, content_key, complete) VALUES (?, 0, ?, ?, 2, ?, 0)')
+    .run(source, meta, Buffer.alloc(0), seal(Buffer.concat([key, prefix]), pub)).lastInsertRowid);
+  const insChunk = db.prepare('INSERT INTO vault_chunks(file_id, idx, data) VALUES (?, ?, ?)');
+  let pending = [];
+  let pendingLen = 0;
+  let idx = 0;
+  let size = 0;
+  let state = 'open';
+
+  const take = (n) => {
+    const all = pending.length === 1 ? pending[0] : Buffer.concat(pending, pendingLen);
+    const out = all.subarray(0, n);
+    const rest = all.subarray(n);
+    pending = rest.length ? [Buffer.from(rest)] : [];
+    pendingLen = rest.length;
+    return out;
+  };
+  const flush = (plain, last) => { insChunk.run(id, idx, encryptChunk(key, prefix, idx, last, plain)); idx++; };
+  const abort = () => {
+    if (state === 'done' || state === 'aborted') return;
+    state = 'aborted';
+    db.prepare('DELETE FROM vault_files WHERE id = ?').run(id);
+  };
+
+  return {
+    id,
+    get size() { return size; },
+    write(buf) {
+      if (state !== 'open') throw err('This upload was closed', 500);
+      if (!buf?.length) return;
+      size += buf.length;
+      if (size > MAX_FILE_BYTES) { abort(); throw tooBig(); }
+      pending.push(Buffer.isBuffer(buf) ? buf : Buffer.from(buf));
+      pendingLen += buf.length;
+      // Keep at least one byte back: the last chunk is only known when the stream ends.
+      while (pendingLen > CHUNK_BYTES) flush(take(CHUNK_BYTES), false);
+    },
+    finish({ quiet = false } = {}) {
+      if (state !== 'open') throw err('This upload was closed', 500);
+      if (!size) { abort(); throw err('That file is empty'); }
+      flush(take(pendingLen), true);
+      state = 'done';
+      let finalId = id;
+      tx(() => {
+        const existing = driveId ? db.prepare('SELECT id FROM vault_files WHERE drive_id = ? AND complete = 1').get(driveId) : null;
+        if (existing) {
+          // Swap the new content into the existing row.
+          db.prepare('DELETE FROM vault_chunks WHERE file_id = ?').run(existing.id);
+          db.prepare('UPDATE vault_chunks SET file_id = ? WHERE file_id = ?').run(existing.id, id);
+          db.prepare(`UPDATE vault_files SET size = ?, meta = ?, data = ?, format = 2, content_key = (SELECT content_key FROM vault_files WHERE id = ?), drive_version = ?,
+            drive_folder = COALESCE(?, drive_folder), drive_missing = 0, updated_at = strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id = ?`)
+            .run(size, meta, Buffer.alloc(0), id, driveVersion, driveFolder, existing.id);
+          db.prepare('DELETE FROM vault_files WHERE id = ?').run(id);
+          finalId = existing.id;
+        } else {
+          db.prepare('UPDATE vault_files SET size = ?, complete = 1, drive_id = ?, drive_version = ?, drive_folder = ? WHERE id = ?').run(size, driveId, driveVersion, driveFolder, id);
+          if (docs.length) setLinks(id, docs);
+        }
+      });
+      if (!quiet) emit();
+      return { id: finalId, size };
+    },
+    abort,
+  };
+}
+
+/** Adds a file that is already in memory. */
+export function addFile(opts, { quiet = false } = {}) {
+  const buf = Buffer.isBuffer(opts.data) ? opts.data : Buffer.from(opts.data || '');
+  if (!buf.length) throw err('That file is empty');
+  if (buf.length > MAX_FILE_BYTES) throw tooBig();
+  const w = createWriter(opts);
+  try { w.write(buf); return w.finish({ quiet }); } catch (e) { w.abort(); throw e; }
 }
 
 /** { [fileId]: [documentId, …] } for documents that still exist. */
@@ -232,32 +332,79 @@ function linksByFile() {
 /** File list with names: needs an unlocked key. */
 export function listFiles(priv) {
   const links = linksByFile();
-  return getDb().prepare(`SELECT id, source, size, meta, drive_id, drive_folder, drive_missing, created_at, updated_at FROM vault_files ORDER BY id DESC`).all().map((r) => {
+  return getDb().prepare(`SELECT id, source, size, meta, drive_id, drive_folder, drive_missing, created_at, updated_at FROM vault_files WHERE complete = 1 ORDER BY id DESC`).all().map((r) => {
     let m = {};
     try { m = JSON.parse(unseal(r.meta, priv).toString('utf8')); } catch { m = { name: '(unreadable)', mime: 'application/octet-stream' }; }
     return { id: r.id, document_ids: links[r.id] || [], source: r.source, size: r.size, name: m.name, mime: m.mime, path: m.path || null, from_drive: !!r.drive_id, drive_folder: r.drive_folder || null, drive_missing: !!r.drive_missing, created_at: r.created_at, updated_at: r.updated_at };
   });
 }
 
-export function readFile(id, priv) {
-  const r = getDb().prepare('SELECT meta, data FROM vault_files WHERE id = ?').get(Number(id));
+/**
+ * Opens a file for reading: { name, mime, size, chunks() } where chunks() yields the decrypted content
+ * piece by piece and throws if anything was tampered with or is missing.
+ */
+export function openFile(id, priv) {
+  const db = getDb();
+  const r = db.prepare('SELECT id, meta, size, format, content_key FROM vault_files WHERE id = ? AND complete = 1').get(Number(id));
   if (!r) throw err('File not found', 404);
   const m = JSON.parse(unseal(r.meta, priv).toString('utf8'));
-  return { name: m.name, mime: m.mime, data: unseal(r.data, priv) };
+  function* chunks() {
+    if (r.format !== 2) { yield unseal(db.prepare('SELECT data FROM vault_files WHERE id = ?').get(r.id).data, priv); return; }
+    const kp = unseal(r.content_key, priv);
+    const key = kp.subarray(0, 32);
+    const prefix = kp.subarray(32, 40);
+    const n = db.prepare('SELECT COUNT(*) n, MAX(idx) m FROM vault_chunks WHERE file_id = ?').get(r.id);
+    if (!n.n || n.m !== n.n - 1) throw err('This file is damaged: parts of it are missing', 500);
+    const get = db.prepare('SELECT data FROM vault_chunks WHERE file_id = ? AND idx = ?');
+    for (let i = 0; i < n.n; i++) {
+      try { yield decryptChunk(key, prefix, i, i === n.n - 1, get.get(r.id, i).data); } catch (e) {
+        if (e.status) throw e;
+        throw err('This file is damaged and cannot be decrypted', 500);
+      }
+    }
+  }
+  return { name: m.name, mime: m.mime, size: r.size, chunks };
+}
+
+/** The whole file in memory (small files and tests). */
+export function readFile(id, priv) {
+  const f = openFile(id, priv);
+  return { name: f.name, mime: f.mime, data: Buffer.concat([...f.chunks()]) };
+}
+
+// ---------- download tickets ----------
+// A browser can only stream a big download to disk when it navigates to a URL, which cannot carry the
+// x-vault-token header. So an unlocked client asks for a one-time ticket that is valid for one minute.
+
+const tickets = new Map(); // ticket -> { fileId, priv, inline, expires }
+export function createTicket(fileId, priv, { inline = false } = {}) {
+  const r = getDb().prepare('SELECT 1 FROM vault_files WHERE id = ? AND complete = 1').get(Number(fileId));
+  if (!r) throw err('File not found', 404);
+  for (const [t, v] of tickets) if (v.expires < Date.now()) tickets.delete(t);
+  const ticket = randomBytes(32).toString('base64url');
+  tickets.set(ticket, { fileId: Number(fileId), priv, inline: !!inline, expires: Date.now() + 60_000 });
+  return { ticket };
+}
+/** Uses up a ticket: { file, inline } or throws. */
+export function redeemTicket(ticket) {
+  const v = typeof ticket === 'string' ? tickets.get(ticket) : null;
+  if (v) tickets.delete(ticket);
+  if (!v || v.expires < Date.now()) throw err('This download link has expired. Try again.', 410);
+  return { file: openFile(v.fileId, v.priv), inline: v.inline };
 }
 
 /** Sets the checklist documents a file backs up (replaces the previous list; [] unlinks). */
 export function linkFile(id, documentIds) {
   const docs = checkDocuments(documentIds);
   const fileId = Number(id);
-  if (!getDb().prepare('SELECT 1 FROM vault_files WHERE id = ?').get(fileId)) throw err('File not found', 404);
+  if (!getDb().prepare('SELECT 1 FROM vault_files WHERE id = ? AND complete = 1').get(fileId)) throw err('File not found', 404);
   tx(() => setLinks(fileId, docs));
   emit();
   return { ok: true };
 }
 
 export function deleteFile(id) {
-  const info = getDb().prepare('DELETE FROM vault_files WHERE id = ?').run(Number(id));
+  const info = getDb().prepare('DELETE FROM vault_files WHERE id = ? AND complete = 1').run(Number(id));
   if (!info.changes) throw err('File not found', 404);
   emit();
   return { ok: true };
@@ -271,8 +418,8 @@ export function filesByDocument() {
 }
 
 export function summary(token) {
-  const t = getDb().prepare('SELECT COUNT(*) n, COALESCE(SUM(size), 0) bytes, SUM(source = \'gdrive\') drive FROM vault_files').get();
-  return { configured: isConfigured(), unlocked: !!sessionKey(token), files: t.n, bytes: t.bytes, driveFiles: t.drive || 0, byDocument: filesByDocument(), maxFileBytes: MAX_FILE_BYTES };
+  const t = getDb().prepare('SELECT COUNT(*) n, COALESCE(SUM(size), 0) bytes, SUM(source = \'gdrive\') drive FROM vault_files WHERE complete = 1').get();
+  return { configured: isConfigured(), unlocked: !!sessionKey(token), files: t.n, bytes: t.bytes, driveFiles: t.drive || 0, byDocument: filesByDocument(), maxFileBytes: MAX_FILE_BYTES, freeBytes: Number.isFinite(freeBytes()) ? freeBytes() : null };
 }
 
 export { emit as notifyChange };

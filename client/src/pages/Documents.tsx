@@ -7,7 +7,8 @@ import { PageHead, Empty, Bar, Seg, toast, toastError } from '../components/ui';
 import { RecordForm } from '../components/RecordForm';
 import { DOC_EMOJI, groupBy, PRIORITY_ORDER, relDate } from '../lib/format';
 import { askAssistant, usePageContext } from '../App';
-import { useVault, uploadToVault, loadVault } from '../lib/vault';
+import { useVault, uploadFiles } from '../lib/vault';
+import { UploadProgressBar } from './Vault';
 
 const FIELDS = ['name', 'category', 'priority', 'why', 'printed', 'copies', 'in_go_bag', 'digital_backup', 'location', 'last_reviewed', 'notes'];
 
@@ -50,9 +51,8 @@ export default function Documents() {
     input.type = 'file'; input.multiple = true;
     input.onchange = async () => {
       try {
-        for (const f of Array.from(input.files || [])) await uploadToVault(f, d.id);
-        toast(`Encrypted and stored in the vault for ${d.name}`);
-      } catch (e) { toastError(e); } finally { loadVault(); }
+        if (await uploadFiles(Array.from(input.files || []), d.id)) toast(`Encrypted and stored in the vault for ${d.name}`);
+      } catch (e) { toastError(e); }
     };
     input.click();
   };
@@ -66,6 +66,7 @@ export default function Documents() {
           <button className="btn primary" onClick={() => setEdit({})}><Plus size={16} /> Add</button>
         </>} />
 
+      <UploadProgressBar />
       {docs.length > 0 && (
         <div className="grid c3" style={{ marginBottom: 16 }}>
           {[

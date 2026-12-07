@@ -87,6 +87,9 @@ function migrate() {
       drive_id TEXT,
       drive_version TEXT,
       drive_folder TEXT,
+      format INTEGER NOT NULL DEFAULT 1,
+      content_key BLOB,
+      complete INTEGER NOT NULL DEFAULT 1,
       drive_missing INTEGER NOT NULL DEFAULT 0,
       created_at TEXT DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
       updated_at TEXT DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
@@ -100,11 +103,23 @@ function migrate() {
       PRIMARY KEY (file_id, document_id)
     );
     CREATE INDEX IF NOT EXISTS vault_links_document ON vault_links(document_id);
+    -- Format 2 files: content encrypted in chunks (server/vault.mjs), so large files never sit whole in memory.
+    CREATE TABLE IF NOT EXISTS vault_chunks (
+      file_id INTEGER NOT NULL REFERENCES vault_files(id) ON DELETE CASCADE,
+      idx INTEGER NOT NULL,
+      data BLOB NOT NULL,
+      PRIMARY KEY (file_id, idx)
+    );
   `);
 
   // Columns added to vault_files after 1.3.0.
   const vaultCols = new Set(db.prepare('PRAGMA table_info(vault_files)').all().map((r) => r.name));
   if (!vaultCols.has('drive_folder')) db.exec('ALTER TABLE vault_files ADD COLUMN drive_folder TEXT');
+  if (!vaultCols.has('format')) db.exec('ALTER TABLE vault_files ADD COLUMN format INTEGER NOT NULL DEFAULT 1');
+  if (!vaultCols.has('content_key')) db.exec('ALTER TABLE vault_files ADD COLUMN content_key BLOB');
+  if (!vaultCols.has('complete')) db.exec('ALTER TABLE vault_files ADD COLUMN complete INTEGER NOT NULL DEFAULT 1');
+  // Uploads cut off by a crash or restart.
+  db.exec('DELETE FROM vault_files WHERE complete = 0');
   // Up to 1.4.0 a file linked to one document through vault_files.document_id: move those links (once).
   db.exec(`INSERT OR IGNORE INTO vault_links(file_id, document_id) SELECT id, document_id FROM vault_files WHERE document_id IS NOT NULL;
     UPDATE vault_files SET document_id = NULL WHERE document_id IS NOT NULL;`);

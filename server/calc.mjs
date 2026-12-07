@@ -74,6 +74,8 @@ export function computeNeeds(days) {
     type, need: battNeed[type] || 0, have: battStock[type] || 0, short: Math.max(0, (battNeed[type] || 0) - (battStock[type] || 0)),
   }));
 
+  const stored = storedPower(days, settings);
+
   const fuelNeed = (settings.generator_l_per_hour || 0) * (settings.generator_hours_per_day || 0) * days;
   const fuelStock = fresh.filter((i) => i.category === 'Fuel').reduce((s, i) => s + itemLiters(i), 0);
 
@@ -89,9 +91,63 @@ export function computeNeeds(days) {
     water: { perDayL: hp.waterLPerDay, needL: round(hp.waterLPerDay * days), haveL: round(waterStock), daysCovered: hp.waterLPerDay ? round(waterStock / hp.waterLPerDay) : 0 },
     food: { perDayKcal: hp.kcalPerDay, needKcal: Math.round(hp.kcalPerDay * days), haveKcal: Math.round(foodStock), daysCovered: hp.kcalPerDay ? round(foodStock / hp.kcalPerDay) : 0, uncountedItems: foodUncounted },
     batteries,
+    stored,
     fuel: { needL: round(fuelNeed), haveL: round(fuelStock), generator: (settings.generator_l_per_hour || 0) > 0 },
     cash: { target: cashTarget, have: cashStock, currency: settings.currency, monthlyExpenses: settings.monthly_expenses || 0 },
     medications: medsMembers.map((m) => ({ member: m.name, medications: m.medications })),
+  };
+}
+
+// Real-world solar output: panel rating × peak sun hours × this (heat, angle, dust, charge losses).
+export const SOLAR_DERATE = 0.75;
+
+/**
+ * Power stations (EcoFlow-style) against what you'd run from them. Days are null when there is nothing to
+ * run, and Infinity when solar recharging covers the daily use.
+ */
+export function storedPower(days, settings) {
+  const stations = list('power_stations');
+  const loads = list('power_loads');
+  const sun = Math.max(0, Number(settings.solar_sun_hours ?? 4));
+  let usableWh = 0, nowWh = 0, solarWhPerDay = 0, maxOutputW = 0;
+  for (const s of stations) {
+    const q = Math.max(1, s.quantity || 1);
+    const usable = (s.capacity_wh || 0) * q * ((s.usable_percent ?? 85) / 100);
+    usableWh += usable;
+    nowWh += usable * ((s.charge_percent ?? 100) / 100);
+    const panel = s.solar_panel_w || 0;
+    const cap = s.solar_input_w ? s.solar_input_w * q : panel;
+    solarWhPerDay += Math.min(panel, cap) * sun * SOLAR_DERATE;
+    maxOutputW = Math.max(maxOutputW, s.output_w || 0);
+  }
+  const daily = (rows) => rows.reduce((t, l) => t + (l.watts || 0) * Math.min(24, l.hours_per_day || 0) * Math.max(1, l.quantity || 1), 0);
+  const dailyWh = daily(loads);
+  const essentialWh = daily(loads.filter((l) => l.essential));
+  const lasts = (wh, use) => {
+    if (!use) return null;
+    const net = use - solarWhPerDay;
+    return net <= 0 ? Infinity : round(wh / net);
+  };
+  return {
+    stations: stations.length,
+    loads: loads.length,
+    usableWh: Math.round(usableWh),
+    nowWh: Math.round(nowWh),
+    dailyWh: Math.round(dailyWh),
+    essentialDailyWh: Math.round(essentialWh),
+    solarWhPerDay: Math.round(solarWhPerDay),
+    sunHours: sun,
+    daysFull: lasts(usableWh, dailyWh),
+    daysNow: lasts(nowWh, dailyWh),
+    essentialDaysFull: lasts(usableWh, essentialWh),
+    // Infinity does not survive JSON: these say "solar recharging keeps up" explicitly.
+    solarCovers: dailyWh > 0 && solarWhPerDay >= dailyWh,
+    solarCoversEssential: essentialWh > 0 && solarWhPerDay >= essentialWh,
+    maxOutputW,
+    allAtOnceW: Math.round(loads.reduce((t, l) => t + (l.watts || 0) * Math.max(1, l.quantity || 1), 0)),
+    // A single appliance no station can run (output in watts).
+    tooBig: maxOutputW ? loads.filter((l) => (l.watts || 0) > maxOutputW).map((l) => ({ id: l.id, name: l.name, watts: l.watts })) : [],
+    targetDays: days,
   };
 }
 
@@ -109,9 +165,15 @@ export function readiness() {
   areas.food = needs.household.members ? { score: clamp01(needs.food.daysCovered / target), detail: `${needs.food.daysCovered} of ${target} days` } : { score: null, detail: 'Add household members' };
 
   const bt = needs.batteries.filter((b) => b.need > 0);
-  areas.power = bt.length
-    ? { score: bt.reduce((s, b) => s + clamp01(b.have / b.need), 0) / bt.length, detail: `${bt.filter((b) => b.have >= b.need).length}/${bt.length} battery types covered` }
-    : { score: null, detail: 'Add your battery devices' };
+  const st = needs.stored;
+  const parts = [];
+  if (bt.length) parts.push({ score: bt.reduce((s, b) => s + clamp01(b.have / b.need), 0) / bt.length, detail: `${bt.filter((b) => b.have >= b.need).length}/${bt.length} battery types covered` });
+  // Power stations count by how many of the target days they keep the essentials running.
+  const stDays = st.essentialDaysFull ?? st.daysFull;
+  if (st.stations && stDays != null) parts.push({ score: stDays === Infinity ? 1 : clamp01(stDays / target), detail: stDays === Infinity ? 'power stations kept up by solar' : `power stations last ${stDays} of ${target} days` });
+  areas.power = parts.length
+    ? { score: parts.reduce((s, p) => s + p.score, 0) / parts.length, detail: parts.map((p) => p.detail).join(' · ') }
+    : { score: null, detail: st.stations ? 'Add what you would run from your power station' : 'Add your battery devices' };
 
   areas.cash = needs.cash.target > 0 ? { score: clamp01(needs.cash.have / needs.cash.target), detail: `${needs.cash.have} / ${needs.cash.target} ${needs.cash.currency}` } : { score: null, detail: 'Set a cash goal' };
 
@@ -179,6 +241,12 @@ export function alerts() {
     const neverButNew = !l.last_checked && created && created > addDays(now, -14);
     if (neverButNew) continue;
     if (!l.last_checked || l.last_checked < stale) out.push({ level: 'info', type: 'kit-check', collection: 'lists', id: l.id, text: `Inspect kit "${l.name}" (${l.last_checked ? `last ${l.last_checked}` : 'never checked'})` });
+  }
+  for (const s of list('power_stations')) {
+    const created = String(s.created_at || '').slice(0, 10);
+    const due = s.last_charged ? addDays(s.last_charged, s.recharge_every_days || 90) : created && created < addDays(now, -14) ? created : null;
+    if ((s.charge_percent ?? 100) < 50) out.push({ level: 'warn', type: 'station-low', collection: 'power_stations', id: s.id, text: `${s.name} is at ${s.charge_percent}%: charge it while you have power` });
+    else if (due && due <= now) out.push({ level: 'info', type: 'station-charge', collection: 'power_stations', id: s.id, text: `Top up ${s.name} (${s.last_charged ? `last charged ${s.last_charged}` : 'no charge date recorded'})` });
   }
   const active = list('scenarios').filter((s) => s.active);
   for (const s of active) out.unshift({ level: 'danger', type: 'active', collection: 'scenarios', id: s.id, text: `ACTIVE: ${s.name}` });

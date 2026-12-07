@@ -7,19 +7,22 @@ import { RecordForm } from '../components/RecordForm';
 import { SettingField } from './Household';
 import { fmtNum, fmtVolume, scoreBar } from '../lib/format';
 import { askAssistant, usePageContext } from '../App';
+import PowerStations from './PowerStations';
 
 const FIELDS = ['name', 'battery_type', 'batteries_per_set', 'runtime_hours', 'hours_per_day', 'quantity', 'rechargeable', 'notes'];
 
 export default function Power() {
   const devices = useRows('power_devices');
+  const stations = useRows('power_stations');
+  const loads = useRows('power_loads');
   const inventory = useRows('inventory');
   const s = useSettings();
   const dash = useDashboard();
   const [days, setDays] = useState<number>(s.target_days || 14);
   const [needs, setNeeds] = useState<any>(null);
   const [edit, setEdit] = useState<any>(null);
-  usePageContext(`Power & batteries page (${devices.length} devices, calculating for ${days} days)`);
-  useEffect(() => { api(`/needs?days=${days}`).then(setNeeds).catch(() => {}); }, [days, devices, inventory, dash]);
+  usePageContext(`Power & batteries page (${devices.length} battery devices, ${stations.length} power stations, ${loads.length} things to run from them; calculating for ${days} days)`);
+  useEffect(() => { api(`/needs?days=${days}`).then(setNeeds).catch(() => {}); }, [days, devices, inventory, dash, stations, loads, s.solar_sun_hours]);
 
   const addStock = async (type: string, qty: number) => {
     try {
@@ -45,9 +48,9 @@ export default function Power() {
 
   return (
     <div className="page">
-      <PageHead eyebrow={<><BatteryCharging size={14} /> Stock</>} title="Power & batteries" sub="List what runs on batteries and how much you’d use it. Ready works out exactly how many of each battery type to store."
+      <PageHead eyebrow={<><BatteryCharging size={14} /> Stock</>} title="Power & batteries" sub="List what runs on batteries, and any power stations or home batteries with what you’d run from them. Ready works out how many batteries to store and how many days your stored power lasts."
         actions={<>
-          <button className="btn" onClick={() => askAssistant(`Help me plan power for ${days} days without the grid: batteries, power banks, solar and generator. Add any devices I'm missing.`)}><Sparkles size={16} /> Plan power</button>
+          <button className="btn" onClick={() => askAssistant(`Help me plan power for ${days} days without the grid: batteries, power banks, power stations, solar and generator. Add any devices or appliances I'm missing.`)}><Sparkles size={16} /> Plan power</button>
           <button className="btn primary" onClick={() => setEdit({})}><Plus size={16} /> Add device</button>
         </>} />
 
@@ -87,7 +90,7 @@ export default function Power() {
           </div>
 
           <div className="card flush">
-            <div className="card-head" style={{ padding: '16px 16px 0' }}><h2>Devices</h2></div>
+            <div className="card-head" style={{ padding: '16px 16px 0' }}><h2>Battery devices</h2></div>
             {devices.length === 0 ? <Empty icon="🔦" title="No devices yet" text="Headlamps, radios, lanterns, smoke alarms…" action={<button className="btn primary" onClick={starter}><Sparkles size={16} /> Add common devices</button>} /> : (
               <div className="rows">
                 {devices.map((d: any) => {
@@ -135,6 +138,7 @@ export default function Power() {
           </div>
         </div>
       </div>
+      <PowerStations stored={needs?.stored} target={days} />
       {edit && <RecordForm collection="power_devices" record={edit.id ? edit : undefined} fields={FIELDS} onClose={() => setEdit(null)} />}
     </div>
   );

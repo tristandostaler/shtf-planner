@@ -84,7 +84,7 @@ async function accessToken(cfg) {
 async function drive(cfg, path, params = {}, { raw = false } = {}) {
   const url = new URL(`${API_ORIGIN}/drive/v3/${path}`);
   for (const [k, v] of Object.entries({ supportsAllDrives: 'true', ...params })) url.searchParams.set(k, v);
-  const res = await fetch(url, { headers: { authorization: `Bearer ${await accessToken(cfg)}` }, signal: AbortSignal.timeout(raw ? 300_000 : 30_000) });
+  const res = await fetch(url, { headers: { authorization: `Bearer ${await accessToken(cfg)}` }, signal: AbortSignal.timeout(raw ? 3 * 60 * 60_000 : 30_000) });
   if (!res.ok) {
     const j = await res.json().catch(() => ({}));
     const msg = j.error?.message || `HTTP ${res.status}`;
@@ -94,21 +94,17 @@ async function drive(cfg, path, params = {}, { raw = false } = {}) {
   return raw ? res : res.json();
 }
 
-async function download(cfg, f, exportMime) {
+/** Streams a Drive file into a vault writer (never whole in memory). */
+async function download(cfg, f, exportMime, writer) {
   const res = exportMime
     ? await drive(cfg, `files/${encodeURIComponent(f.id)}/export`, { mimeType: exportMime }, { raw: true })
     : await drive(cfg, `files/${encodeURIComponent(f.id)}`, { alt: 'media' }, { raw: true });
   const len = Number(res.headers.get('content-length') || 0);
   if (len > vault.MAX_FILE_BYTES) { await res.body?.cancel(); throw err('too large'); }
-  const chunks = [];
-  let total = 0;
-  for await (const c of res.body) {
-    total += c.length;
-    if (total > vault.MAX_FILE_BYTES) throw err('too large');
-    chunks.push(c);
-  }
-  return Buffer.concat(chunks);
+  for await (const c of res.body) writer.write(Buffer.from(c));
 }
+
+const limitText = () => `larger than ${vault.MAX_FILE_BYTES >= 1024 ** 3 ? `${+(vault.MAX_FILE_BYTES / 1024 ** 3).toFixed(1)} GB` : `${Math.round(vault.MAX_FILE_BYTES / 1024 ** 2)} MB`}`;
 
 // ---------- config ----------
 // gdrive_config: { client_email, private_key, interval_hours, enabled, folders: [{ id, name }] }
@@ -260,20 +256,25 @@ async function runSync() {
         const path = `${renamed[folder.id] || folder.name}/${f.path}`;
         const exp = EXPORTS[f.mimeType];
         if (f.mimeType.startsWith('application/vnd.google-apps.') && !exp) { result.skipped.push({ name: path, reason: 'not a file that can be downloaded' }); continue; }
-        if (Number(f.size) > vault.MAX_FILE_BYTES) { result.skipped.push({ name: path, reason: 'larger than 50 MB' }); continue; }
+        if (Number(f.size) > vault.MAX_FILE_BYTES) { result.skipped.push({ name: path, reason: limitText() }); continue; }
         const version = f.md5Checksum || f.modifiedTime || '';
         if (known.has(f.id) && known.get(f.id) === version) {
           db.prepare('UPDATE vault_files SET drive_missing = 0, drive_folder = ? WHERE drive_id = ?').run(folder.id, f.id);
           result.unchanged++;
           continue;
         }
-        let data;
-        try { data = await download(cfg, f, exp?.[0]); } catch (e) {
-          result.skipped.push({ name: path, reason: e.message === 'too large' ? 'larger than 50 MB' : e.message });
+        const name = exp && !f.name.toLowerCase().endsWith(exp[1]) ? `${f.name}${exp[1]}` : f.name;
+        let writer;
+        try {
+          vault.checkSpace(Number(f.size) || 0);
+          writer = vault.createWriter({ name, mime: exp?.[0] || f.mimeType, source: 'gdrive', driveId: f.id, driveVersion: version, driveFolder: folder.id, path: exp ? `${path}${exp[1]}` : path });
+          await download(cfg, f, exp?.[0], writer);
+          writer.finish({ quiet: true });
+        } catch (e) {
+          writer?.abort();
+          result.skipped.push({ name: path, reason: e.message === 'too large' || e.status === 413 ? limitText() : e.message });
           continue;
         }
-        const name = exp && !f.name.toLowerCase().endsWith(exp[1]) ? `${f.name}${exp[1]}` : f.name;
-        vault.addFile({ name, mime: exp?.[0] || f.mimeType, data, source: 'gdrive', driveId: f.id, driveVersion: version, driveFolder: folder.id, path: exp ? `${path}${exp[1]}` : path }, { quiet: true });
         if (known.has(f.id)) result.updated++; else result.added++;
       }
       // Only a complete listing can tell what was removed from this folder.

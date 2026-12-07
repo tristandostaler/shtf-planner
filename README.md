@@ -13,7 +13,7 @@ A self-hosted planner for getting a household ready for anything from a weekend 
 | **Lists & kits** | Go-bags, car kits, first aid, EDC, pet, baby and more, per person; "Inspected today", duplicate, uncheck all |
 | **Documents** | 34 recommended documents to print, keep in the go-bag and back up digitally |
 | **Document vault** | Encrypted copies of your documents, readable only with a vault password. A file can be linked to several checklist documents (one combined print-out can cover many), and each one counts as backed up digitally. Optional **Google Drive sync** copies one or more shared folders into the vault on a schedule for an offline backup |
-| **Power & batteries** | Batteries needed per type from your devices and target days; generator fuel |
+| **Power & batteries** | Power stations and home batteries (EcoFlow, Jackery, Bluetti, Anker SOLIX presets) with the appliances you would run: days of stored power for essentials and for everything, solar recharge per day, overload warnings and recharge reminders. Batteries needed per type from your devices and target days; generator fuel |
 | **Cash** | Stashes and a cash goal |
 | **Comms** | PACE plan, contacts (ICE, radio), meeting points |
 | **Tasks & skills** | Recurring maintenance (rotate water, test the generator…) that reschedules itself; skill levels against targets |
@@ -46,8 +46,10 @@ works under Home Assistant:
    its files.
 
 Subfolders are included, and each file's path starts with its folder's name. A folder that can't be read is reported on
-its own and the others still sync. Google Docs, Slides and Drawings are saved as PDF and Sheets as `.xlsx`; files over 50 MB are
-skipped. Files deleted from Drive are kept in the vault and marked "No longer in Drive". Set `GDRIVE_SYNC=0` to turn
+its own and the others still sync. Google Docs, Slides and Drawings are saved as PDF and Sheets as `.xlsx`; files over the vault's
+size limit are skipped. Files deleted from Drive are kept in the vault and marked "No longer in Drive". Files up to 4 GB are accepted (`VAULT_MAX_FILE_MB` changes the limit); content is encrypted in 4 MB chunks, each
+authenticated with its position and an end-of-file flag, so large files stream through without being held in memory and
+reordered or truncated chunks are detected. Downloads use one-time links valid for a minute. Set `GDRIVE_SYNC=0` to turn
 the scheduler off.
 
 ## Run it

@@ -360,6 +360,22 @@ export function applyInventory(ctx) {
   return inventoryStarter().filter((i) => !have.has(i.name.toLowerCase())).map((i) => create('inventory', i, ctx));
 }
 
+// Typical draws; fridges and freezers are averages over a day (the compressor cycles), not the label rating.
+export const LOAD_TEMPLATES = [
+  { name: 'Refrigerator', watts: 60, hours_per_day: 24, essential: true, notes: 'Average draw; check yours with a plug-in meter' },
+  { name: 'Chest freezer', watts: 35, hours_per_day: 24, essential: false },
+  { name: 'Wi-Fi router + modem', watts: 15, hours_per_day: 24, essential: true },
+  { name: 'Phone charging', watts: 10, hours_per_day: 2, quantity: 2, essential: true },
+  { name: 'LED lights', watts: 10, hours_per_day: 5, quantity: 2, essential: true },
+  { name: 'Laptop', watts: 50, hours_per_day: 3, essential: false },
+  { name: 'CPAP (no humidifier)', watts: 40, hours_per_day: 8, essential: true, notes: 'Delete if nobody uses one. Humidifier on: about 2–3× the draw' },
+  { name: 'Box fan', watts: 50, hours_per_day: 6, essential: false },
+];
+export function applyLoads(ctx) {
+  const have = existingNames('power_loads');
+  return LOAD_TEMPLATES.filter((d) => !have.has(d.name.toLowerCase())).map((d) => create('power_loads', d, ctx));
+}
+
 export function applyDevices(ctx) {
   const have = existingNames('power_devices');
   return DEVICE_TEMPLATES.filter((d) => !have.has(d.name.toLowerCase())).map((d) => create('power_devices', d, ctx));
@@ -371,6 +387,7 @@ export const BUNDLES = {
   skills: { label: 'Skills tracker', desc: `${SKILL_TEMPLATES.length} core skills`, apply: applySkills },
   inventory: { label: 'Starter pantry & supplies', desc: 'Targets sized to your household', apply: applyInventory },
   devices: { label: 'Battery devices', desc: 'Lights, radio and alarms', apply: applyDevices },
+  loads: { label: 'Things to run from a power station', desc: `${LOAD_TEMPLATES.length} common appliances with typical watts`, apply: applyLoads },
 };
 
 export function templateCatalog() {

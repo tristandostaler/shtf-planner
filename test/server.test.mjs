@@ -255,3 +255,43 @@ test('web: a redirect into the local network is refused at the hop', async () =>
     assert.deepEqual(seen, ['http://example.com/start'], `never connected to ${target}`);
   }
 });
+
+test('power stations: days of stored power, solar recharge, oversize loads, reminders', () => {
+  const c = () => ({ source: 'user', batch: crud.newBatch() });
+  crud.setSettings({ solar_sun_hours: 4, target_days: 10 }, c());
+  const station = crud.create('power_stations', { name: 'DELTA 2', model: 'EcoFlow DELTA 2', capacity_wh: 1024, output_w: 1800, solar_input_w: 500, charge_percent: 40 }, c());
+  assert.equal(station.usable_percent, 85);
+  crud.create('power_loads', { name: 'Fridge', watts: 60, hours_per_day: 24 }, c());
+  crud.create('power_loads', { name: 'Phones', watts: 10, hours_per_day: 2, quantity: 2 }, c());
+  crud.create('power_loads', { name: 'Space heater', watts: 2000, hours_per_day: 1, essential: false }, c());
+
+  let st = calc.computeNeeds(10).stored;
+  assert.equal(st.usableWh, Math.round(1024 * 0.85));
+  assert.equal(st.nowWh, Math.round(1024 * 0.85 * 0.4));
+  assert.equal(st.dailyWh, 60 * 24 + 10 * 2 * 2 + 2000);
+  assert.equal(st.essentialDailyWh, 60 * 24 + 40);
+  assert.ok(Math.abs(st.essentialDaysFull - (1024 * 0.85) / 1480) <= 0.05);
+  assert.deepEqual(st.tooBig.map((l) => l.name), ['Space heater'], 'a 2000 W heater is over the 1800 W output');
+  assert.ok(calc.alerts().some((a) => a.type === 'station-low' && a.id === station.id), 'a low charge is flagged');
+
+  // 400 W of panels: 400 × 4 h × 0.75 = 1200 Wh/day back, so the essentials last much longer.
+  crud.update('power_stations', station.id, { solar_panel_w: 400, charge_percent: 100, last_charged: crud.today() }, c());
+  st = calc.computeNeeds(10).stored;
+  assert.equal(st.solarWhPerDay, 1200);
+  assert.ok(Math.abs(st.essentialDaysFull - (1024 * 0.85) / (1480 - 1200)) <= 0.05);
+  assert.equal(st.solarCoversEssential, false);
+  assert.ok(!calc.alerts().some((a) => a.collection === 'power_stations' && a.id === station.id), 'charged today: no reminder');
+
+  // Panels capped by the unit's solar input: 1000 W of panels on a 500 W input count as 500 W.
+  crud.update('power_stations', station.id, { solar_panel_w: 1000 }, c());
+  st = calc.computeNeeds(10).stored;
+  assert.equal(st.solarWhPerDay, 500 * 4 * 0.75);
+  assert.equal(st.solarCoversEssential, true);
+  assert.equal(JSON.parse(JSON.stringify(st)).solarCoversEssential, true, 'survives JSON');
+  const power = calc.readiness().areas.power;
+  assert.match(power.detail, /kept up by solar/);
+
+  // A recharge reminder once the interval has passed.
+  crud.update('power_stations', station.id, { last_charged: crud.addDays(crud.today(), -100) }, c());
+  assert.ok(calc.alerts().some((a) => a.type === 'station-charge' && a.id === station.id));
+});

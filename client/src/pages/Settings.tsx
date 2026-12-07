@@ -242,10 +242,11 @@ export default function SettingsPage() {
         </div>
 
         <div className="card col" style={{ gap: 14 }}>
-          <h2><Zap size={18} style={{ verticalAlign: -3 }} /> Generator</h2>
+          <h2><Zap size={18} style={{ verticalAlign: -3 }} /> Generator &amp; solar</h2>
           <div className="form-grid">
             <SettingField k="generator_l_per_hour" label="Fuel burn (liters / hour)" type="number" hint="0 if you have no generator. Typical 3–5 kW: 1–1.5 L/h at half load." />
             <SettingField k="generator_hours_per_day" label="Run time per day" type="number" suffix="hours" hint="Running 6 h/day keeps a fridge/freezer cold." />
+            <SettingField k="solar_sun_hours" label="Peak sun hours per day" type="number" suffix="hours" hint="For solar recharging of power stations. About 4 on average; set it lower for winter planning." />
           </div>
         </div>
 

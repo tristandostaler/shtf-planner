@@ -1,5 +1,16 @@
 # Changelog
 
+## 1.6.0
+
+- **Power stations and home batteries** (Power & batteries page): add big batteries like EcoFlow DELTA or RIVER units, Jackery, Bluetti or Anker SOLIX. Pick a model to fill in its capacity and output, or enter your own, then list the appliances you would run (**Add common appliances** gives a fridge, router, CPAP and more). Ready shows how many days your stored power lasts for essentials and for everything, how much solar panels add back each day (set your peak sun hours there or on the Settings page), and warns when an appliance or everything at once is more than a station can deliver.
+- Power stations count in the power readiness score, and the dashboard reminds you when a station is below half charge or due for a top-up.
+- The document vault now takes files up to 4 GB (was 50 MB), both uploads and Google Drive sync. Files are encrypted and stored in pieces, so even very large ones never have to fit in memory, and a damaged or incomplete file is detected when you open it.
+- Uploads show a progress bar on the Vault and Documents pages. Keep the page open until it finishes; an interrupted upload leaves nothing behind.
+- Downloads go straight to disk instead of being prepared in the browser first, so big files start right away.
+- Ready refuses an upload when the server's disk does not have room for it.
+- Fixed: uploading a `.json` file to the vault failed.
+- Files already in the vault stay readable as they are.
+
 ## 1.5.0
 
 - A file in the document vault can now back up several checklist documents, for example one ready-to-print Google Doc that holds your contact list, medication list and medical records. Click the link button on a file (it shows **Link to documents** or the documents it covers) and tick every document it contains; each **All** button ticks a whole category. Every ticked document counts as backed up digitally.

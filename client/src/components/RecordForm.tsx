@@ -10,6 +10,9 @@ const LABELS: Record<string, string> = {
   in_go_bag: 'Copy in go-bag', digital_backup: 'Encrypted digital backup', last_reviewed: 'Last reviewed', is_ice: 'ICE contact (in case of emergency)',
   alt_phone: 'Alternate phone', distance_km: 'Distance (km)', interval_days: 'Repeat every (days)', due_date: 'Due date', last_done: 'Last done',
   target_level: 'Target level (0–5)', level: 'Current level (0–5)', last_practiced: 'Last practiced', batteries_per_set: 'Batteries per set',
+  capacity_wh: 'Capacity (Wh)', output_w: 'AC output (W)', surge_w: 'Surge / peak (W)', usable_percent: 'Usable after losses (%)',
+  charge_percent: 'Charge now (%)', solar_input_w: 'Max solar input (W)', solar_panel_w: 'Solar panels you own (W)', last_charged: 'Last charged',
+  recharge_every_days: 'Top up every (days)', watts: 'Power (W)', essential: 'Essential (must keep running)',
   runtime_hours: 'Runtime per set (hours)', hours_per_day: 'Use per day (hours)', last_checked: 'Last inspected', why: 'Why it matters',
 };
 export const humanize = (k: string) => LABELS[k] || k.replace(/_/g, ' ').replace(/^./, (c) => c.toUpperCase());

@@ -7,7 +7,7 @@ import { usePageContext } from '../App';
 import { relDate, groupBy, DOC_EMOJI } from '../lib/format';
 import {
   useVault, loadVault, setupVault, unlockVault, lockVault, changeVaultPassword, eraseVault, listVaultFiles, linkVaultFile, deleteVaultFile,
-  uploadToVault, downloadVaultFile, viewVaultFile, connectDrive, disconnectDrive, addDriveFolder, removeDriveFolder, syncDrive, fmtBytes, type VaultFile,
+  uploadFiles, useUploadProgress, downloadVaultFile, viewVaultFile, connectDrive, disconnectDrive, addDriveFolder, removeDriveFolder, syncDrive, fmtBytes, type VaultFile,
 } from '../lib/vault';
 
 const viewable = (m: string) => m === 'application/pdf' || m.startsWith('image/') || m === 'text/plain';
@@ -43,11 +43,10 @@ function UploadButton({ documentId, label = 'Add files', className = 'btn' }: { 
   const go = async (files: FileList | null) => {
     if (!files?.length) return;
     setBusy(true);
-    let n = 0;
     try {
-      for (const f of Array.from(files)) { await uploadToVault(f, documentId); n++; }
+      const n = await uploadFiles(Array.from(files), documentId);
       toast(`${n} file${n === 1 ? '' : 's'} encrypted and stored in the vault`);
-    } catch (e) { toastError(e); } finally { setBusy(false); if (ref.current) ref.current.value = ''; loadVault(); }
+    } catch (e) { toastError(e); } finally { setBusy(false); if (ref.current) ref.current.value = ''; }
   };
   return (
     <>
@@ -57,6 +56,19 @@ function UploadButton({ documentId, label = 'Add files', className = 'btn' }: { 
   );
 }
 export { UploadButton as VaultUploadButton };
+
+/** Progress of the upload in flight (large files can take a while). */
+export function UploadProgressBar() {
+  const p = useUploadProgress();
+  if (!p) return null;
+  return (
+    <div className="card tight col" style={{ gap: 6, marginBottom: 16 }} role="status" aria-live="polite">
+      <div className="row small"><Loader2 size={14} className="spin" /><span className="grow" style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>Encrypting and storing {p.name}{p.count > 1 ? ` (${p.index + 1} of ${p.count})` : ''}</span><b>{Math.round(p.fraction * 100)}%</b></div>
+      <Bar thin value={p.fraction} />
+      {p.fraction < 1 ? <span className="tiny muted">Keep this page open until it finishes.</span> : <span className="tiny muted">Finishing…</span>}
+    </div>
+  );
+}
 
 function DriveCard() {
   const v = useVault();
@@ -359,6 +371,7 @@ export default function VaultPage() {
           <UploadButton documentId={docFilter} />
           {v.unlocked && <button className="btn" onClick={() => lockVault()}><LockKeyhole size={16} /> Lock</button>}
         </>} />
+      <UploadProgressBar />
 
       {!v ? <div className="card"><Loader2 size={16} className="spin" /> Loading…</div> : !v.configured ? (
         <div className="card col" style={{ gap: 14, maxWidth: 820 }}>

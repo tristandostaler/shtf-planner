@@ -151,7 +151,7 @@ export default function Dashboard() {
             {alerts.length === 0 ? <p className="muted small">Nothing urgent. Nice.</p> : (
               <div className="col" style={{ gap: 2, maxHeight: 340, overflowY: 'auto' }}>
                 {alerts.slice(0, 30).map((a: any, i: number) => (
-                  <Link key={i} className="alert-row" to={a.collection === 'inventory' ? '/supplies?expiring=1' : a.collection === 'tasks' ? '/tasks' : a.collection === 'lists' ? `/lists/${a.id}` : `/scenarios/${a.id}`}>
+                  <Link key={i} className="alert-row" to={a.collection === 'inventory' ? '/supplies?expiring=1' : a.collection === 'tasks' ? '/tasks' : a.collection === 'lists' ? `/lists/${a.id}` : a.collection === 'power_stations' ? '/power' : `/scenarios/${a.id}`}>
                     {a.level === 'danger' ? <AlertTriangle size={16} color="var(--red)" /> : a.level === 'warn' ? <Clock size={16} color="var(--yellow)" /> : <Info size={16} color="var(--blue)" />}
                     <span className="small grow">{a.text}</span>
                   </Link>

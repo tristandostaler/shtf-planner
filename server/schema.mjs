@@ -151,6 +151,41 @@ export const collections = {
     },
   },
 
+  power_stations: {
+    label: 'Power stations & home batteries',
+    desc: 'Large rechargeable batteries with outlets: portable power stations (EcoFlow, Jackery, Bluetti, Anker SOLIX…) and home backup batteries. Capacity in watt-hours drives how many days the "power_loads" can run.',
+    fields: {
+      name: { type: 'string', required: true, desc: 'What you call it, e.g. "Kitchen power station"' },
+      model: { type: 'string', desc: 'Make and model, e.g. EcoFlow DELTA 2 Max' },
+      capacity_wh: { type: 'number', required: true, desc: 'Battery capacity in watt-hours (Wh), including extra batteries attached' },
+      output_w: { type: 'number', desc: 'Continuous AC output in watts' },
+      surge_w: { type: 'number', desc: 'Peak / surge watts for motor start-up' },
+      chemistry: { type: 'enum', values: ['LiFePO4', 'NMC', 'lead-acid', 'other'], default: 'LiFePO4', desc: 'LiFePO4 (LFP) lasts thousands of cycles and keeps charge longer' },
+      quantity: { type: 'int', default: 1 },
+      usable_percent: { type: 'int', min: 50, max: 100, default: 85, desc: 'Share of capacity you actually get after inverter losses (about 85% on AC)' },
+      charge_percent: { type: 'int', min: 0, max: 100, default: 100, desc: 'Charge level right now' },
+      solar_input_w: { type: 'number', desc: 'Maximum solar input the unit accepts, in watts' },
+      solar_panel_w: { type: 'number', default: 0, desc: 'Watts of solar panels you own for it (0 = none)' },
+      last_charged: { type: 'date', desc: 'Last time it was topped up (they slowly self-discharge)' },
+      recharge_every_days: { type: 'int', default: 90, desc: 'Top it up at least this often while in storage' },
+      location: { type: 'string' },
+      notes: { type: 'text' },
+    },
+  },
+
+  power_loads: {
+    label: 'Things to run from stored power',
+    desc: 'Appliances and devices you would run from the power stations during an outage, with watts and hours per day. Used to work out how many days the stations last.',
+    fields: {
+      name: { type: 'string', required: true },
+      watts: { type: 'number', required: true, desc: 'Power while running, in watts. For fridges and freezers use the average (about a third of the label) and 24 h/day' },
+      hours_per_day: { type: 'number', default: 4, desc: 'Hours per day you would run it' },
+      quantity: { type: 'int', default: 1 },
+      essential: { type: 'bool', default: true, desc: 'Must run (medical devices, fridge, phone, router) vs nice to have' },
+      notes: { type: 'text' },
+    },
+  },
+
   cash_stashes: {
     label: 'Cash reserves',
     desc: 'Emergency cash and where it is kept.',
@@ -240,6 +275,7 @@ export const SETTINGS = {
   cash_target: { type: 'number', default: 1000, desc: 'Emergency cash goal' },
   generator_l_per_hour: { type: 'number', default: 0, desc: 'Generator fuel burn; 0 = no generator' },
   generator_hours_per_day: { type: 'number', default: 6 },
+  solar_sun_hours: { type: 'number', default: 4, desc: 'Peak sun hours per day where you live (2 in winter up north, 5–6 in sunny summers)' },
   pace_primary: { type: 'string', default: 'Cell phone call / SMS' },
   pace_alternate: { type: 'string', default: 'Messaging apps / email' },
   pace_contingency: { type: 'string', default: 'Out-of-area contact relays messages' },

@@ -21,6 +21,8 @@ const ORDER = {
   members: 'id',
   skills: 'category, name COLLATE NOCASE',
   power_devices: 'name COLLATE NOCASE',
+  power_stations: 'name COLLATE NOCASE',
+  power_loads: 'essential DESC, watts * hours_per_day * quantity DESC, name COLLATE NOCASE',
   cash_stashes: 'id',
 };
 

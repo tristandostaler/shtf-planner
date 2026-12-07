@@ -5,9 +5,12 @@ import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createServer } from 'node:http';
-import { generateKeyPairSync, createVerify } from 'node:crypto';
+import { generateKeyPairSync, createVerify, randomBytes } from 'node:crypto';
 
 process.env.DATA_DIR = mkdtempSync(join(tmpdir(), 'ready-vault-test-'));
+// Small chunks and a 1 MB limit, so multi-chunk files and the limit are quick to test.
+process.env.VAULT_CHUNK_BYTES = '1024';
+process.env.VAULT_MAX_FILE_MB = '1';
 
 // ---- fake Google (token endpoint + Drive v3) ----
 const { privateKey, publicKey } = generateKeyPairSync('rsa', { modulusLength: 2048 });
@@ -79,8 +82,10 @@ test('vault: files are encrypted at rest and need the password to read', async (
   const before = calc.readiness().areas.documents.score;
   const { id } = vault.addFile({ name: 'passport-scan.pdf', mime: 'application/pdf', data: Buffer.from('SECRET PASSPORT NUMBER 123'), documentId: doc.id });
 
-  const raw = (await import('../server/db.mjs')).getDb().prepare('SELECT meta, data FROM vault_files WHERE id = ?').get(id);
-  assert.ok(!Buffer.from(raw.data).includes('SECRET'), 'content is not stored in the clear');
+  const dbm = await import('../server/db.mjs');
+  const raw = dbm.getDb().prepare('SELECT meta FROM vault_files WHERE id = ?').get(id);
+  const chunks = dbm.getDb().prepare('SELECT data FROM vault_chunks WHERE file_id = ?').all(id);
+  assert.ok(chunks.length && chunks.every((c) => !Buffer.from(c.data).includes('SECRET')), 'content is not stored in the clear');
   assert.ok(!Buffer.from(raw.meta).includes('passport-scan'), 'file name is not stored in the clear');
 
   assert.equal(calc.hasDigitalBackup(doc), true, 'a vault file counts as a digital backup');
@@ -231,6 +236,66 @@ test('vault: one file can back up several documents', async () => {
   assert.equal(db.getDb().prepare('SELECT document_id FROM vault_files WHERE id = ?').get(id).document_id, null);
   vault.deleteFile(id);
   assert.equal(db.getDb().prepare('SELECT COUNT(*) n FROM vault_links WHERE file_id = ?').get(id).n, 0, 'links go with the file');
+});
+
+test('vault: large files are encrypted in chunks that cannot be reordered or cut off', async () => {
+  const { getDb } = await import('../server/db.mjs');
+  const key = vault.requireKey(token);
+  for (const size of [1, 1023, 1024, 1025, 5000]) {
+    const data = randomBytes(size);
+    const w = vault.createWriter({ name: `f${size}.bin` });
+    for (let i = 0; i < size; i += 333) w.write(data.subarray(i, i + 333)); // arbitrary piece sizes
+    const { id } = w.finish();
+    assert.equal(getDb().prepare('SELECT COUNT(*) n FROM vault_chunks WHERE file_id = ?').get(id).n, Math.ceil(size / 1024));
+    const back = vault.readFile(id, key).data;
+    assert.ok(back.equals(data), `${size} bytes round-trip`);
+    assert.equal(vault.openFile(id, key).size, size);
+  }
+
+  const { id } = vault.addFile({ name: 'big.bin', data: randomBytes(4000) });
+  const rows = getDb().prepare('SELECT idx, data FROM vault_chunks WHERE file_id = ? ORDER BY idx').all(id);
+  const put = (i, d) => getDb().prepare('UPDATE vault_chunks SET data = ? WHERE file_id = ? AND idx = ?').run(d, id, i);
+  put(0, rows[1].data); put(1, rows[0].data);
+  assert.throws(() => vault.readFile(id, key), /damaged/, 'swapped chunks are detected');
+  put(0, rows[0].data); put(1, rows[1].data);
+  assert.equal(vault.readFile(id, key).data.length, 4000);
+  getDb().prepare('DELETE FROM vault_chunks WHERE file_id = ? AND idx = 3').run(id);
+  assert.throws(() => vault.readFile(id, key), /damaged/, 'a missing last chunk is detected');
+  vault.deleteFile(id);
+
+  // An interrupted upload leaves nothing behind and is never listed.
+  const before = vault.summary(token).files;
+  const w = vault.createWriter({ name: 'partial.bin' });
+  w.write(randomBytes(3000));
+  assert.equal(vault.summary(token).files, before, 'unfinished uploads are not counted');
+  assert.ok(!vault.listFiles(key).some((f) => f.name === 'partial.bin'));
+  w.abort();
+  assert.equal(getDb().prepare('SELECT COUNT(*) n FROM vault_chunks WHERE file_id = ?').get(w.id).n, 0);
+
+  // The size limit holds while streaming.
+  const big = vault.createWriter({ name: 'huge.bin' });
+  assert.throws(() => { for (let i = 0; i < 1100; i++) big.write(randomBytes(1024)); }, (e) => e.status === 413);
+  assert.equal(getDb().prepare('SELECT COUNT(*) n FROM vault_files WHERE id = ?').get(big.id).n, 0);
+  assert.throws(() => vault.checkSpace(2 * 1024 * 1024), (e) => e.status === 413);
+
+  // Files stored by 1.3.0–1.5.0 (whole file sealed in one blob) are still readable.
+  const legacy = Number(getDb().prepare("INSERT INTO vault_files(source, size, meta, data) VALUES ('upload', 3, ?, ?)")
+    .run(vault.seal(Buffer.from(JSON.stringify({ name: 'old.txt', mime: 'text/plain' }))), vault.seal(Buffer.from('old'))).lastInsertRowid);
+  assert.equal(vault.readFile(legacy, key).data.toString(), 'old');
+  vault.deleteFile(legacy);
+});
+
+test('vault: download links work once, for one minute', () => {
+  const key = vault.requireKey(token);
+  const { id } = vault.addFile({ name: 'scan.pdf', mime: 'application/pdf', data: Buffer.from('%PDF scan') });
+  const { ticket } = vault.createTicket(id, key, { inline: true });
+  const { file, inline } = vault.redeemTicket(ticket);
+  assert.equal(inline, true);
+  assert.equal(Buffer.concat([...file.chunks()]).toString(), '%PDF scan');
+  assert.throws(() => vault.redeemTicket(ticket), (e) => e.status === 410, 'a ticket cannot be reused');
+  assert.throws(() => vault.redeemTicket('made-up'), (e) => e.status === 410);
+  assert.throws(() => vault.createTicket(99999, key), /not found/);
+  vault.deleteFile(id);
 });
 
 test('vault: erasing removes files and keys', () => {

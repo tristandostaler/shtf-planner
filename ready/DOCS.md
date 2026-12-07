@@ -29,12 +29,17 @@ Treat backups as sensitive: they contain your household details and your DeepSee
 The **document vault** is stored in the same database, so Home Assistant backups include it. Its files stay encrypted
 there and can only be opened with your vault password. The JSON export does not include the vault.
 
+## Power stations
+
+On **Power & batteries**, add your power stations or home batteries (EcoFlow, Jackery, Bluetti, Anker SOLIX and others; pick a model or enter its capacity) and the appliances you would run during an outage. Ready works out how many days the stored power lasts, how much solar panels add back each day, and reminds you to keep the stations charged. The specs it fills in are approximate, so check them against your unit's label.
+
 ## Document vault and Google Drive
 
 Open **Document vault** in the sidebar and choose a vault password (separate from Home Assistant). Add scans or photos
 of passports, insurance policies, prescriptions and so on, either there or with the upload button on a document in
 **Documents**. A file can be linked to several documents (a single print-out with your contacts and medical lists, say); each linked document counts as backed up digitally. Adding files does not need the password;
-opening, downloading or deleting them does. The vault locks itself after 10 idle minutes. **A lost vault password
+opening, downloading or deleting them does. Files can be up to 4 GB; large files are stored in your Home Assistant data
+folder and count toward its disk space and your backups. The vault locks itself after 10 idle minutes. **A lost vault password
 cannot be recovered.**
 
 To keep an offline copy of Google Drive folders, create a service account in Google Cloud (enable the Google Drive
