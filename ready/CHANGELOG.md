@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.8.0
+
+- **Choose the appliance and what runs it** (Power & batteries page, *What you'd run from it*). **Add** now opens a picker of common appliances (fridge, router, CPAP, microwave, well pump, space heater and more) with typical watts and hours filled in. Choose whether each one runs from a **power station / battery** or from the **generator**.
+- Appliances on the generator no longer count against your stored battery power. Instead they size your **generator fuel**, from their energy use and a new *Fuel per kWh* setting (about 0.5 L/kWh by default). Without any generator appliances, fuel is still worked out from burn rate and run time as before.
+
 ## 1.7.0
 
 - **Age comes from the date of birth.** Household members now have a **Date of birth** instead of a typed-in age. Their age, and for people their life stage (infant, child, teen, adult, senior), is worked out from it and stays correct as time passes. An estimated date is fine for a rescue pet. Members you already added keep their age until you enter a birth date.

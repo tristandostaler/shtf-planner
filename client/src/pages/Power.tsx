@@ -115,8 +115,17 @@ export default function Power() {
           <div className="card">
             <div className="card-head"><h2>Generator fuel</h2><Fuel size={18} className="muted" /></div>
             <div className="col" style={{ gap: 12 }}>
-              <SettingField k="generator_l_per_hour" label="Fuel burn (liters / hour)" type="number" hint="0 if you have no generator. Typical 3–5 kW: 1–1.5 L/h at half load." />
-              <SettingField k="generator_hours_per_day" label="Run time per day" type="number" suffix="hours" hint="Running 6 h/day keeps a fridge/freezer cold." />
+              {needs?.fuel.byLoads ? (
+                <>
+                  <p className="small muted" style={{ margin: 0 }}>Sized from the appliances you set to run from the generator. Change the burn rate below.</p>
+                  <SettingField k="generator_l_per_kwh" label="Fuel per kWh (liters)" type="number" hint="About 0.3–0.5 L/kWh for a small gasoline generator at moderate load." />
+                </>
+              ) : (
+                <>
+                  <SettingField k="generator_l_per_hour" label="Fuel burn (liters / hour)" type="number" hint="0 if you have no generator. Typical 3–5 kW: 1–1.5 L/h at half load. Or set appliances to run from the generator." />
+                  <SettingField k="generator_hours_per_day" label="Run time per day" type="number" suffix="hours" hint="Running 6 h/day keeps a fridge/freezer cold." />
+                </>
+              )}
             </div>
             {needs?.fuel.generator && (
               <div className="mt-16">

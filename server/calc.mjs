@@ -84,7 +84,11 @@ export function computeNeeds(days) {
 
   const stored = storedPower(days, settings);
 
-  const fuelNeed = (settings.generator_l_per_hour || 0) * (settings.generator_hours_per_day || 0) * days;
+  // Appliances assigned to the generator size the fuel by energy; otherwise fall back to burn rate x run time.
+  const fuelByLoads = stored.generatorLoads > 0;
+  const fuelNeed = fuelByLoads
+    ? (stored.generatorDailyWh / 1000) * Math.max(0, settings.generator_l_per_kwh ?? 0.5) * days
+    : (settings.generator_l_per_hour || 0) * (settings.generator_hours_per_day || 0) * days;
   const fuelStock = fresh.filter((i) => i.category === 'Fuel').reduce((s, i) => s + itemLiters(i), 0);
 
   const cash = list('cash_stashes');
@@ -100,7 +104,7 @@ export function computeNeeds(days) {
     food: { perDayKcal: hp.kcalPerDay, needKcal: Math.round(hp.kcalPerDay * days), haveKcal: Math.round(foodStock), daysCovered: hp.kcalPerDay ? round(foodStock / hp.kcalPerDay) : 0, uncountedItems: foodUncounted },
     batteries,
     stored,
-    fuel: { needL: round(fuelNeed), haveL: round(fuelStock), generator: (settings.generator_l_per_hour || 0) > 0 },
+    fuel: { needL: round(fuelNeed), haveL: round(fuelStock), generator: fuelByLoads || (settings.generator_l_per_hour || 0) > 0, byLoads: fuelByLoads, perDayL: round(fuelNeed / Math.max(1, days)) },
     cash: { target: cashTarget, have: cashStock, currency: settings.currency, monthlyExpenses: settings.monthly_expenses || 0 },
     medications: medsMembers.map((m) => ({ member: m.name, medications: m.medications })),
   };
@@ -115,7 +119,9 @@ export const SOLAR_DERATE = 0.75;
  */
 export function storedPower(days, settings) {
   const stations = list('power_stations');
-  const loads = list('power_loads');
+  const allLoads = list('power_loads');
+  const loads = allLoads.filter((l) => l.source !== 'generator');
+  const genLoads = allLoads.filter((l) => l.source === 'generator');
   const sun = Math.max(0, Number(settings.solar_sun_hours ?? 4));
   let usableWh = 0, nowWh = 0, solarWhPerDay = 0, maxOutputW = 0;
   for (const s of stations) {
@@ -139,6 +145,9 @@ export function storedPower(days, settings) {
   return {
     stations: stations.length,
     loads: loads.length,
+    generatorLoads: genLoads.length,
+    generatorDailyWh: Math.round(daily(genLoads)),
+    generatorAllAtOnceW: Math.round(genLoads.reduce((t, l) => t + (l.watts || 0) * Math.max(1, l.quantity || 1), 0)),
     usableWh: Math.round(usableWh),
     nowWh: Math.round(nowWh),
     dailyWh: Math.round(dailyWh),

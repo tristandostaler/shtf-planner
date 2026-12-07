@@ -31,7 +31,7 @@ there and can only be opened with your vault password. The JSON export does not 
 
 ## Power stations
 
-On **Power & batteries**, add your power stations or home batteries (EcoFlow, Jackery, Bluetti, Anker SOLIX and others; pick a model or enter its capacity) and the appliances you would run during an outage. Ready works out how many days the stored power lasts, how much solar panels add back each day, and reminds you to keep the stations charged. The specs it fills in are approximate, so check them against your unit's label.
+On **Power & batteries**, add your power stations or home batteries (EcoFlow, Jackery, Bluetti, Anker SOLIX and others; pick a model or enter its capacity) and the appliances you would run during an outage, choosing each one from a list and whether it runs from a battery or from the generator (generator appliances size your fuel). Ready works out how many days the stored power lasts, how much solar panels add back each day, and reminds you to keep the stations charged. The specs it fills in are approximate, so check them against your unit's label.
 
 ## Document vault and Google Drive
 

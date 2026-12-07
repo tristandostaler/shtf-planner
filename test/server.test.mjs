@@ -295,3 +295,16 @@ test('power stations: days of stored power, solar recharge, oversize loads, remi
   crud.update('power_stations', station.id, { last_charged: crud.addDays(crud.today(), -100) }, c());
   assert.ok(calc.alerts().some((a) => a.type === 'station-charge' && a.id === station.id));
 });
+
+test('appliances can run from the generator: they leave stored power and size the fuel', () => {
+  const c = () => ({ source: 'user', batch: crud.newBatch() });
+  crud.setSettings({ generator_l_per_hour: 0, generator_l_per_kwh: 0.5, target_days: 10 }, c());
+  crud.create('power_loads', { name: 'Well pump', watts: 1000, hours_per_day: 2, source: 'generator' }, c());
+  const n = calc.computeNeeds(10);
+  assert.equal(n.stored.generatorLoads, 1);
+  assert.equal(n.stored.generatorDailyWh, 2000);
+  assert.ok(!n.stored.tooBig.some((l) => l.name === 'Well pump'), 'generator loads are not checked against station output');
+  assert.equal(n.fuel.byLoads, true);
+  assert.equal(n.fuel.generator, true);
+  assert.equal(n.fuel.needL, 10, '2 kWh/day x 0.5 L/kWh x 10 days');
+});

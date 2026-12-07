@@ -17,3 +17,25 @@ export const STATION_PRESETS: StationPreset[] = [
 ];
 
 export const fmtWh = (wh: number) => (wh >= 10_000 ? `${(wh / 1000).toFixed(1)} kWh` : wh >= 1000 ? `${(wh / 1000).toFixed(2)} kWh` : `${Math.round(wh)} Wh`);
+
+// Common appliances with typical watts, for the "what you'd run" picker. Approximate: check your own with a plug-in meter.
+export type AppliancePreset = { name: string; watts: number; hours_per_day: number; essential: boolean; source: 'battery' | 'generator'; notes?: string };
+export const APPLIANCE_PRESETS: AppliancePreset[] = [
+  { name: 'Refrigerator', watts: 60, hours_per_day: 24, essential: true, source: 'battery', notes: 'Average draw; check yours with a plug-in meter' },
+  { name: 'Chest freezer', watts: 35, hours_per_day: 24, essential: false, source: 'battery' },
+  { name: 'Wi-Fi router + modem', watts: 15, hours_per_day: 24, essential: true, source: 'battery' },
+  { name: 'Phone charging', watts: 10, hours_per_day: 2, essential: true, source: 'battery' },
+  { name: 'LED lights', watts: 10, hours_per_day: 5, essential: true, source: 'battery' },
+  { name: 'Laptop', watts: 50, hours_per_day: 3, essential: false, source: 'battery' },
+  { name: 'CPAP (no humidifier)', watts: 40, hours_per_day: 8, essential: true, source: 'battery' },
+  { name: 'Box fan', watts: 50, hours_per_day: 6, essential: false, source: 'battery' },
+  { name: 'TV', watts: 80, hours_per_day: 3, essential: false, source: 'battery' },
+  { name: 'Microwave', watts: 1100, hours_per_day: 0.3, essential: false, source: 'generator' },
+  { name: 'Coffee maker', watts: 900, hours_per_day: 0.3, essential: false, source: 'generator' },
+  { name: 'Window A/C', watts: 1000, hours_per_day: 6, essential: false, source: 'generator' },
+  { name: 'Space heater', watts: 1500, hours_per_day: 4, essential: false, source: 'generator' },
+  { name: 'Well pump', watts: 750, hours_per_day: 1, essential: true, source: 'generator' },
+  { name: 'Sump pump', watts: 800, hours_per_day: 2, essential: true, source: 'generator' },
+  { name: 'Furnace blower', watts: 600, hours_per_day: 8, essential: true, source: 'generator' },
+  { name: 'Electric range burner', watts: 1500, hours_per_day: 1, essential: false, source: 'generator' },
+];
