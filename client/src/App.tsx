@@ -66,7 +66,10 @@ export const getPageContext = () => pageCtx;
 
 let pendingPrompt: string | null = null;
 const pL = new Set<() => void>();
-export function askAssistant(prompt: string) { pendingPrompt = prompt; setAiOpen(true); pL.forEach((l) => l()); }
+let pendingImages: string[] = [];
+/** Opens the assistant and sends `prompt`, with optional photos (JPEG data URLs from lib/photos). */
+export function askAssistant(prompt: string, images: string[] = []) { pendingPrompt = prompt; pendingImages = images; setAiOpen(true); pL.forEach((l) => l()); }
+export const takePendingImages = () => { const i = pendingImages; pendingImages = []; return i; };
 export const usePendingPrompt = () => useSyncExternalStore((l) => { pL.add(l); return () => pL.delete(l); }, () => pendingPrompt);
 export const clearPendingPrompt = () => { pendingPrompt = null; };
 

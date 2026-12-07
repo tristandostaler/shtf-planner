@@ -110,3 +110,27 @@ test('local dates, not UTC', () => {
   const local = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
   assert.equal(crud.today(), local);
 });
+
+test('photos: stored only when they are real images, vision model picked', async () => {
+  const agent = await import('../server/ai/agent.mjs');
+  const { getDb } = await import('../server/db.mjs');
+  const chatId = Number(getDb().prepare('INSERT INTO chats(title) VALUES (NULL)').run().lastInsertRowid);
+  const png = 'data:image/png;base64,' + Buffer.from('89504e470d0a1a0a0000000d49484452', 'hex').toString('base64');
+  const ids = agent.storeImages(chatId, [png]);
+  assert.equal(ids.length, 1);
+  assert.equal(getDb().prepare('SELECT mime FROM chat_images WHERE id = ?').get(ids[0]).mime, 'image/png');
+  // declared as JPEG but the bytes are PNG: stored with the real type
+  assert.equal(getDb().prepare('SELECT mime FROM chat_images WHERE id = ?').get(agent.storeImages(chatId, [png.replace('image/png', 'image/jpeg')])[0]).mime, 'image/png');
+  assert.throws(() => agent.storeImages(chatId, ['data:image/png;base64,' + Buffer.from('not an image').toString('base64')]), /not a readable photo/);
+  assert.throws(() => agent.storeImages(chatId, ['data:text/html;base64,PGgxPg==']), /JPEG, PNG/);
+  assert.throws(() => agent.storeImages(chatId, Array(agent.MAX_IMAGES + 1).fill(png)), /at most/);
+  assert.deepEqual(agent.storeImages(chatId, []), []);
+
+  assert.equal(agent.pickVisionModel('deepseek-v4-pro', ['deepseek-v4-flash', 'deepseek-v4-pro'], ''), 'deepseek-v4-flash');
+  assert.equal(agent.pickVisionModel('deepseek-v4-pro', ['deepseek-v4-pro', 'deepseek-v4-flash-vision-exp'], ''), 'deepseek-v4-flash-vision-exp');
+  assert.equal(agent.pickVisionModel('deepseek-flash', ['deepseek-flash'], ''), 'deepseek-flash');
+  assert.equal(agent.pickVisionModel('deepseek-v4-pro', ['deepseek-v4-pro'], 'my-model'), 'my-model');
+  // deleting the chat removes its photos
+  getDb().prepare('DELETE FROM chats WHERE id = ?').run(chatId);
+  assert.equal(getDb().prepare('SELECT COUNT(*) n FROM chat_images WHERE chat_id = ?').get(chatId).n, 0);
+});

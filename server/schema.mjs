@@ -248,6 +248,7 @@ export const SETTINGS = {
   theme: { type: 'enum', values: ['dark', 'light', 'system'], default: 'system' },
   ai_model: { type: 'string', default: '' },
   ai_thinking: { type: 'bool', default: false },
+  ai_vision_model: { type: 'string', default: '' },
   onboarded: { type: 'bool', default: false },
 };
 

@@ -1,6 +1,7 @@
-import { useMemo, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
-import { Plus, Package, Download, Sparkles, MapPin, CalendarClock } from 'lucide-react';
+import { Plus, Package, Download, Sparkles, MapPin, CalendarClock, Camera, Loader2 } from 'lucide-react';
+import { photosToDataUrls } from '../lib/photos';
 import { useRows, useSettings, useDashboard, updateRow, refresh, useMeta } from '../lib/store';
 import { api, uid } from '../lib/api';
 import { PageHead, Empty, SearchBox, Stepper, Bar, PrioDot, toast, toastError, useMedia } from '../components/ui';
@@ -53,12 +54,25 @@ export default function Supplies() {
   };
 
   const qtyChange = (i: any, v: number) => updateRow('inventory', i.id, { qty: v }).catch(toastError);
+  const photoRef = useRef<HTMLInputElement>(null);
+  const [scanning, setScanning] = useState(false);
+  const scanPhotos = async (files: FileList | null) => {
+    if (!files?.length) return;
+    setScanning(true);
+    try {
+      const images = await photosToDataUrls(files);
+      askAssistant('Here are photos of supplies I have. Identify every item (with counts and any expiry dates you can read), update my inventory — add to existing items rather than duplicating — and tell me what is missing or needs attention.', images);
+    } catch (e) { toastError(e); }
+    setScanning(false);
+  };
 
   return (
     <div className="page">
       <PageHead eyebrow={<><Package size={14} /> Stock</>} title="Supplies" sub="Everything you have on hand. Set targets to see shortfalls; add calories, liters and battery types so readiness math stays accurate."
         actions={<>
           <a className="btn icon hide-mobile" href="api/export/inventory.csv" aria-label="Export CSV" title="Export CSV"><Download size={16} /></a>
+          <input ref={photoRef} type="file" accept="image/*" multiple hidden onChange={(e) => { scanPhotos(e.target.files); e.target.value = ''; }} />
+          <button className="btn" onClick={() => photoRef.current?.click()} disabled={scanning} title="Take or pick photos; the assistant identifies the items and adds them">{scanning ? <Loader2 size={16} className="spin" /> : <Camera size={16} />} Scan photo</button>
           <button className="btn" onClick={() => askAssistant('Look at my supplies inventory. What important items am I missing for my household and scenarios? Add them with sensible targets.')}><Sparkles size={16} /> Find gaps</button>
           <button className="btn primary" onClick={() => setEdit({ category: cat !== 'All' ? cat : 'Food' })}><Plus size={16} /> Add item</button>
         </>} />

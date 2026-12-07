@@ -22,9 +22,18 @@ function authed(req) {
   return tokens.has(t);
 }
 
-function plan(messages) {
+const textOf = (c) => (Array.isArray(c) ? c.filter((p) => p.type === 'text').map((p) => p.text).join('\n') : c || '');
+const hasImage = (c) => Array.isArray(c) && c.some((p) => p.type === 'image_url' && /^data:image\/|^https:/.test(p.image_url?.url || ''));
+
+function plan(messages, model) {
   const last = messages[messages.length - 1];
-  const firstUser = [...messages].reverse().find((m) => m.role === 'user')?.content?.toLowerCase() || '';
+  const lastUserMsg = [...messages].reverse().find((m) => m.role === 'user');
+  const firstUser = textOf(lastUserMsg?.content).toLowerCase();
+  if (hasImage(lastUserMsg?.content)) {
+    if (!/flash|vision/.test(model)) return { error: `Model ${model} does not support image input (mock)` };
+    if (last.role === 'tool') return { text: '### From your photo\n| Item | Qty |\n|---|---|\n| Canned beans (mock) | 6 |\n\nAdded to Supplies. Suggestion: add a manual can opener.' };
+    return { tool: { name: 'create_records', arguments: { collection: 'inventory', records: [{ name: 'Canned beans (mock)', category: 'Food', qty: 6, unit: 'can', calories_per_unit: 400, location: 'Pantry' }] } } };
+  }
   if (last.role === 'tool') {
     const toolMsgs = [];
     for (let i = messages.length - 1; i >= 0 && messages[i].role === 'tool'; i--) toolMsgs.unshift(messages[i]);
@@ -56,7 +65,8 @@ function plan(messages) {
 async function chat(req, res) {
   if (!authed(req)) return json(res, 401, { error: { message: 'Authentication Fails (mock)' } });
   const b = await body(req);
-  const p = plan(b.messages);
+  const p = plan(b.messages, b.model || '');
+  if (p.error) return json(res, 400, { error: { message: p.error } });
   res.writeHead(200, { 'content-type': 'text/event-stream' });
   const send = (delta, finish = null) => res.write(`data: ${JSON.stringify({ id: 'x', object: 'chat.completion.chunk', model: b.model, choices: [{ index: 0, delta, finish_reason: finish }] })}\n\n`);
   if (b.thinking?.type === 'enabled') for (const w of 'Let me think about the household plan…'.split(' ')) send({ reasoning_content: `${w} ` });

@@ -151,6 +151,14 @@ export function DeepSeekCard() {
           <span className="hint">Flash is fast and cheap; Pro reasons better on big planning tasks.</span>
         </div>
         <div className="field">
+          <label htmlFor="vision-model">Photo model</label>
+          <select id="vision-model" className="select" value={s.ai_vision_model || ''} onChange={(e) => saveSettings({ ai_vision_model: e.target.value })}>
+            <option value="">Automatic (a model that reads images)</option>
+            {models.map((m) => <option key={m} value={m}>{m}</option>)}
+          </select>
+          <span className="hint">Used when you send photos for the assistant to identify.</span>
+        </div>
+        <div className="field">
           <label>Thinking mode</label>
           <div className="row" style={{ height: 40 }}><Switch on={!!s.ai_thinking} onChange={(v) => saveSettings({ ai_thinking: v })} label="Thinking mode" /><span className="small muted">Deeper reasoning, slower and uses more credits</span></div>
         </div>

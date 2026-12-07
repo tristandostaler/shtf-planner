@@ -9,7 +9,7 @@ import { readiness, alerts, shortfalls, scenarioReadiness, computeNeeds, KIND_DE
 import { templateCatalog, applyTemplate, applyScenario, applyList, BUNDLES, LIST_TEMPLATES } from './templates.mjs';
 import { addShortfallsToShopping } from './shopping.mjs';
 import * as ds from './deepseek/auth.mjs';
-import { runTurn, chatMessagesForClient } from './ai/agent.mjs';
+import { runTurn, chatMessagesForClient, storeImages } from './ai/agent.mjs';
 
 const PORT = Number(process.env.PORT || 8787);
 const HOST = process.env.HOST || '127.0.0.1';
@@ -235,23 +235,32 @@ app.get('/api/chats/:id', wrap((req) => {
   if (!chat) throw new crud.NotFoundError('Chat not found');
   return { chat, messages: chatMessagesForClient(chat.id) };
 }));
+app.get('/api/chats/:id/images/:imageId', (req, res) => {
+  const img = getDb().prepare('SELECT mime, data FROM chat_images WHERE id = ? AND chat_id = ?').get(Number(req.params.imageId), Number(req.params.id));
+  if (!img) return res.status(404).json({ error: 'Not found' });
+  res.setHeader('Cache-Control', 'private, max-age=31536000, immutable');
+  res.type(img.mime).send(Buffer.from(img.data));
+});
 app.delete('/api/chats/:id', wrap((req) => { getDb().prepare('DELETE FROM chats WHERE id = ?').run(Number(req.params.id)); return { ok: true }; }));
 
 const running = new Map();
 app.post('/api/chats/:id/messages', async (req, res) => {
   const chatId = Number(req.params.id);
   const chat = getDb().prepare('SELECT * FROM chats WHERE id = ?').get(chatId);
-  const text = String(req.body?.text || '').trim();
+  const rawImages = Array.isArray(req.body?.images) ? req.body.images : [];
+  const text = String(req.body?.text || '').trim() || (rawImages.length ? 'Here is a photo of what I have. Identify it and update my plan.' : '');
   if (!chat) return res.status(404).json({ error: 'Chat not found' });
   if (!text) return res.status(400).json({ error: 'Empty message' });
   if (running.has(chatId)) return res.status(409).json({ error: 'The assistant is still working on this chat' });
+  let images;
+  try { images = storeImages(chatId, rawImages); } catch (e) { return res.status(e.status || 400).json({ error: e.message }); }
   res.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-cache, no-transform', Connection: 'keep-alive', 'X-Accel-Buffering': 'no' });
   const controller = new AbortController();
   running.set(chatId, controller);
   res.on('close', () => { if (!res.writableFinished) controller.abort(); });
   const emit = (event, data) => { if (!res.writableEnded) res.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`); };
   try {
-    await runTurn({ chatId, text, pageContext: req.body?.context ? String(req.body.context).slice(0, 2000) : null, emit, signal: controller.signal });
+    await runTurn({ chatId, text, images, pageContext: req.body?.context ? String(req.body.context).slice(0, 2000) : null, emit, signal: controller.signal });
   } catch (e) {
     if (!controller.signal.aborted) {
       console.error('[assistant]', e.message);

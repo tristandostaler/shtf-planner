@@ -9,7 +9,7 @@ A self-hosted planner for getting a household ready for anything from a weekend 
 | **Dashboard** | Overall readiness score, per-area scores, days of water/food covered, alerts (expired, expiring, overdue, kits due for inspection), top shortfalls |
 | **Household** | People and pets; daily calorie and water needs are derived from them (and from climate) |
 | **Scenarios** | 13 templates (power outage, winter storm, hurricane, earthquake, wildfire, flood, pandemic, economic, civil unrest, nuclear, grid-down, house fire, heatwave), each with Prepare / When it hits / During / Recovery steps, a risk matrix, and **Crisis mode** to pin an active plan to the dashboard |
-| **Supplies** | Inventory with quantities, targets, calories, liters, battery types, locations and expiry dates |
+| **Supplies** | Inventory with quantities, targets, calories, liters, battery types, locations and expiry dates. **Scan photo**: snap your shelves or gear and the assistant identifies the items (counts, expiry dates it can read), updates your inventory and suggests what's missing |
 | **Lists & kits** | Go-bags, car kits, first aid, EDC, pet, baby and more, per person; "Inspected today", duplicate, uncheck all |
 | **Documents** | 34 recommended documents to print, keep in the go-bag and back up digitally |
 | **Power & batteries** | Batteries needed per type from your devices and target days; generator fuel |
