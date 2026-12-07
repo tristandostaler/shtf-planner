@@ -18,6 +18,20 @@ import { platform as osPlatform, arch, release } from 'node:os';
 import { getSecret, setSecret } from '../db.mjs';
 
 const UA = 'ReadyPlanner/1.0 (+self-hosted)';
+// The DeepSeek Harness release whose sign-in protocol this follows; its client headers are sent with
+// every platform request, as the harness does.
+const CLIENT_VERSION = '0.2.1-alpha.2';
+
+function clientHeaders(locale = 'en') {
+  const offset = -new Date().getTimezoneOffset() * 60;
+  return {
+    'x-client-bundle-id': '',
+    'x-client-platform': { darwin: 'desktop-mac', win32: 'desktop-win' }[osPlatform()] || 'web',
+    'x-client-version': CLIENT_VERSION,
+    'x-client-locale': String(locale).toLowerCase().startsWith('zh') ? 'zh_CN' : 'en_US',
+    'x-client-timezone-offset': String(offset),
+  };
+}
 const REQUEST_TIMEOUT = 15_000;
 const ATTEMPT_TIMEOUT = 10 * 60_000;
 
@@ -47,7 +61,7 @@ function isLoopbackHost(h) {
 async function platformRequest(url, init) {
   let res;
   try {
-    res = await fetch(url, { ...init, redirect: 'error', signal: AbortSignal.timeout(REQUEST_TIMEOUT), headers: { 'user-agent': UA, ...init.headers } });
+    res = await fetch(url, { ...init, redirect: 'error', signal: AbortSignal.timeout(REQUEST_TIMEOUT), headers: { 'user-agent': UA, ...clientHeaders(init.locale), ...init.headers } });
   } catch (e) {
     throw new DeepSeekError(`Could not reach DeepSeek (${new URL(url).host}): ${e.cause?.code || e.message}`, 'NETWORK', 502);
   }
@@ -214,18 +228,32 @@ export async function handleCallback(query) {
   }
 }
 
-/** Finishes a sign-in from the callback address the user copied out of their browser. */
+/**
+ * Finishes a sign-in from the callback address the user copied out of their browser.
+ * Accepts the whole address (whatever host the browser shows: 127.0.0.1, localhost…), or just its
+ * `?code=…&state=…` part. The state ties it to the attempt; the code is useless without the PKCE
+ * verifier, which never leaves this server.
+ */
 export async function completeSignInFromUrl(raw) {
-  let u;
-  try { u = new URL(String(raw || '').trim()); } catch { throw new DeepSeekError('Paste the full address from the browser tab, starting with http://127.0.0.1', 'BAD_CALLBACK_URL'); }
-  if (!isLoopbackHost(u.hostname) || u.pathname !== '/oauth/callback' || !u.searchParams.get('code')) {
-    throw new DeepSeekError('That is not the sign-in address. It should look like http://127.0.0.1:8787/oauth/callback?code=…&state=…', 'BAD_CALLBACK_URL');
+  const text = String(raw || '').trim();
+  let query;
+  if (/^[a-z][a-z0-9+.-]*:\/\//i.test(text) || text.startsWith('/')) {
+    let u;
+    try { u = new URL(text, 'http://127.0.0.1'); } catch { throw new DeepSeekError('Paste the full address from the browser tab, starting with http://127.0.0.1', 'BAD_CALLBACK_URL'); }
+    if (u.pathname !== '/oauth/callback') {
+      throw new DeepSeekError('That is not the sign-in address. It should look like http://127.0.0.1:8787/oauth/callback?code=…&state=…', 'BAD_CALLBACK_URL');
+    }
+    query = u.searchParams;
+  } else if (/(^|[?&])(code|state|error)=/.test(text)) {
+    query = new URLSearchParams(text.replace(/^\?/, ''));
+  } else {
+    throw new DeepSeekError('Paste the full address from the browser tab, starting with http://127.0.0.1', 'BAD_CALLBACK_URL');
   }
-  const a = attempt;
-  if (a && a.redirectUri !== `${u.protocol}//${u.host}/oauth/callback`) {
-    throw new DeepSeekError('That address belongs to a different sign-in attempt. Start again.', 'BAD_CALLBACK_URL');
+  if (query.get('error')) throw new DeepSeekError(`DeepSeek reported: ${query.get('error').slice(0, 200)}`, 'SIGN_IN_FAILED');
+  if (!query.get('code') || !query.get('state')) {
+    throw new DeepSeekError('Paste the whole address from the browser bar: it contains code=… and state=…', 'BAD_CALLBACK_URL');
   }
-  const r = await handleCallback(u.searchParams);
+  const r = await handleCallback(query);
   if (r.status && r.status >= 400) throw new DeepSeekError(r.message, 'SIGN_IN_FAILED', r.status === 502 ? 502 : 400);
   return status();
 }

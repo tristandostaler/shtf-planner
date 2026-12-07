@@ -95,7 +95,12 @@ test('DeepSeek sign-in: paste mode away from localhost and under ingress', async
   assert.equal(ds.validateCallbackOrigin('http://homeassistant.local:8123').origin, 'http://127.0.0.1:8787');
   assert.equal(ds.validateCallbackOrigin('http://localhost:8123', { forcePaste: true }).mode, 'paste');
   assert.throws(() => ds.validateCallbackOrigin('javascript:alert(1)'));
-  await assert.rejects(ds.completeSignInFromUrl('https://evil.example/oauth/callback?code=x&state=y'), /not the sign-in address/);
+  await assert.rejects(ds.completeSignInFromUrl('http://127.0.0.1:8787/settings?code=x&state=y'), /not the sign-in address/);
+  await assert.rejects(ds.completeSignInFromUrl('http://127.0.0.1:8787/oauth/callback?code=x'), /code=… and state=…/);
+  await assert.rejects(ds.completeSignInFromUrl('http://127.0.0.1:8787/oauth/callback?error=access_denied'), /access_denied/);
+  // Any host the browser shows, or just the query, is accepted; the state decides.
+  await assert.rejects(ds.completeSignInFromUrl('http://localhost:8787/oauth/callback?code=x&state=y'), /Invalid or expired/);
+  await assert.rejects(ds.completeSignInFromUrl('?code=x&state=y'), /Invalid or expired/);
   await assert.rejects(ds.completeSignInFromUrl('not a url'), /Paste the full address/);
   await assert.rejects(ds.completeSignInFromUrl('http://127.0.0.1:8787/oauth/callback?code=x&state=y'), /Invalid or expired/);
 });

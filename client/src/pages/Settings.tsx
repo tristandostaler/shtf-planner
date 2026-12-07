@@ -28,7 +28,7 @@ function PasteCallback({ value, onChange, onSubmit, busy, open }: { value: strin
         <li>Copy the full address from that tab’s address bar and paste it here.</li>
       </ol>}
       <div className="row">
-        <input className="input grow" value={value} onChange={(e) => onChange(e.target.value)} placeholder="http://127.0.0.1:8787/oauth/callback?code=…" aria-label="Sign-in address" onKeyDown={(e) => e.key === 'Enter' && value && onSubmit()} />
+        <input className="input grow" value={value} onChange={(e) => onChange(e.target.value)} placeholder="http://127.0.0.1:8787/oauth/callback?code=…&state=…" aria-label="Sign-in address" onKeyDown={(e) => e.key === 'Enter' && value && onSubmit()} />
         <button className="btn primary" disabled={!value || busy} onClick={onSubmit}>Finish sign-in</button>
       </div>
     </div>
@@ -61,7 +61,9 @@ export function DeepSeekCard() {
     setBusy(true);
     try {
       const r = await api('/ai/login/start', { body: { origin: location.origin, locale: navigator.language } });
-      if (tab) tab.location.href = r.authorizeUrl; else window.location.href = r.authorizeUrl;
+      // Inside Home Assistant the page is in a frame: never navigate it away. If the pop-up was blocked,
+      // the waiting panel shows an "Open sign-in page" link instead.
+      if (tab) tab.location.href = r.authorizeUrl; else if (window.top === window.self) window.location.href = r.authorizeUrl;
       load();
     } catch (e) { tab?.close(); toastError(e); } finally { setBusy(false); }
   };
@@ -119,9 +121,9 @@ export function DeepSeekCard() {
           <div className="col" style={{ gap: 10 }}>
             <div className="row wrap">
               <div className="grow" style={{ minWidth: 200 }}><div className="strong">Sign in with DeepSeek</div><div className="small muted">Opens platform.deepseek.com in a new tab. Approve, then come back here.</div></div>
-              <button className="btn primary" onClick={signIn} disabled={busy || !isLoopback}>{busy ? <Loader2 className="spin" size={16} /> : <Sparkles size={16} />} Sign in with DeepSeek</button>
+              <button className="btn primary" onClick={signIn} disabled={busy}>{busy ? <Loader2 className="spin" size={16} /> : <Sparkles size={16} />} Sign in with DeepSeek</button>
             </div>
-            {!isLoopback && <div className="small" style={{ color: 'var(--accent)' }}>Sign-in must be started on the computer running Ready, at http://localhost:{location.port || 80}. (DeepSeek only redirects back to localhost.) Once signed in there, the assistant works from your phone too — or use an API key below.</div>}
+            {!isLoopback && <div className="small muted">DeepSeek only sends you back to a 127.0.0.1 address. From this device that page won’t load: copy its address and paste it here to finish. Once signed in, every device uses the account.</div>}
           </div>
         )}
       </div>

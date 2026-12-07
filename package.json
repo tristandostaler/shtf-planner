@@ -1,8 +1,8 @@
 {
   "name": "shtf-planner",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "private": true,
-  "description": "Ready \u2014 a self-hosted SHTF / emergency preparedness planner with a DeepSeek-powered assistant",
+  "description": "Ready — a self-hosted SHTF / emergency preparedness planner with a DeepSeek-powered assistant",
   "type": "module",
   "engines": {
     "node": ">=22.13"
