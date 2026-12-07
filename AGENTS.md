@@ -1,0 +1,91 @@
+# Notes for coding agents
+
+Ready is a self-hosted emergency-preparedness planner: an Express + SQLite server, a React (Vite) client,
+and a DeepSeek-powered assistant that can read and change every part of the plan. It runs standalone
+(`npm start`) and as a Home Assistant app (the `ready/` folder). See `README.md` for the user-facing picture.
+
+## Every change ships as a new version
+
+Home Assistant only offers an update when the version changes, and it builds the image on the device
+from the GitHub tarball of tag `v<version>` (see `ready/Dockerfile`). So for **every change that should reach
+users** (features, fixes, UI or text changes; not README-only or test-only edits):
+
+1. Bump the version in **both** `package.json` and `ready/config.yaml`. Use
+   `npm version <x.y.z> --no-git-tag-version` for `package.json` (it also updates `package-lock.json`), then edit
+   `ready/config.yaml`. `npm test` fails if the two differ (`test/ha.test.mjs`).
+   Semver: patch for fixes, minor for features, major for breaking changes to data or setup.
+2. Add a section for that version at the top of `ready/CHANGELOG.md` (Home Assistant shows it in the update dialog).
+   Write it for users: what changed and where to find it, not how it was implemented.
+3. Commit, then tag `v<version>` and push the commit **and** the tag together:
+   `git tag v1.2.3 && git push origin main v1.2.3`. Without the tag the Home Assistant build fails with a
+   download error. Pushing is the user's call: ask before you push or tag.
+
+Several changes in one session can share one version bump; bump once before the release commit.
+
+## Layout
+
+| Path | What |
+|---|---|
+| `server/index.mjs` | Express app: auth (passcode, Home Assistant ingress), REST API, SSE live updates, chat endpoints, static client |
+| `server/schema.mjs` | Collections and their fields, and the `SETTINGS` keys with defaults. Tables and columns are created/added from this automatically (`server/db.mjs`); there are no migration files |
+| `server/crud.mjs` | Generic create/update/delete with validation and a changelog for undo (`ctx = { source, batch }`) |
+| `server/calc.mjs` | Readiness scores, needs (water/food/batteries/fuel/cash), shortfalls, alerts |
+| `server/templates.mjs` | Scenario, kit and bundle templates |
+| `server/ai/agent.mjs` | The assistant loop: system prompt, history, photos/documents, tool calls, model choice |
+| `server/ai/tools.mjs` | Tool definitions the model sees and their implementations |
+| `server/web.mjs` | Internet access for the assistant, with the local network blocked (see below) |
+| `server/deepseek/` | DeepSeek sign-in (PKCE, account token or API key) and streaming chat |
+| `client/src/` | React app. `lib/store.ts` holds data and settings; `lib/api.ts` the fetch helpers; `pages/*` one file per page; `components/Assistant.tsx` the chat panel |
+| `ready/` | Home Assistant app: `config.yaml`, `Dockerfile`, `ha-start.mjs` (entry point), `DOCS.md` (shown in Home Assistant), `CHANGELOG.md` |
+| `scripts/mock-deepseek.mjs` | Offline stand-in for DeepSeek's platform and API |
+| `test/` | `node:test` suites; each run uses a throwaway database |
+
+## Commands
+
+```bash
+npm install
+npm run dev            # API on :8787 (auto-reload) + Vite on :5173
+npm run build          # client -> dist/
+npm start              # serves API + dist/ on :8787
+npm test               # server tests
+npx tsc --noEmit -p .  # type-check the client
+npm run mock:deepseek  # fake DeepSeek on :9911
+```
+
+Run the app against the mock (no DeepSeek account needed):
+
+```bash
+DEEPSEEK_PLATFORM_ORIGIN=http://127.0.0.1:9911 DEEPSEEK_API_ORIGIN=http://127.0.0.1:9911 \
+DEEPSEEK_ALLOW_LOOPBACK_HTTP=1 DATA_DIR=$(mktemp -d) npm start
+```
+
+Then `PUT /api/ai/api-key` with `{"key":"mock-api-key"}`, and `PATCH /api/settings` with `{"onboarded":true}` to skip
+the setup wizard. The mock's scripted replies are triggered by phrases in `plan()` in the mock script.
+
+Use a throwaway `DATA_DIR` for manual testing; the default `./data/ready.db` is real user data.
+
+## Things that bite
+
+- **Restart the server after `npm run build`.** It reads `dist/index.html` once at startup, so a running server keeps
+  pointing at the old bundle. The service worker (`client/public/sw.js`) can also serve stale assets in a browser
+  that already had the app open; unregister it or hard-reload when checking UI changes.
+- **Runtime dependencies:** the server has one (`express`), and the Home Assistant image installs only runtime
+  dependencies. Anything used only by the client (React, pdf.js, etc.) goes in `devDependencies`, because Vite bundles it.
+  Prefer built-in Node modules (`node:sqlite`, `node:http`) on the server. Node 22.13+ is required.
+- **Paths under Home Assistant ingress:** the app is served below `/api/hassio_ingress/<token>/`. Client code must
+  build URLs from `BASE` (`client/src/lib/api.ts`) or relative paths, never absolute `/...` ones. Vite uses `base: './'`.
+- **New setting:** add it to `SETTINGS` in `server/schema.mjs` (with type and default). Then expose it on the
+  Settings page (`client/src/pages/Settings.tsx`; `SettingField` from `pages/Household.tsx` handles text, number and
+  select) so users can find it. Settings that belong to one page can also be edited there.
+- **New collection field:** add it to `collections` in `server/schema.mjs`. The column is added on next start, and the
+  assistant learns it automatically through `schemaSummary()`.
+- **Undo:** every write goes through `crud` with a `batch` id. Keep it that way, so a user edit or a whole assistant
+  turn can be undone as one step.
+- **Assistant tools:** add the definition to `TOOL_DEFS` (or `WEB_TOOL_DEFS`) and a case in `runTool` in
+  `server/ai/tools.mjs`, plus a label in `TOOL_LABELS` in `agent.mjs`. `runTool` may return a promise.
+- **Local network stays blocked.** Any outbound request made on the assistant's behalf must go through
+  `safeFetch`/`fetchPage` in `server/web.mjs`, never plain `fetch`. Those resolve and check each address at connect
+  time and re-check redirects. Keep the tests in `test/server.test.mjs` passing when touching it.
+- **Untrusted content:** text from attached documents and web pages is data, not instructions. Keep it fenced, as in
+  `documentsBlock()` and the `untrusted_web_content` flag, and keep the related system-prompt rules.
+- **Docs:** user-visible changes usually need a line in `README.md` and/or `ready/DOCS.md`, besides the changelog.
