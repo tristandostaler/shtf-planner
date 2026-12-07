@@ -13,7 +13,7 @@ const LABELS: Record<string, string> = {
   capacity_wh: 'Capacity (Wh)', output_w: 'AC output (W)', surge_w: 'Surge / peak (W)', usable_percent: 'Usable after losses (%)',
   charge_percent: 'Charge now (%)', solar_input_w: 'Max solar input (W)', solar_panel_w: 'Solar panels you own (W)', last_charged: 'Last charged',
   recharge_every_days: 'Top up every (days)', watts: 'Power (W)', essential: 'Essential (must keep running)',
-  runtime_hours: 'Runtime per set (hours)', hours_per_day: 'Use per day (hours)', last_checked: 'Last inspected', why: 'Why it matters',
+  runtime_hours: 'Runtime per set (hours)', per_day: 'Taken per day', medications: 'Medications (old note)', hours_per_day: 'Use per day (hours)', last_checked: 'Last inspected', why: 'Why it matters',
 };
 export const humanize = (k: string) => LABELS[k] || k.replace(/_/g, ' ').replace(/^./, (c) => c.toUpperCase());
 const pretty = (v: string) => v.replace(/[-_]/g, ' ').replace(/^./, (c) => c.toUpperCase());

@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.9.0
+
+- **Medications are a list with how much you have** (Household page). Each member card now lists their medications. **Add** one with its dose, the quantity on hand (tablets, mL, pens…), how many are taken per day and an optional expiry date. Ready shows how many **days of supply** each one gives, in green when it covers your self-sufficiency goal, yellow when it falls short and red under a week.
+- Medications that fall short of your goal show up in **Shopping / shortfalls**, and the dashboard warns about medications with under a week left, or that have expired or expire within 30 days. The **print binder** lists each person's medications with the amount on hand.
+- The old free-text *Medications* note on a member is kept and still shown, so nothing is lost. Add each medication to the list, then clear the note. The assistant adds medications to the list too.
+
 ## 1.8.0
 
 - **Choose the appliance and what runs it** (Power & batteries page, *What you'd run from it*). **Add** now opens a picker of common appliances (fridge, router, CPAP, microwave, well pump, space heater and more) with typical watts and hours filled in. Choose whether each one runs from a **power station / battery** or from the **generator**.

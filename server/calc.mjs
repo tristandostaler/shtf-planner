@@ -33,6 +33,15 @@ const isExpired = (it, at = today()) => it.expiry_date && it.expiry_date < at;
 const clamp01 = (x) => Math.max(0, Math.min(1, x));
 const round = (x, d = 1) => Math.round(x * 10 ** d) / 10 ** d;
 
+/** How long a medication on hand lasts at its daily use. daysCovered is null when it is not taken daily. */
+export function medicationSupply(x, goalDays) {
+  const qty = x.qty || 0;
+  const perDay = x.per_day || 0;
+  const daysCovered = perDay > 0 ? round(qty / perDay) : null;
+  const short = perDay > 0 ? Math.max(0, Math.ceil(perDay * goalDays - qty)) : 0;
+  return { id: x.id, name: x.name, dose: x.dose, qty, unit: x.unit, perDay, daysCovered, short, expiry_date: x.expiry_date || null, expired: !!isExpired(x) };
+}
+
 export function householdProfile() {
   const settings = getSettings();
   const members = list('members');
@@ -95,7 +104,12 @@ export function computeNeeds(days) {
   const cashStock = cash.filter((c) => !c.currency || c.currency === settings.currency).reduce((s, c) => s + (c.amount || 0), 0);
   const cashTarget = Math.max(settings.cash_target || 0, 0);
 
-  const medsMembers = hp.members.filter((m) => m.medications && m.medications.trim());
+  const medsByMember = list('medications');
+  const medications = hp.members.map((m) => ({
+    memberId: m.id, member: m.name,
+    note: (m.medications || '').trim(),
+    items: medsByMember.filter((x) => x.member_id === m.id).map((x) => medicationSupply(x, days)),
+  })).filter((m) => m.items.length || m.note);
 
   return {
     days,
@@ -106,7 +120,7 @@ export function computeNeeds(days) {
     stored,
     fuel: { needL: round(fuelNeed), haveL: round(fuelStock), generator: fuelByLoads || (settings.generator_l_per_hour || 0) > 0, byLoads: fuelByLoads, perDayL: round(fuelNeed / Math.max(1, days)) },
     cash: { target: cashTarget, have: cashStock, currency: settings.currency, monthlyExpenses: settings.monthly_expenses || 0 },
-    medications: medsMembers.map((m) => ({ member: m.name, medications: m.medications })),
+    medications,
   };
 }
 
@@ -248,6 +262,14 @@ export function alerts() {
     if (i.expiry_date && i.expiry_date < now) out.push({ level: 'danger', type: 'expired', collection: 'inventory', id: i.id, text: `${i.name} expired ${i.expiry_date}` });
     else if (i.expiry_date && i.expiry_date <= soon) out.push({ level: 'warn', type: 'expiring', collection: 'inventory', id: i.id, text: `${i.name} expires ${i.expiry_date}` });
   }
+  const memberName = Object.fromEntries(list('members').map((m) => [m.id, m.name]));
+  for (const x of list('medications')) {
+    const who = memberName[x.member_id] ? ` (${memberName[x.member_id]})` : '';
+    if (x.expiry_date && x.expiry_date < now) out.push({ level: 'danger', type: 'expired', collection: 'medications', id: x.id, text: `${x.name}${who} expired ${x.expiry_date}` });
+    else if (x.expiry_date && x.expiry_date <= soon) out.push({ level: 'warn', type: 'expiring', collection: 'medications', id: x.id, text: `${x.name}${who} expires ${x.expiry_date}` });
+    const days = x.per_day > 0 ? (x.qty || 0) / x.per_day : null;
+    if (days != null && days < 7) out.push({ level: 'warn', type: 'medication-low', collection: 'medications', id: x.id, text: `${x.name}${who}: only ${round(days)} day${round(days) === 1 ? '' : 's'} left, refill soon` });
+  }
   for (const t of list('tasks').filter((t) => !t.done && t.due_date)) {
     if (t.due_date < now) out.push({ level: 'danger', type: 'overdue', collection: 'tasks', id: t.id, text: `Overdue: ${t.title} (${t.due_date})` });
     else if (t.due_date <= addDays(now, 7)) out.push({ level: 'info', type: 'due', collection: 'tasks', id: t.id, text: `Due ${t.due_date}: ${t.title}` });
@@ -279,6 +301,9 @@ export function shortfalls() {
   for (const i of list('inventory')) {
     if (i.target_qty != null && i.target_qty > (i.qty || 0)) out.push({ name: i.name, qty: round(i.target_qty - (i.qty || 0), 2), unit: i.unit, category: i.category, reason: 'Below target', source: { collection: 'inventory', id: i.id } });
     if (i.expiry_date && i.expiry_date < today() && i.qty > 0) out.push({ name: `${i.name} (replace expired)`, qty: i.qty, unit: i.unit, category: i.category, reason: `Expired ${i.expiry_date}`, source: { collection: 'inventory', id: i.id } });
+  }
+  for (const m of needs.medications) {
+    for (const x of m.items.filter((x) => x.short > 0)) out.push({ name: `${x.name} (${m.member})`, qty: x.short, unit: x.unit, category: 'Medical', reason: `${needs.days}-day supply`, source: { collection: 'medications', id: x.id } });
   }
   const wShort = needs.water.needL - needs.water.haveL;
   if (wShort > 0.5) out.push({ name: 'Drinking water', qty: imperial ? Math.ceil(wShort / L_PER_GAL) : Math.ceil(wShort), unit: imperial ? 'gal' : 'L', category: 'Water', reason: `${needs.days}-day goal` });

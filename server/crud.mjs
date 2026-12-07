@@ -19,6 +19,7 @@ const ORDER = {
   documents: "CASE priority WHEN 'critical' THEN 0 WHEN 'high' THEN 1 WHEN 'normal' THEN 2 ELSE 3 END, category, name COLLATE NOCASE",
   contacts: 'is_ice DESC, name COLLATE NOCASE',
   members: 'id',
+  medications: 'member_id, name COLLATE NOCASE, id',
   skills: 'category, name COLLATE NOCASE',
   power_devices: 'name COLLATE NOCASE',
   power_stations: 'name COLLATE NOCASE',

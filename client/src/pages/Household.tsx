@@ -3,7 +3,7 @@ import { Plus, Pencil, Users, Sparkles, Pill } from 'lucide-react';
 import { useRows, useSettings, useMeta, saveSettings, useDashboard } from '../lib/store';
 import { PageHead, Empty, toast, toastError } from '../components/ui';
 import { RecordForm } from '../components/RecordForm';
-import { KIND_EMOJI, fmtNum, fmtVolume, ageLabel } from '../lib/format';
+import { KIND_EMOJI, fmtNum, fmtVolume, ageLabel, daysUntil } from '../lib/format';
 import { askAssistant, usePageContext } from '../App';
 
 export function SettingField({ k, label, type = 'text', options, hint, suffix, normalize }: { k: string; label: string; type?: string; options?: string[]; hint?: string; suffix?: string; normalize?: (v: string) => string }) {
@@ -34,8 +34,42 @@ export function SettingField({ k, label, type = 'text', options, hint, suffix, n
   );
 }
 
+/** Medications of one member: what is on hand and how many days it lasts. Clicks here edit the medication, not the member. */
+function MedicationList({ meds, goalDays, onEdit, onAdd }: { meds: any[]; goalDays: number; onEdit: (m: any) => void; onAdd: () => void }) {
+  return (
+    <div className="mt-16" onClick={(e) => e.stopPropagation()}>
+      <div className="row" style={{ justifyContent: 'space-between', marginBottom: 2 }}>
+        <div className="k small strong"><Pill size={14} style={{ verticalAlign: -2, marginRight: 4 }} color="var(--accent)" />Medications</div>
+        <button className="btn ghost sm" onClick={onAdd}><Plus size={14} /> Add</button>
+      </div>
+      {meds.length === 0 && <div className="small muted">None listed yet.</div>}
+      {meds.map((x) => {
+        const days = x.per_day > 0 ? (x.qty || 0) / x.per_day : null;
+        const left = daysUntil(x.expiry_date);
+        const cls = days == null ? '' : days < 7 ? 'red' : days < goalDays ? 'yellow' : 'green';
+        return (
+          <div key={x.id} className="item-row" style={{ cursor: 'pointer', padding: '8px 0' }} onClick={() => onEdit(x)}>
+            <div className="grow">
+              <div className="title">{x.name}{x.dose ? <span className="muted small" style={{ fontWeight: 400 }}> · {x.dose}</span> : null}</div>
+              <div className="meta">
+                <span>{fmtNum(x.qty, 1)} {x.unit || ''} on hand</span>
+                {x.per_day > 0 && <span>{fmtNum(x.per_day, 1)}/day</span>}
+                {left != null && left < 0 && <span className="badge red">expired</span>}
+                {left != null && left >= 0 && left <= 30 && <span className="badge yellow">expires in {left} d</span>}
+              </div>
+            </div>
+            {days != null && <span className={`badge ${cls}`} title={`${goalDays}-day goal`}>{fmtNum(days, 0)} d</span>}
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
 export default function Household() {
   const members = useRows('members');
+  const medications = useRows('medications');
+  const [medEdit, setMedEdit] = useState<any>(null);
   const meta = useMeta();
   const s = useSettings();
   const dash = useDashboard();
@@ -83,9 +117,11 @@ export default function Household() {
                   <div className="stat"><div className="k">kcal/day</div><div className="num strong">{fmtNum(kcal, 0)}</div>{mn && <div className="small muted">{mn.kcalBasis === 'formula' ? 'from weight' : mn.kcalBasis === 'override' ? 'set by hand' : 'add a weight'}</div>}</div>
                   <div className="stat"><div className="k">water/day</div><div className="num strong">{fmtVolume(water, s.units)}</div></div>
                 </div>
+                <MedicationList meds={medications.filter((x: any) => x.member_id === m.id)} goalDays={n?.days ?? s.target_days ?? 14}
+                  onEdit={(x) => setMedEdit({ record: x })} onAdd={() => setMedEdit({ defaults: { member_id: m.id } })} />
                 {(m.medications || m.medical || m.allergies) && (
                   <div className="col mt-16" style={{ gap: 4 }}>
-                    {m.medications && <div className="small row" style={{ alignItems: 'flex-start', gap: 6 }}><Pill size={14} style={{ marginTop: 3 }} color="var(--accent)" /><span>{m.medications}</span></div>}
+                    {m.medications && <div className="small muted">💊 {m.medications}</div>}
                     {m.medical && <div className="small muted">⚕️ {m.medical}</div>}
                     {m.allergies && <div className="small muted">⚠️ Allergies: {m.allergies}</div>}
                   </div>
@@ -109,9 +145,12 @@ export default function Household() {
       </div>
 
       {edit && <RecordForm collection="members" record={edit.id ? edit : undefined} onClose={() => setEdit(null)}
-        fields={['name', 'kind', 'birth_date', ...(edit.age && !edit.birth_date ? ['age'] : []), 'sex', 'weight_kg', 'activity', 'blood_type', 'medications', 'medical', 'allergies', 'calories_per_day', 'water_l_per_day', 'notes']}
+        fields={['name', 'kind', 'birth_date', ...(edit.age && !edit.birth_date ? ['age'] : []), 'sex', 'weight_kg', 'activity', 'blood_type', ...(edit.medications ? ['medications'] : []), 'medical', 'allergies', 'calories_per_day', 'water_l_per_day', 'notes']}
         visible={(f, draft) => f !== 'sex' || !['dog', 'cat', 'other_pet'].includes(draft.kind)}
-        hints={{ weight_kg: 'Daily calories are calculated from weight, age and activity. Leave empty to use a typical value.', birth_date: 'Age is worked out from this. An estimate is fine for a rescue pet.', calories_per_day: 'Only to override the calculated value.' }} />}
+        hints={{ medications: 'Old free-text note. Add each medication with how much you have using Add on the member card, then clear this.', weight_kg: 'Daily calories are calculated from weight, age and activity. Leave empty to use a typical value.', birth_date: 'Age is worked out from this. An estimate is fine for a rescue pet.', calories_per_day: 'Only to override the calculated value.' }} />}
+
+      {medEdit && <RecordForm collection="medications" record={medEdit.record} defaults={medEdit.defaults || {}} onClose={() => setMedEdit(null)}
+        fields={['name', 'dose', 'qty', 'unit', 'per_day', 'expiry_date', 'notes']} />}
     </div>
   );
 }

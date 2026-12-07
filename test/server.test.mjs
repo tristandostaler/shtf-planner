@@ -308,3 +308,31 @@ test('appliances can run from the generator: they leave stored power and size th
   assert.equal(n.fuel.generator, true);
   assert.equal(n.fuel.needL, 10, '2 kWh/day x 0.5 L/kWh x 10 days');
 });
+
+test('medications: quantity on hand gives days of supply, a shortfall and low-supply alert; they go with their member', () => {
+  const c = () => ({ source: 'user', batch: crud.newBatch() });
+  crud.setSettings({ target_days: 14 }, c());
+  const m = crud.create('members', { name: 'Med Person', kind: 'adult', medications: 'old note' }, c());
+  const pills = crud.create('medications', { member_id: m.id, name: 'Metformin', dose: '500 mg twice a day', qty: 20, unit: 'tablets', per_day: 2 }, c());
+  crud.create('medications', { member_id: m.id, name: 'Inhaler', qty: 1, unit: 'inhalers', per_day: 0 }, c());
+  assert.throws(() => crud.create('medications', { name: 'Orphan' }, c()), crud.ValidationError, 'needs a member');
+  assert.throws(() => crud.create('medications', { member_id: 99999, name: 'Ghost' }, c()), crud.ValidationError, 'member must exist');
+
+  const entry = calc.computeNeeds(14).medications.find((x) => x.memberId === m.id);
+  assert.equal(entry.note, 'old note');
+  const p = entry.items.find((x) => x.name === 'Metformin');
+  assert.equal(p.daysCovered, 10);
+  assert.equal(p.short, 8, '14 days x 2/day = 28, have 20');
+  assert.equal(entry.items.find((x) => x.name === 'Inhaler').daysCovered, null, 'as-needed medication has no days of supply');
+  assert.equal(entry.items.find((x) => x.name === 'Inhaler').short, 0);
+
+  assert.ok(calc.shortfalls().some((s) => s.source?.collection === 'medications' && s.source.id === pills.id && s.qty === 8 && s.unit === 'tablets'));
+  assert.ok(!calc.alerts().some((a) => a.type === 'medication-low' && a.id === pills.id), '10 days is not low');
+  crud.update('medications', pills.id, { qty: 6 }, c());
+  assert.ok(calc.alerts().some((a) => a.type === 'medication-low' && a.id === pills.id), '3 days left is flagged');
+  crud.update('medications', pills.id, { expiry_date: '2020-01-01' }, c());
+  assert.ok(calc.alerts().some((a) => a.type === 'expired' && a.collection === 'medications' && a.id === pills.id));
+
+  crud.remove('members', m.id, c());
+  assert.equal(crud.list('medications').filter((x) => x.member_id === m.id).length, 0, 'medications are deleted with the member');
+});
