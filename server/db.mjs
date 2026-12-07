@@ -67,6 +67,15 @@ function migrate() {
       created_at TEXT DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
     );
     CREATE INDEX IF NOT EXISTS chat_images_chat ON chat_images(chat_id);
+    CREATE TABLE IF NOT EXISTS chat_documents (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      chat_id INTEGER NOT NULL REFERENCES chats(id) ON DELETE CASCADE,
+      name TEXT NOT NULL,
+      text TEXT NOT NULL,
+      shortened INTEGER NOT NULL DEFAULT 0,
+      created_at TEXT DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
+    );
+    CREATE INDEX IF NOT EXISTS chat_documents_chat ON chat_documents(chat_id);
   `);
 
   for (const [name, c] of Object.entries(collections)) {

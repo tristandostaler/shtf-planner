@@ -1,10 +1,11 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { marked } from 'marked';
 import DOMPurify from 'dompurify';
-import { X, Plus, Send, Square, Sparkles, Undo2, Check, Loader2, AlertTriangle, ChevronDown, History, Trash2, Brain, Camera } from 'lucide-react';
+import { X, Plus, Send, Square, Sparkles, Undo2, Check, Loader2, AlertTriangle, ChevronDown, History, Trash2, Brain, Camera, Paperclip, FileText, Globe } from 'lucide-react';
 import { api, streamPost, BASE } from '../lib/api';
 import { photosToDataUrls, MAX_PHOTOS } from '../lib/photos';
-import { undo, refresh } from '../lib/store';
+import { fileToDoc, isDocument, isImage, DOCUMENT_ACCEPT, MAX_DOCUMENTS, type Doc } from '../lib/documents';
+import { undo, refresh, useSettings } from '../lib/store';
 import { toast, toastError } from './ui';
 import { DeepSeekCard, useAiStatus } from '../pages/Settings';
 import { getPageContext, usePendingPrompt, clearPendingPrompt, takePendingImages } from '../App';
@@ -52,6 +53,22 @@ function Photos({ srcs, onRemove }: { srcs: string[]; onRemove?: (i: number) => 
   );
 }
 
+function Docs({ docs, onRemove }: { docs: { name: string; shortened?: boolean }[]; onRemove?: (i: number) => void }) {
+  if (!docs.length) return null;
+  return (
+    <div className="doc-strip">
+      {docs.map((d, i) => (
+        <span key={i} className="doc-chip" title={d.shortened ? `${d.name} (shortened to fit)` : d.name}>
+          <FileText size={13} />
+          <span className="ellipsis">{d.name}</span>
+          {d.shortened && <span className="muted">· shortened</span>}
+          {onRemove && <button type="button" className="doc-remove" onClick={() => onRemove(i)} aria-label={`Remove ${d.name}`}><X size={12} /></button>}
+        </span>
+      ))}
+    </div>
+  );
+}
+
 function ToolChip({ t }: { t: { label: string; status: string; error?: string; summary?: string } }) {
   return (
     <span className={`tool-chip ${t.status}`} title={t.error || t.label}>
@@ -89,10 +106,14 @@ export function Assistant({ onClose, onNavigate }: { onClose: () => void; onNavi
   const [live, setLive] = useState<Live | null>(null);
   const [liveUser, setLiveUser] = useState<string>('');
   const [liveImages, setLiveImages] = useState<string[]>([]);
+  const [liveDocs, setLiveDocs] = useState<Doc[]>([]);
+  const settings = useSettings();
   const [input, setInput] = useState('');
   const [photos, setPhotos] = useState<string[]>([]);
+  const [docs, setDocs] = useState<Doc[]>([]);
   const [readingPhotos, setReadingPhotos] = useState(false);
   const fileRef = useRef<HTMLInputElement>(null);
+  const docRef = useRef<HTMLInputElement>(null);
   const [chats, setChats] = useState<any[] | null>(null);
   const [undone, setUndone] = useState<Set<string>>(new Set());
   const abortRef = useRef<AbortController | null>(null);
@@ -122,9 +143,29 @@ export function Assistant({ onClose, onNavigate }: { onClose: () => void; onNavi
     taRef.current?.focus();
   };
 
-  const send = async (text: string, images: string[] = photos) => {
+  /** Photos and documents can be dropped, pasted or picked together; each goes where it belongs. */
+  const addFiles = async (files: FileList | File[] | null) => {
+    if (!files || !files.length) return;
+    const list = [...files];
+    const imgs = list.filter(isImage);
+    const dd = list.filter(isDocument);
+    if (!imgs.length && !dd.length) { toast('Add photos, PDFs, Word or text files'); return; }
+    if (imgs.length) addPhotos(imgs);
+    if (!dd.length) return;
+    const room = MAX_DOCUMENTS - docs.length;
+    if (room <= 0) { toast(`Up to ${MAX_DOCUMENTS} documents per message`); return; }
+    setReadingPhotos(true);
+    const got: Doc[] = [];
+    for (const f of dd.slice(0, room)) { try { got.push(await fileToDoc(f)); } catch (e) { toastError(e); } }
+    if (got.some((d) => d.shortened)) toast('A long document was shortened; I can only read the first part');
+    setDocs((p) => [...p, ...got].slice(0, MAX_DOCUMENTS));
+    setReadingPhotos(false);
+    taRef.current?.focus();
+  };
+
+  const send = async (text: string, images: string[] = photos, documents: Doc[] = docs) => {
     text = text.trim();
-    if ((!text && !images.length) || running || readingPhotos) return;
+    if ((!text && !images.length && !documents.length) || running || readingPhotos) return;
     let id = chatId;
     if (!id) {
       const c = await api('/chats', { body: {} });
@@ -134,15 +175,17 @@ export function Assistant({ onClose, onNavigate }: { onClose: () => void; onNavi
     }
     setInput('');
     setPhotos([]);
-    setLiveUser(text || 'Here is a photo of what I have. Identify it and update my plan.');
+    setDocs([]);
+    setLiveUser(text || (documents.length ? 'Here is a document. Read it, tell me what matters, and update my plan where it helps.' : 'Here is a photo of what I have. Identify it and update my plan.'));
     setLiveImages(images);
+    setLiveDocs(documents);
     const l: Live = { text: '', reasoning: '', tools: [] };
     setLive({ ...l });
     const ac = new AbortController();
     abortRef.current = ac;
     const touched = new Set<string>();
     try {
-      await streamPost(`/chats/${id}/messages`, { text, images, context: getPageContext() || location.pathname }, (ev, data) => {
+      await streamPost(`/chats/${id}/messages`, { text, images, documents, context: getPageContext() || location.pathname }, (ev, data) => {
         if (ev === 'text') l.text += data.delta;
         else if (ev === 'reasoning') l.reasoning += data.delta;
         else if (ev === 'tool') {
@@ -163,6 +206,7 @@ export function Assistant({ onClose, onNavigate }: { onClose: () => void; onNavi
     setLive(null);
     setLiveUser('');
     setLiveImages([]);
+    setLiveDocs([]);
     if (l.error && /sign in|api key|expired/i.test(l.error)) loadStatus();
     if (touched.size) refresh(['templates']);
   };
@@ -219,6 +263,8 @@ export function Assistant({ onClose, onNavigate }: { onClose: () => void; onNavi
               <h2>How can I help you prepare?</h2>
               <p className="small muted mt-8">I can see and change your whole plan — supplies, lists, scenarios, documents, contacts, tasks and settings. Every change I make can be undone.</p>
               <p className="small muted mt-8"><Camera size={13} style={{ verticalAlign: -2 }} /> Snap a photo of a shelf, a bin of gear or your go-bag and I'll identify what's there and add it to your supplies.</p>
+              <p className="small muted mt-8"><Paperclip size={13} style={{ verticalAlign: -2 }} /> Attach a PDF, Word or text file (an insurance policy, a manual, a contact sheet) and I'll read it and use it in your plan.</p>
+              {settings.ai_web !== false && <p className="small muted mt-8"><Globe size={13} style={{ verticalAlign: -2 }} /> I can look things up on the internet, but I can't reach your home network.</p>}
             </div>
             <div className="suggestions">
               {(SUGGESTIONS[sugKey] || SUGGESTIONS.default).map((s) => <button key={s} className="suggestion" onClick={() => send(s)}><Sparkles size={15} color="var(--accent)" style={{ flexShrink: 0 }} />{s}</button>)}
@@ -236,7 +282,7 @@ export function Assistant({ onClose, onNavigate }: { onClose: () => void; onNavi
           const content = texts.map((p) => p.content).filter(Boolean).join('\n\n');
           return (
             <div key={t.user.id} className="col" style={{ gap: 10 }}>
-              <div className="msg user"><Photos srcs={(t.user.meta?.images || []).map((id: number) => `${BASE}/api/chats/${chatId}/images/${id}`)} />{t.user.content}</div>
+              <div className="msg user"><Photos srcs={(t.user.meta?.images || []).map((id: number) => `${BASE}/api/chats/${chatId}/images/${id}`)} /><Docs docs={t.user.meta?.documentInfo || []} />{t.user.content}</div>
               <div className="msg assistant">
                 <Reasoning text={reasoning} />
                 {tools.length > 0 && <div style={{ marginBottom: 6 }}>{tools.map((p) => <ToolChip key={p.id} t={{ label: p.meta?.label || 'Tool', status: p.meta?.error ? 'error' : 'done', error: p.meta?.error, summary: p.meta?.summary }} />)}</div>}
@@ -250,7 +296,7 @@ export function Assistant({ onClose, onNavigate }: { onClose: () => void; onNavi
 
         {liveUser && live && (
           <div className="col" style={{ gap: 10 }}>
-            <div className="msg user"><Photos srcs={liveImages} />{liveUser}</div>
+            <div className="msg user"><Photos srcs={liveImages} /><Docs docs={liveDocs} />{liveUser}</div>
             <div className="msg assistant">
               <Reasoning text={live.reasoning} live={!live.text && !live.done} />
               {live.tools.length > 0 && <div style={{ marginBottom: 6 }}>{live.tools.map((t) => <ToolChip key={t.id} t={t} />)}</div>}
@@ -263,19 +309,23 @@ export function Assistant({ onClose, onNavigate }: { onClose: () => void; onNavi
 
       <div className="ai-input">
         <Photos srcs={photos} onRemove={(i) => setPhotos(photos.filter((_, j) => j !== i))} />
+        <Docs docs={docs} onRemove={(i) => setDocs(docs.filter((_, j) => j !== i))} />
         <form className="ai-compose" onSubmit={(e) => { e.preventDefault(); send(input); }}
           onDragOver={(e) => { if (e.dataTransfer.types.includes('Files')) e.preventDefault(); }}
-          onDrop={(e) => { if (e.dataTransfer.files.length) { e.preventDefault(); addPhotos(e.dataTransfer.files); } }}>
+          onDrop={(e) => { if (e.dataTransfer.files.length) { e.preventDefault(); addFiles(e.dataTransfer.files); } }}>
           <input ref={fileRef} type="file" accept="image/*" multiple hidden onChange={(e) => { addPhotos(e.target.files); e.target.value = ''; }} />
+          <input ref={docRef} type="file" accept={DOCUMENT_ACCEPT} multiple hidden onChange={(e) => { addFiles(e.target.files); e.target.value = ''; }} />
+          <button type="button" className="btn ghost icon sm" onClick={() => docRef.current?.click()} disabled={!status?.active || running || docs.length >= MAX_DOCUMENTS}
+            aria-label="Attach documents" title="Attach a document (PDF, Word or text file)"><Paperclip size={16} /></button>
           <button type="button" className="btn ghost icon sm" onClick={() => fileRef.current?.click()} disabled={!status?.active || running || photos.length >= MAX_PHOTOS}
             aria-label="Add photos" title="Take or add a photo of your supplies">{readingPhotos ? <Loader2 size={16} className="spin" /> : <Camera size={16} />}</button>
-          <textarea ref={taRef} rows={1} value={input} placeholder={!status?.active ? 'Connect DeepSeek to chat' : photos.length ? 'What should I do with these? (optional)' : 'Ask, or snap a photo of your stuff…'} disabled={!status?.active}
+          <textarea ref={taRef} rows={1} value={input} placeholder={!status?.active ? 'Connect DeepSeek to chat' : photos.length || docs.length ? 'What should I do with these? (optional)' : 'Ask, attach a document, or snap a photo…'} disabled={!status?.active}
             onChange={(e) => { setInput(e.target.value); e.target.style.height = 'auto'; e.target.style.height = `${Math.min(160, e.target.scrollHeight)}px`; }}
-            onPaste={(e) => { const f = [...e.clipboardData.files].filter((x) => x.type.startsWith('image/')); if (f.length) { e.preventDefault(); addPhotos(f); } }}
+            onPaste={(e) => { const f = [...e.clipboardData.files].filter((x) => isImage(x) || isDocument(x)); if (f.length) { e.preventDefault(); addFiles(f); } }}
             onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); send(input); } }} aria-label="Message the assistant" />
           {running
             ? <button type="button" className="btn icon sm" onClick={stop} aria-label="Stop"><Square size={14} fill="currentColor" /></button>
-            : <button className="btn primary icon sm" disabled={(!input.trim() && !photos.length) || readingPhotos || !status?.active} aria-label="Send"><Send size={15} /></button>}
+            : <button className="btn primary icon sm" disabled={(!input.trim() && !photos.length && !docs.length) || readingPhotos || !status?.active} aria-label="Send"><Send size={15} /></button>}
         </form>
         <div className="tiny muted" style={{ textAlign: 'center', marginTop: 6 }}>AI can make mistakes — double-check safety-critical advice.</div>
       </div>

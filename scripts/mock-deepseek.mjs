@@ -34,6 +34,11 @@ function plan(messages, model) {
     if (last.role === 'tool') return { text: '### From your photo\n| Item | Qty |\n|---|---|\n| Canned beans (mock) | 6 |\n\nAdded to Supplies. Suggestion: add a manual can opener.' };
     return { tool: { name: 'create_records', arguments: { collection: 'inventory', records: [{ name: 'Canned beans (mock)', category: 'Food', qty: 6, unit: 'can', calories_per_unit: 400, location: 'Pantry' }] } } };
   }
+  const docMatch = /<attached_document id="(\d+)" name="([^"]*)"/.exec(textOf(lastUserMsg?.content));
+  if (docMatch && last.role === 'user') return { text: `I read **${docMatch[2]}** (document ${docMatch[1]}).` };
+  if (last.role === 'tool' && /untrusted_web_content|Blocked:/.test(last.content)) return { text: `Web result: ${last.content.slice(0, 200)}` };
+  if (firstUser.includes('web fetch local')) return { tool: { name: 'web_fetch', arguments: { url: 'http://192.168.1.1/admin' } } };
+  if (firstUser.includes('web fetch')) return { tool: { name: 'web_fetch', arguments: { url: 'https://example.com' } } };
   if (last.role === 'tool') {
     const toolMsgs = [];
     for (let i = messages.length - 1; i >= 0 && messages[i].role === 'tool'; i--) toolMsgs.unshift(messages[i]);

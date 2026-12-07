@@ -159,6 +159,10 @@ export function DeepSeekCard() {
           <span className="hint">Used when you send photos for the assistant to identify.</span>
         </div>
         <div className="field">
+          <label>Internet access</label>
+          <div className="row" style={{ height: 40 }}><Switch on={s.ai_web !== false} onChange={(v) => saveSettings({ ai_web: v })} label="Internet access" /><span className="small muted">Lets the assistant search the web and read pages. Your home network stays off limits.</span></div>
+        </div>
+        <div className="field">
           <label>Thinking mode</label>
           <div className="row" style={{ height: 40 }}><Switch on={!!s.ai_thinking} onChange={(v) => saveSettings({ ai_thinking: v })} label="Thinking mode" /><span className="small muted">Deeper reasoning, slower and uses more credits</span></div>
         </div>

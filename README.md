@@ -97,6 +97,10 @@ Connect in **Settings & AI**:
 
 You can choose the model and whether "thinking" is used. Credentials stay in the local database and are only sent to DeepSeek.
 
+**Documents.** Use the paperclip (or drag and drop, or paste) to give the assistant PDFs, Word (`.docx`) and text-like files (`.txt`, `.md`, `.csv`, `.json`, `.html`, `.ics`, `.vcf`…): an insurance policy, an appliance manual, a contact sheet, a medication list. Text is extracted in your browser (so scanned PDFs without text won't work; send photos of the pages instead) and only that text is sent, up to 5 files per message and 150,000 characters each. The assistant reads it, summarises it and adds what is useful to your plan. In later messages it is told the document exists and re-reads it on demand rather than carrying it in every request. Documents are kept in the local database with the chat and deleted with it.
+
+**Internet access.** The assistant can search the web (DuckDuckGo, no account needed) and read public pages, for things like shelf life, product specs, local rules and current official guidance. Turn it off under **Settings → Assistant → Internet access**. It cannot reach your local network: the server resolves every host name itself and refuses any address that is not public (loopback, `10/8`, `172.16/12`, `192.168/16`, link-local including `169.254.169.254`, CGNAT, unique-local and link-local IPv6, IPv4-mapped forms, and so on). The check runs on the address actually being connected to, redirects are re-checked at every hop, and IP-literal, `.local`/`.lan`/`.internal` and single-label names, credentials in URLs and unusual ports are refused too (see `server/web.mjs`). Page and document text is passed to the model as untrusted data, and the assistant is told never to put your details into a search or address. This is enforced inside Ready; it is not a firewall, so if you need a hard guarantee for the whole container, also block its access to your LAN at your router.
+
 > The account sign-in follows the DeepSeek Harness's own (unpublished, early-release) protocol, reconstructed from its npm packages. It could change or be limited to official clients at any time. If it fails, use an API key.
 
 ### Mock DeepSeek (offline testing)
@@ -107,7 +111,7 @@ DEEPSEEK_PLATFORM_ORIGIN=http://127.0.0.1:9911 DEEPSEEK_API_ORIGIN=http://127.0.
 DEEPSEEK_ALLOW_LOOPBACK_HTTP=1 npm start
 ```
 
-The mock supports sign-in, balance, models and a scripted assistant (try "add rice", "delete rice", "pack my bag", "show documents").
+The mock supports sign-in, balance, models and a scripted assistant (try "add rice", "delete rice", "pack my bag", "show documents", "web fetch", "web fetch local").
 
 ## Back up your data
 

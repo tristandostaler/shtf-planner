@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- Give the assistant documents: use the paperclip in the assistant (or drag and drop / paste) to attach PDFs, Word files and text files such as an insurance policy, a manual or a contact sheet. It reads them and puts what is useful into your plan. Text is extracted on your device; scanned PDFs need to be sent as photos.
+- The assistant can now search the web and read public pages. It cannot reach your local network (home devices, Home Assistant itself, routers): addresses are checked as they are connected to, including after redirects. Turn it off under Settings → Assistant → Internet access.
+
 ## 1.1.0
 
 - Take photos of what you have and the assistant identifies it: use the camera button in the assistant or **Scan photo** on Supplies. It counts items, reads expiry dates it can see, updates your inventory (adding to existing items instead of duplicating) and suggests what is missing or needs attention. Every change can be undone.

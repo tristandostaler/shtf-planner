@@ -249,6 +249,7 @@ export const SETTINGS = {
   ai_model: { type: 'string', default: '' },
   ai_thinking: { type: 'bool', default: false },
   ai_vision_model: { type: 'string', default: '' },
+  ai_web: { type: 'bool', default: true },
   onboarded: { type: 'bool', default: false },
 };
 
