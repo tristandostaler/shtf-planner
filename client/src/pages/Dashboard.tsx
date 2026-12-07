@@ -64,7 +64,7 @@ export default function Dashboard() {
         <div className="col" style={{ gap: 12 }}>
           <div className="muted small">{greeting()}, {s.household_name}</div>
           <h1>{title}</h1>
-          <p className="muted">{sub} Goal: <b style={{ color: 'var(--text)' }}>{n.days} days</b> self-sufficient for {people} {people === 1 ? 'person' : 'people'}{pets ? ` and ${pets} pet${pets > 1 ? 's' : ''}` : ''}.</p>
+          <p className="muted">{sub} Goal: <Link to="/settings#plan" title="Change the goal in Settings" style={{ color: 'var(--text)', fontWeight: 700, textDecoration: 'underline dotted', textUnderlineOffset: 3 }}>{n.days} days</Link> self-sufficient for {people} {people === 1 ? 'person' : 'people'}{pets ? ` and ${pets} pet${pets > 1 ? 's' : ''}` : ''}.</p>
           <div className="row wrap" style={{ gap: 8 }}>
             <button className="btn primary" onClick={() => askAssistant('Review my preparedness plan and tell me the 5 most important things to do next. Be specific to my household.')}><Sparkles size={16} /> What should I do next?</button>
             <button className="btn" onClick={addShopping}><ShoppingCart size={16} /> Shortfalls → shopping</button>

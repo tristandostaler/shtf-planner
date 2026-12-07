@@ -3,6 +3,7 @@
 ## Unreleased
 
 - Give the assistant documents: use the paperclip in the assistant (or drag and drop / paste) to attach PDFs, Word files and text files such as an insurance policy, a manual or a contact sheet. It reads them and puts what is useful into your plan. Text is extracted on your device; scanned PDFs need to be sent as photos.
+- Settings now has everything plan-wide in one place: the self-sufficiency goal (days), cash goal, monthly spending, currency (previously only set in the setup wizard), household profile, generator and PACE communication plan. The goal on the dashboard links straight to it.
 - The assistant can now search the web and read public pages. It cannot reach your local network (home devices, Home Assistant itself, routers): addresses are checked as they are connected to, including after redirects. Turn it off under Settings → Assistant → Internet access.
 
 ## 1.1.0

@@ -1,9 +1,11 @@
 import { useEffect, useRef, useState } from 'react';
-import { Settings as SettingsIcon, LogOut, KeyRound, ExternalLink, Download, Upload, RotateCcw, Wallet, Sparkles, Loader2, ShieldCheck, Trash2 } from 'lucide-react';
+import { Settings as SettingsIcon, LogOut, KeyRound, ExternalLink, Download, Upload, RotateCcw, Wallet, Sparkles, Loader2, ShieldCheck, Trash2, Target, Home, Zap, Radio } from 'lucide-react';
 import { useSettings, saveSettings, bootstrap } from '../lib/store';
 import { api } from '../lib/api';
 import { PageHead, Seg, Switch, toast, toastError, confirmDialog } from '../components/ui';
 import { usePageContext } from '../App';
+import { Link } from 'react-router-dom';
+import { SettingField } from './Household';
 
 const isLoopback = ['localhost', '127.0.0.1', '[::1]'].includes(location.hostname);
 
@@ -160,11 +162,13 @@ export function DeepSeekCard() {
         </div>
         <div className="field">
           <label>Internet access</label>
-          <div className="row" style={{ height: 40 }}><Switch on={s.ai_web !== false} onChange={(v) => saveSettings({ ai_web: v })} label="Internet access" /><span className="small muted">Lets the assistant search the web and read pages. Your home network stays off limits.</span></div>
+          <div className="row" style={{ height: 40 }}><Switch on={s.ai_web !== false} onChange={(v) => saveSettings({ ai_web: v })} label="Internet access" /></div>
+          <span className="hint">Lets the assistant search the web and read pages. Your home network stays off limits.</span>
         </div>
         <div className="field">
           <label>Thinking mode</label>
-          <div className="row" style={{ height: 40 }}><Switch on={!!s.ai_thinking} onChange={(v) => saveSettings({ ai_thinking: v })} label="Thinking mode" /><span className="small muted">Deeper reasoning, slower and uses more credits</span></div>
+          <div className="row" style={{ height: 40 }}><Switch on={!!s.ai_thinking} onChange={(v) => saveSettings({ ai_thinking: v })} label="Thinking mode" /></div>
+          <span className="hint">Deeper reasoning, slower and uses more credits.</span>
         </div>
       </div>
 
@@ -195,6 +199,7 @@ export default function SettingsPage() {
   const s = useSettings();
   const fileRef = useRef<HTMLInputElement>(null);
   usePageContext('Settings page');
+  useEffect(() => { if (location.hash) document.getElementById(location.hash.slice(1))?.scrollIntoView({ behavior: 'smooth', block: 'start' }); }, []);
 
   const doImport = async (f: File) => {
     try {
@@ -215,6 +220,46 @@ export default function SettingsPage() {
     <div className="page">
       <PageHead eyebrow={<><SettingsIcon size={14} /> Tools</>} title="Settings" />
       <div className="col" style={{ gap: 16, maxWidth: 820 }}>
+        <div className="card col" id="plan" style={{ gap: 14 }}>
+          <h2><Target size={18} style={{ verticalAlign: -3 }} /> Goals</h2>
+          <div className="form-grid">
+            <SettingField k="target_days" label="Self-sufficiency goal" type="number" suffix="days" hint="Water, food, battery and fuel targets are sized for this many days. FEMA suggests 3 days minimum; 14+ is a robust goal." />
+            <SettingField k="cash_target" label="Emergency cash goal" type="number" suffix={s.currency} hint="Common advice: 1–2 weeks of essential spending." />
+            <SettingField k="monthly_expenses" label="Essential monthly spending" type="number" suffix={s.currency} hint="Housing, food, utilities, transport, insurance." />
+            <SettingField k="currency" label="Currency" hint="3-letter code, e.g. USD, CAD, EUR." normalize={(v) => v.trim().toUpperCase().slice(0, 3) || 'USD'} />
+          </div>
+        </div>
+
+        <div className="card col" style={{ gap: 14 }}>
+          <h2><Home size={18} style={{ verticalAlign: -3 }} /> Household</h2>
+          <div className="form-grid">
+            <SettingField k="household_name" label="Household name" />
+            <SettingField k="location" label="Location / region" hint="Helps the assistant tailor advice to local hazards." />
+            <SettingField k="climate" label="Climate" options={['temperate', 'hot', 'cold', 'arid', 'tropical']} hint="Hot climates need ~1.5× water." />
+            <SettingField k="housing" label="Housing" options={['house', 'apartment', 'rural', 'mobile', 'other']} />
+          </div>
+          <p className="small muted">People and pets, which set the daily food and water needs, are on the <Link to="/household" style={{ color: 'var(--accent)' }}>Household</Link> page.</p>
+        </div>
+
+        <div className="card col" style={{ gap: 14 }}>
+          <h2><Zap size={18} style={{ verticalAlign: -3 }} /> Generator</h2>
+          <div className="form-grid">
+            <SettingField k="generator_l_per_hour" label="Fuel burn (liters / hour)" type="number" hint="0 if you have no generator. Typical 3–5 kW: 1–1.5 L/h at half load." />
+            <SettingField k="generator_hours_per_day" label="Run time per day" type="number" suffix="hours" hint="Running 6 h/day keeps a fridge/freezer cold." />
+          </div>
+        </div>
+
+        <div className="card col" style={{ gap: 14 }}>
+          <h2><Radio size={18} style={{ verticalAlign: -3 }} /> Communication plan (PACE)</h2>
+          <div className="form-grid">
+            <SettingField k="pace_primary" label="Primary" />
+            <SettingField k="pace_alternate" label="Alternate" />
+            <SettingField k="pace_contingency" label="Contingency" />
+            <SettingField k="pace_emergency" label="Emergency" />
+          </div>
+          <p className="small muted">Contacts and meeting points are on the <Link to="/comms" style={{ color: 'var(--accent)' }}>Comms</Link> page.</p>
+        </div>
+
         <DeepSeekCard />
 
         <div className="card col" style={{ gap: 14 }}>

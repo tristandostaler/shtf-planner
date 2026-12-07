@@ -6,7 +6,7 @@ import { RecordForm } from '../components/RecordForm';
 import { KIND_EMOJI, fmtNum, fmtVolume } from '../lib/format';
 import { askAssistant, usePageContext } from '../App';
 
-export function SettingField({ k, label, type = 'text', options, hint, suffix }: { k: string; label: string; type?: string; options?: string[]; hint?: string; suffix?: string }) {
+export function SettingField({ k, label, type = 'text', options, hint, suffix, normalize }: { k: string; label: string; type?: string; options?: string[]; hint?: string; suffix?: string; normalize?: (v: string) => string }) {
   const s = useSettings();
   const [v, setV] = useState<any>(s[k] ?? '');
   useEffect(() => { if (document.activeElement?.id !== `s-${k}`) setV(s[k] ?? ''); }, [s[k]]);
@@ -24,7 +24,7 @@ export function SettingField({ k, label, type = 'text', options, hint, suffix }:
       ) : (
         <div className="row" style={{ gap: 6 }}>
           <input id={`s-${k}`} className="input" type={type} inputMode={type === 'number' ? 'decimal' : undefined} value={v}
-            onChange={(e) => setV(e.target.value)} onBlur={() => commit(type === 'number' ? Number(v) || 0 : v)}
+            onChange={(e) => setV(e.target.value)} onBlur={() => { const val = type === 'number' ? Number(v) || 0 : normalize ? normalize(String(v)) : v; setV(val); commit(val); }}
             onKeyDown={(e) => e.key === 'Enter' && (e.target as HTMLInputElement).blur()} />
           {suffix && <span className="muted small">{suffix}</span>}
         </div>
