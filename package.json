@@ -12,8 +12,7 @@
     "build": "vite build",
     "start": "node --disable-warning=ExperimentalWarning server/index.mjs",
     "mock:deepseek": "node scripts/mock-deepseek.mjs",
-    "test": "node --disable-warning=ExperimentalWarning --test test/*.test.mjs",
-    "build:ha": "node scripts/build-ha.mjs"
+    "test": "node --disable-warning=ExperimentalWarning --test test/*.test.mjs"
   },
   "dependencies": {
     "express": "^5.3.0"

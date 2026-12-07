@@ -69,16 +69,14 @@ Ready can run as a Home Assistant **app** (formerly called an add-on). It then o
 
 **Install from this repository (easiest).** Click the button above, or in Home Assistant go to **Settings → Apps → App store → ⋮ → Repositories** and add `https://github.com/tristandostaler/shtf-planner`. Then install **Ready – Preparedness Planner**, start it, and turn on **Show in sidebar**. Home Assistant builds the image on the device the first time, which takes a few minutes.
 
-**Install as a local app (no GitHub needed).** Copy the `ready/` folder from this repository into the `local_apps` share (Samba share or SSH app), so you have `local_apps/ready/config.yaml`, then use **Check for updates** in the App store menu.
+**Install as a local app.** Copy the `ready/` folder from this repository into the `local_apps` share (Samba share or SSH app), so you have `local_apps/ready/config.yaml`, then use **Check for updates** in the App store menu. The image still downloads its source from GitHub, so the version in `config.yaml` must have a matching tag there.
 
-**Maintainers: publishing a release.** `repository.yaml` and `ready/` at the repo root are generated from `homeassistant/` and the app source, and are committed so Home Assistant can install straight from GitHub. After changing the app:
+**Maintainers: publishing a release.** The image is built on the device from the GitHub source tarball of tag `v<version>`, where the version comes from `ready/config.yaml`. No build output is committed. To release:
 
-```bash
-npm install
-npm run build:ha        # refreshes repository.yaml and ready/
-```
+1. Bump `version` in both `package.json` and `ready/config.yaml` (`npm test` checks they match).
+2. Commit, then tag and push the tag: `git tag v1.2.3 && git push origin main v1.2.3`.
 
-Bump `version` in `package.json` first (and commit the regenerated files) so Home Assistant offers the update.
+Home Assistant offers the update after its next store refresh. Push the tag before (or with) the commit that bumps the version, or the build will fail with a download error.
 
 **Where the data lives.** The database is stored in the app's config folder, `/app_configs/<repository>_ready_planner/ready.db` (`local_ready_planner` for a local app), which is mounted at `/config` in the container. Updates, restarts and rebuilds don't touch it, and Home Assistant backups include it. The app is briefly stopped during a backup so the SQLite copy is consistent.
 
@@ -86,7 +84,7 @@ Bump `version` in `package.json` first (and commit the regenerated files) so Hom
 
 **Direct access (optional).** By default Ready is reachable only through Home Assistant. To also open it at `http://<home-assistant>:8787`, set a `passcode` in the app's Configuration tab and enter `8787` as the port in its Network section. Without a passcode the direct port stays off.
 
-The user-facing documentation shown in Home Assistant is in `homeassistant/ready/DOCS.md`.
+The user-facing documentation shown in Home Assistant is in `ready/DOCS.md`.
 
 ## The AI assistant (DeepSeek)
 
