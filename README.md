@@ -65,23 +65,22 @@ Open `http://<computer-ip>:8787` on the phone and use "Add to Home Screen". Open
 
 Ready can run as a Home Assistant **app** (formerly called an add-on). It then opens from the Home Assistant sidebar, also in the Home Assistant mobile app, and Home Assistant handles sign-in.
 
-**Build the app folder** (on any computer with Node.js):
+[![Open your Home Assistant instance and show the add app repository dialog with this repository pre-filled.](https://my.home-assistant.io/badges/supervisor_add_addon_repository.svg)](https://my.home-assistant.io/redirect/supervisor_add_addon_repository/?repository_url=https%3A%2F%2Fgithub.com%2Ftristandostaler%2Fshtf-planner)
+
+**Install from this repository (easiest).** Click the button above, or in Home Assistant go to **Settings → Apps → App store → ⋮ → Repositories** and add `https://github.com/tristandostaler/shtf-planner`. Then install **Ready – Preparedness Planner**, start it, and turn on **Show in sidebar**. Home Assistant builds the image on the device the first time, which takes a few minutes.
+
+**Install as a local app (no GitHub needed).** Copy the `ready/` folder from this repository into the `local_apps` share (Samba share or SSH app), so you have `local_apps/ready/config.yaml`, then use **Check for updates** in the App store menu.
+
+**Maintainers: publishing a release.** `repository.yaml` and `ready/` at the repo root are generated from `homeassistant/` and the app source, and are committed so Home Assistant can install straight from GitHub. After changing the app:
 
 ```bash
 npm install
-npm run build:ha        # creates build/ha-repo/
+npm run build:ha        # refreshes repository.yaml and ready/
 ```
 
-**Install it as a local app:**
+Bump `version` in `package.json` first (and commit the regenerated files) so Home Assistant offers the update.
 
-1. In Home Assistant, install and start the **Samba share** app, or the SSH app.
-2. Copy `build/ha-repo/ready` into the `local_apps` share, so you have `local_apps/ready/config.yaml`.
-3. Go to **Settings → Apps → App store**, open the ⋮ menu and choose **Check for updates**. **Ready – Preparedness Planner** appears under *Local apps*.
-4. Install it, start it, and turn on **Show in sidebar**. Home Assistant builds the image on the device the first time, which takes a few minutes.
-
-To update: run `npm run build:ha` again, copy the folder over the old one, and bump `version` in `package.json` first so Home Assistant offers the update.
-
-**Where the data lives.** The database is stored in the app's config folder, `/app_configs/local_ready_planner/ready.db`, which is mounted at `/config` in the container. Updates, restarts and rebuilds don't touch it, and Home Assistant backups include it. The app is briefly stopped during a backup so the SQLite copy is consistent.
+**Where the data lives.** The database is stored in the app's config folder, `/app_configs/<repository>_ready_planner/ready.db` (`local_ready_planner` for a local app), which is mounted at `/config` in the container. Updates, restarts and rebuilds don't touch it, and Home Assistant backups include it. The app is briefly stopped during a backup so the SQLite copy is consistent.
 
 **DeepSeek sign-in under Home Assistant.** Approve in the DeepSeek tab. That tab then tries to open `http://127.0.0.1:8787/oauth/callback?...` and shows an error, which is expected. Copy that address and paste it into Ready's **Finish sign-in** box. API keys work as usual.
 

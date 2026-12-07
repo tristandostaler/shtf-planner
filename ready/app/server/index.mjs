@@ -1,0 +1,300 @@
+import express from 'express';
+import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
+import { existsSync, readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+import { openDb, getDb, tx, getSecret, setSecret } from './db.mjs';
+import { collections, COLLECTION_NAMES, SETTINGS } from './schema.mjs';
+import * as crud from './crud.mjs';
+import { readiness, alerts, shortfalls, scenarioReadiness, computeNeeds, KIND_DEFAULTS } from './calc.mjs';
+import { templateCatalog, applyTemplate, applyScenario, applyList, BUNDLES, LIST_TEMPLATES } from './templates.mjs';
+import { addShortfallsToShopping } from './shopping.mjs';
+import * as ds from './deepseek/auth.mjs';
+import { runTurn, chatMessagesForClient } from './ai/agent.mjs';
+
+const PORT = Number(process.env.PORT || 8787);
+const HOST = process.env.HOST || '127.0.0.1';
+const PASSCODE = process.env.APP_PASSCODE || '';
+// Home Assistant ingress: a second listener that only the Supervisor proxy may reach.
+// Requests on it are already authenticated by Home Assistant, so the passcode is skipped there.
+const INGRESS_PORT = Number(process.env.INGRESS_PORT || 0);
+const INGRESS_PROXY_IP = process.env.INGRESS_PROXY_IP || '172.30.32.2';
+const normIp = (ip) => String(ip || '').replace(/^::ffff:/, '');
+const viaIngress = (req) => INGRESS_PORT > 0 && req.socket.localPort === INGRESS_PORT;
+const INGRESS_PATH_RE = /^\/api\/hassio_ingress\/[A-Za-z0-9_-]{1,200}$/;
+function basePath(req) {
+  if (!viaIngress(req)) return '';
+  const p = String(req.headers['x-ingress-path'] || '');
+  return INGRESS_PATH_RE.test(p) ? p : '';
+}
+const DIST = resolve(new URL('../dist', import.meta.url).pathname);
+
+openDb();
+
+const app = express();
+app.disable('x-powered-by');
+app.use(express.json({ limit: '20mb' }));
+app.use((req, res, next) => {
+  if (viaIngress(req) && normIp(req.socket.remoteAddress) !== INGRESS_PROXY_IP) return res.status(403).type('text').send('Forbidden');
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  res.setHeader('Referrer-Policy', 'no-referrer');
+  // SAMEORIGIN, not DENY: Home Assistant shows ingress apps in an iframe on its own origin.
+  res.setHeader('X-Frame-Options', 'SAMEORIGIN');
+  next();
+});
+
+const wrap = (fn) => async (req, res) => {
+  try {
+    const out = await fn(req, res);
+    if (out !== undefined && !res.headersSent) res.json(out);
+  } catch (e) {
+    const status = e.status || 500;
+    if (status >= 500) console.error(e);
+    if (!res.headersSent) res.status(status).json({ error: e.message, code: e.code });
+  }
+};
+
+// ---------------- optional passcode ----------------
+function sessionSecret() {
+  let s = getSecret('session_secret');
+  if (!s) { s = randomBytes(32).toString('hex'); setSecret('session_secret', s); }
+  return s;
+}
+const sessionToken = () => createHmac('sha256', sessionSecret()).update(`ok:${PASSCODE}`).digest('hex');
+function readCookie(req, name) {
+  const m = (req.headers.cookie || '').split(/;\s*/).find((c) => c.startsWith(`${name}=`));
+  return m ? decodeURIComponent(m.slice(name.length + 1)) : null;
+}
+function authed(req) {
+  if (!PASSCODE || viaIngress(req)) return true;
+  const c = readCookie(req, 'ready_session');
+  const t = sessionToken();
+  return !!c && c.length === t.length && timingSafeEqual(Buffer.from(c), Buffer.from(t));
+}
+
+app.get('/api/health', (req, res) => res.json({ ok: true }));
+app.get('/api/session', (req, res) => res.json({ required: !!PASSCODE && !viaIngress(req), authed: authed(req) }));
+app.post('/api/session', wrap(async (req, res) => {
+  const p = String(req.body?.passcode || '');
+  const ok = PASSCODE && p.length === PASSCODE.length && timingSafeEqual(Buffer.from(p), Buffer.from(PASSCODE));
+  if (!ok) { await new Promise((r) => setTimeout(r, 800)); res.status(401); return { error: 'Wrong passcode' }; }
+  res.setHeader('Set-Cookie', `ready_session=${sessionToken()}; HttpOnly; SameSite=Lax; Path=/; Max-Age=${60 * 60 * 24 * 180}`);
+  return { ok: true };
+}));
+app.use('/api', (req, res, next) => (authed(req) ? next() : res.status(401).json({ error: 'Passcode required', code: 'PASSCODE' })));
+
+// ---------------- data ----------------
+app.get('/api/meta', (req, res) => res.json({ collections, settings: SETTINGS, kindDefaults: KIND_DEFAULTS, templates: templateCatalog() }));
+
+app.get('/api/bootstrap', wrap(() => {
+  const data = {};
+  for (const n of COLLECTION_NAMES) data[n] = crud.list(n, { limit: 5000 });
+  return { settings: crud.getSettings(), data };
+}));
+
+app.get('/api/c/:collection', wrap((req) => crud.list(req.params.collection, { search: req.query.search, filter: req.query.filter ? JSON.parse(req.query.filter) : {}, limit: 5000 })));
+const userCtx = (req) => ({ source: 'user', batch: /^[\w-]{8,64}$/.test(req.get('x-batch') || '') ? req.get('x-batch') : crud.newBatch() });
+app.post('/api/c/:collection', wrap((req) => crud.create(req.params.collection, req.body, userCtx(req))));
+app.patch('/api/c/:collection/:id', wrap((req) => crud.update(req.params.collection, req.params.id, req.body, userCtx(req))));
+app.delete('/api/c/:collection/:id', wrap((req) => crud.remove(req.params.collection, req.params.id, userCtx(req))));
+app.post('/api/c/:collection/bulk', wrap((req) => {
+  const ctx = userCtx(req);
+  const { create = [], update = [], delete: del = [] } = req.body || {};
+  const name = req.params.collection;
+  return tx(() => ({
+    created: create.map((r) => crud.create(name, r, ctx)),
+    updated: update.map((u) => crud.update(name, u.id, u.changes, ctx)),
+    deleted: del.map((id) => crud.remove(name, id, ctx)).length,
+    batch: ctx.batch,
+  }));
+}));
+
+app.get('/api/settings', (req, res) => res.json(crud.getSettings()));
+app.patch('/api/settings', wrap((req) => crud.setSettings(req.body, userCtx(req))));
+
+app.get('/api/dashboard', wrap(() => ({ readiness: readiness(), alerts: alerts(), scenarios: scenarioReadiness(), shortfalls: shortfalls() })));
+app.get('/api/needs', wrap((req) => computeNeeds(req.query.days)));
+app.get('/api/shortfalls', wrap(() => shortfalls()));
+app.post('/api/shopping/from-shortfalls', wrap((req) => { const ctx = userCtx(req); return { ...addShortfallsToShopping(ctx), batch: ctx.batch }; }));
+
+app.get('/api/templates', (req, res) => res.json(templateCatalog()));
+app.post('/api/templates/apply', wrap((req) => {
+  const ctx = userCtx(req);
+  return tx(() => ({ ...applyTemplate(req.body.type, req.body.key, ctx, req.body.overrides || {}), batch: ctx.batch }));
+}));
+
+app.get('/api/history', wrap(() => crud.recentChanges(100)));
+app.get('/api/history/:batch', wrap((req) => crud.batchChanges(req.params.batch)));
+app.post('/api/history/:batch/undo', wrap((req) => crud.undoBatch(req.params.batch)));
+
+app.post('/api/onboarding', wrap((req) => {
+  const b = req.body || {};
+  const ctx = { source: 'user', batch: crud.newBatch() };
+  tx(() => {
+    if (b.settings) crud.setSettings(b.settings, ctx);
+    for (const m of b.members || []) if (m?.name) crud.create('members', m, ctx);
+    for (const key of b.scenarios || []) applyScenario(key, ctx);
+    for (const l of b.lists || []) {
+      if (!LIST_TEMPLATES[l.key]) continue;
+      applyList(l.key, ctx, l.owner ? { name: `${LIST_TEMPLATES[l.key].name} — ${l.owner}`, owner: l.owner } : {});
+    }
+    for (const key of b.bundles || []) BUNDLES[key]?.apply(ctx);
+    crud.setSettings({ onboarded: true }, ctx);
+  });
+  return { ok: true, batch: ctx.batch };
+}));
+
+// ---------------- backup ----------------
+app.get('/api/export', wrap((req, res) => {
+  const out = { app: 'ready-shtf-planner', version: 1, exported_at: new Date().toISOString(), settings: crud.getSettings(), data: {} };
+  for (const n of COLLECTION_NAMES) out.data[n] = crud.list(n, { limit: 100000 });
+  res.setHeader('Content-Disposition', `attachment; filename="ready-backup-${crud.today()}.json"`);
+  return out;
+}));
+
+app.get('/api/export/:collection.csv', wrap((req, res) => {
+  const name = req.params.collection;
+  const rows = crud.list(name, { limit: 100000 });
+  const fields = ['id', ...Object.keys(collections[name]?.fields || {})];
+  const esc = (v) => (v == null ? '' : /[",\n]/.test(String(v)) ? `"${String(v).replace(/"/g, '""')}"` : String(v));
+  res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+  res.setHeader('Content-Disposition', `attachment; filename="${name}-${crud.today()}.csv"`);
+  res.send([fields.join(','), ...rows.map((r) => fields.map((f) => esc(r[f])).join(','))].join('\n'));
+}));
+
+app.post('/api/import', wrap((req) => {
+  const b = req.body;
+  if (b?.app !== 'ready-shtf-planner' || !b.data) throw Object.assign(new Error('Not a Ready backup file'), { status: 400 });
+  const ctx = { source: 'import', batch: crud.newBatch(), silent: true, restore: true };
+  tx(() => {
+    for (const n of COLLECTION_NAMES) getDb().exec(`DELETE FROM ${n}`);
+    // parents first so children validate
+    const order = [...COLLECTION_NAMES].sort((a, b2) => (collections[a].parent ? 1 : 0) - (collections[b2].parent ? 1 : 0));
+    for (const n of order) for (const r of b.data[n] || []) crud.create(n, r, ctx);
+    const s = Object.fromEntries(Object.entries(b.settings || {}).filter(([k]) => SETTINGS[k]));
+    crud.setSettings(s, ctx);
+    getDb().exec('DELETE FROM changelog');
+  });
+  crud.bus.emit('change', { collections: [...COLLECTION_NAMES, 'settings'], source: 'import' });
+  return { ok: true };
+}));
+
+app.post('/api/reset', wrap(() => {
+  tx(() => {
+    for (const n of COLLECTION_NAMES) getDb().exec(`DELETE FROM ${n}`);
+    getDb().exec('DELETE FROM settings; DELETE FROM changelog; DELETE FROM chats;');
+  });
+  crud.bus.emit('change', { collections: [...COLLECTION_NAMES, 'settings'], source: 'reset' });
+  return { ok: true };
+}));
+
+// ---------------- live sync (SSE) ----------------
+app.get('/api/events', (req, res) => {
+  res.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-cache, no-transform', Connection: 'keep-alive', 'X-Accel-Buffering': 'no' });
+  res.write('retry: 3000\n\n');
+  const onChange = (e) => res.write(`event: change\ndata: ${JSON.stringify(e)}\n\n`);
+  crud.bus.on('change', onChange);
+  const ping = setInterval(() => res.write(': ping\n\n'), 25000);
+  req.on('close', () => { clearInterval(ping); crud.bus.off('change', onChange); });
+});
+
+// ---------------- DeepSeek ----------------
+app.get('/api/ai/status', wrap(async (req) => {
+  const s = ds.status();
+  if (s.account.signedIn && req.query.refresh) s.account.user = await ds.profile();
+  return s;
+}));
+app.post('/api/ai/login/start', wrap((req) => ds.startSignIn({ callbackOrigin: req.body?.origin, locale: req.body?.locale, forcePaste: viaIngress(req) })));
+app.post('/api/ai/login/complete', wrap((req) => ds.completeSignInFromUrl(req.body?.url)));
+app.post('/api/ai/login/cancel', wrap(() => { ds.cancelSignIn(); return { ok: true }; }));
+app.post('/api/ai/logout', wrap(async () => { await ds.signOut(); return { ok: true }; }));
+app.put('/api/ai/api-key', wrap((req) => { ds.setApiKey(req.body?.key); return ds.status(); }));
+app.delete('/api/ai/api-key', wrap(() => { ds.setApiKey(''); return ds.status(); }));
+app.put('/api/ai/preference', wrap((req) => { ds.setAuthPreference(req.body?.preference); return ds.status(); }));
+app.get('/api/ai/balance', wrap(() => ds.balance()));
+app.get('/api/ai/models', wrap(() => ds.listModels()));
+
+// OAuth callback lives outside /api (fixed path like the harness). Validated by state + PKCE.
+app.get('/oauth/callback', wrap(async (req, res) => {
+  const url = new URL(req.url, 'http://127.0.0.1');
+  const r = await ds.handleCallback(url.searchParams);
+  res.setHeader('Cache-Control', 'no-store');
+  if (r.redirect) return res.redirect(302, r.redirect);
+  res.status(r.status || 200).type('html').send(`<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>DeepSeek sign-in</title>
+<style>body{font-family:system-ui;background:#0e110f;color:#e8ece6;display:grid;place-items:center;min-height:100vh;margin:0}div{max-width:420px;padding:32px;border:1px solid #2a312c;border-radius:16px;background:#151a17;text-align:center}a{color:#f5a524}</style></head>
+<body><div><p>${r.message.replace(/[<>&]/g, '')}</p><p><a href="/settings">Return to Ready</a></p></div></body></html>`);
+}));
+
+// ---------------- chats ----------------
+app.get('/api/chats', wrap(() => getDb().prepare('SELECT * FROM chats ORDER BY updated_at DESC LIMIT 100').all()));
+app.post('/api/chats', wrap(() => {
+  const info = getDb().prepare('INSERT INTO chats(title) VALUES (NULL)').run();
+  return getDb().prepare('SELECT * FROM chats WHERE id = ?').get(Number(info.lastInsertRowid));
+}));
+app.get('/api/chats/:id', wrap((req) => {
+  const chat = getDb().prepare('SELECT * FROM chats WHERE id = ?').get(Number(req.params.id));
+  if (!chat) throw new crud.NotFoundError('Chat not found');
+  return { chat, messages: chatMessagesForClient(chat.id) };
+}));
+app.delete('/api/chats/:id', wrap((req) => { getDb().prepare('DELETE FROM chats WHERE id = ?').run(Number(req.params.id)); return { ok: true }; }));
+
+const running = new Map();
+app.post('/api/chats/:id/messages', async (req, res) => {
+  const chatId = Number(req.params.id);
+  const chat = getDb().prepare('SELECT * FROM chats WHERE id = ?').get(chatId);
+  const text = String(req.body?.text || '').trim();
+  if (!chat) return res.status(404).json({ error: 'Chat not found' });
+  if (!text) return res.status(400).json({ error: 'Empty message' });
+  if (running.has(chatId)) return res.status(409).json({ error: 'The assistant is still working on this chat' });
+  res.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-cache, no-transform', Connection: 'keep-alive', 'X-Accel-Buffering': 'no' });
+  const controller = new AbortController();
+  running.set(chatId, controller);
+  res.on('close', () => { if (!res.writableFinished) controller.abort(); });
+  const emit = (event, data) => { if (!res.writableEnded) res.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`); };
+  try {
+    await runTurn({ chatId, text, pageContext: req.body?.context ? String(req.body.context).slice(0, 2000) : null, emit, signal: controller.signal });
+  } catch (e) {
+    if (!controller.signal.aborted) {
+      console.error('[assistant]', e.message);
+      emit('error', { message: e.message, code: e.code });
+      getDb().prepare('INSERT INTO chat_messages(chat_id, role, content, meta) VALUES (?,?,?,?)').run(chatId, 'assistant', '', JSON.stringify({ error: e.message, code: e.code }));
+    }
+  } finally {
+    running.delete(chatId);
+    res.end();
+  }
+});
+app.post('/api/chats/:id/stop', (req, res) => { running.get(Number(req.params.id))?.abort(); res.json({ ok: true }); });
+
+app.use('/api', (req, res) => res.status(404).json({ error: 'Not found' }));
+
+// ---------------- static client ----------------
+if (existsSync(DIST)) {
+  app.use(express.static(DIST, {
+    index: false,
+    setHeaders: (res, path) => {
+      if (path.includes('/assets/')) res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
+      else res.setHeader('Cache-Control', 'no-cache');
+    },
+  }));
+  const indexHtml = readFileSync(resolve(DIST, 'index.html'), 'utf8');
+  // Under ingress the app lives below /api/hassio_ingress/<token>/: point <base> and the client there.
+  app.get(/.*/, (req, res) => {
+    const base = basePath(req);
+    res.setHeader('Cache-Control', 'no-cache');
+    res.type('html').send(indexHtml.replace('<base href="/" />', `<base href="${base}/" /><script>window.__BASE__=${JSON.stringify(base)}</script>`));
+  });
+} else {
+  app.get('/', (req, res) => res.type('text').send('Client not built. Run `npm run build` (or `npm run dev` for development).'));
+}
+
+if (INGRESS_PORT > 0 && INGRESS_PORT !== PORT) {
+  app.listen(INGRESS_PORT, '0.0.0.0', () => console.log(`  ▲ Home Assistant ingress listener on :${INGRESS_PORT} (only ${INGRESS_PROXY_IP} allowed)`));
+}
+if (process.env.DIRECT_ACCESS === '0') {
+  console.log(`  ▲ Ready — direct access is off; open it from the Home Assistant sidebar.`);
+} else app.listen(PORT, HOST, () => {
+  const loop = ['127.0.0.1', 'localhost', '::1'].includes(HOST);
+  console.log(`\n  ▲ Ready — SHTF planner running at http://${loop ? 'localhost' : HOST}:${PORT}\n`);
+  if (!loop && !PASSCODE) console.warn('  ⚠  Listening on the network without APP_PASSCODE. Anyone on your network can read your plan and use your DeepSeek credits.\n');
+});
+if (process.env.DEEPSEEK_PLATFORM_ORIGIN) console.log(`  DeepSeek platform: ${ds.config.platformOrigin} · API: ${ds.config.apiOrigin}\n`);

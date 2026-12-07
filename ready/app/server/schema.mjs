@@ -1,0 +1,274 @@
+// Single source of truth for every collection the app stores.
+// The same definitions drive: SQLite tables (auto-migrated), REST validation,
+// and the tool schema the AI assistant sees. Add a field here and it shows up everywhere.
+
+export const INVENTORY_CATEGORIES = [
+  'Water', 'Food', 'Medical', 'Hygiene & Sanitation', 'Batteries', 'Power & Lighting', 'Fuel',
+  'Cooking', 'Shelter & Warmth', 'Tools', 'Communication', 'Security', 'Clothing', 'Pets', 'Baby',
+  'Documents & Money', 'Barter', 'Other',
+];
+
+export const BATTERY_TYPES = ['AA', 'AAA', 'C', 'D', '9V', 'CR123A', 'CR2032', '18650', 'USB power bank', 'Other'];
+
+const priority = { type: 'enum', values: ['critical', 'high', 'normal', 'low'], default: 'normal', desc: 'How important this is' };
+
+export const collections = {
+  members: {
+    label: 'Household members',
+    desc: 'People and pets the plan must support. Drives food, water and supply calculations.',
+    fields: {
+      name: { type: 'string', required: true },
+      kind: { type: 'enum', values: ['adult', 'senior', 'teen', 'child', 'infant', 'dog', 'cat', 'other_pet'], default: 'adult' },
+      age: { type: 'int' },
+      calories_per_day: { type: 'int', desc: 'Override daily calories. Empty = default for kind.' },
+      water_l_per_day: { type: 'number', desc: 'Override daily water in liters. Empty = default for kind.' },
+      blood_type: { type: 'string' },
+      medical: { type: 'text', desc: 'Conditions, mobility needs, devices (CPAP, glasses...)' },
+      medications: { type: 'text', desc: 'Prescription meds with dose, to keep a supply of' },
+      allergies: { type: 'text' },
+      notes: { type: 'text' },
+    },
+  },
+
+  scenarios: {
+    label: 'Scenarios',
+    desc: 'Emergency scenarios being planned for, each with an action plan (scenario_steps).',
+    fields: {
+      name: { type: 'string', required: true },
+      icon: { type: 'string', desc: 'Emoji icon', default: '⚠️' },
+      category: { type: 'enum', values: ['natural', 'infrastructure', 'health', 'economic', 'security', 'personal'], default: 'natural' },
+      description: { type: 'text' },
+      likelihood: { type: 'int', min: 1, max: 5, default: 3, desc: '1 = rare, 5 = almost certain' },
+      impact: { type: 'int', min: 1, max: 5, default: 3, desc: '1 = minor, 5 = catastrophic' },
+      duration_days: { type: 'int', default: 3, desc: 'How long you must be self-sufficient' },
+      strategy: { type: 'enum', values: ['shelter-in-place', 'evacuate', 'either'], default: 'either' },
+      triggers: { type: 'text', desc: 'Signals that mean it is time to act / leave' },
+      notes: { type: 'text' },
+      active: { type: 'bool', default: false, desc: 'True while this scenario is actually happening (crisis mode)' },
+      sort: { type: 'number', default: 0 },
+    },
+  },
+
+  scenario_steps: {
+    label: 'Scenario plan steps',
+    desc: 'Action-plan steps belonging to a scenario, grouped by phase.',
+    parent: { field: 'scenario_id', collection: 'scenarios' },
+    fields: {
+      scenario_id: { type: 'int', required: true },
+      phase: { type: 'enum', values: ['prepare', 'trigger', 'during', 'after'], default: 'prepare', desc: 'prepare = do now; trigger = the moment it hits; during; after = recovery' },
+      text: { type: 'string', required: true },
+      done: { type: 'bool', default: false },
+      priority,
+      assignee: { type: 'string' },
+      sort: { type: 'number', default: 0 },
+    },
+  },
+
+  inventory: {
+    label: 'Supplies inventory',
+    desc: 'Physical stock on hand: food, water, meds, batteries, fuel, gear. Quantities feed the readiness calculations.',
+    fields: {
+      name: { type: 'string', required: true },
+      category: { type: 'enum', values: INVENTORY_CATEGORIES, default: 'Other' },
+      qty: { type: 'number', default: 0, desc: 'Quantity on hand' },
+      unit: { type: 'string', default: 'pcs', desc: 'e.g. pcs, cans, kg, lb, L, gal, pack' },
+      target_qty: { type: 'number', desc: 'Desired quantity; below this it shows up as a shortfall' },
+      calories_per_unit: { type: 'number', desc: 'Food only: kcal per one unit' },
+      volume_l: { type: 'number', desc: 'Water or fuel only: liters per one unit' },
+      battery_type: { type: 'enum', values: BATTERY_TYPES, desc: 'Batteries only' },
+      location: { type: 'string', desc: 'Where it is stored (pantry, garage, go-bag...)' },
+      expiry_date: { type: 'date', desc: 'YYYY-MM-DD' },
+      purchased_date: { type: 'date' },
+      cost_per_unit: { type: 'number' },
+      priority,
+      notes: { type: 'text' },
+    },
+  },
+
+  lists: {
+    label: 'Lists & kits',
+    desc: 'Checklists, go-bags, vehicle kits, packing lists, shopping list. Items live in list_items.',
+    fields: {
+      name: { type: 'string', required: true },
+      kind: { type: 'enum', values: ['kit', 'checklist', 'packing', 'shopping', 'other'], default: 'checklist', desc: 'kit = a physical bag/box you keep packed' },
+      icon: { type: 'string', default: '🎒' },
+      description: { type: 'text' },
+      owner: { type: 'string', desc: 'Whose bag / who is responsible' },
+      location: { type: 'string', desc: 'Where the kit lives' },
+      scenario_id: { type: 'int', desc: 'Optional scenario this list belongs to' },
+      last_checked: { type: 'date', desc: 'Last time the kit was inspected' },
+      sort: { type: 'number', default: 0 },
+    },
+  },
+
+  list_items: {
+    label: 'List items',
+    desc: 'Items inside a list.',
+    parent: { field: 'list_id', collection: 'lists' },
+    fields: {
+      list_id: { type: 'int', required: true },
+      name: { type: 'string', required: true },
+      qty: { type: 'number', default: 1 },
+      unit: { type: 'string' },
+      category: { type: 'string' },
+      checked: { type: 'bool', default: false, desc: 'Packed / done / bought' },
+      priority,
+      notes: { type: 'text' },
+      sort: { type: 'number', default: 0 },
+    },
+  },
+
+  documents: {
+    label: 'Documents',
+    desc: 'Important documents to have printed copies of, in the go-bag and backed up digitally.',
+    fields: {
+      name: { type: 'string', required: true },
+      category: { type: 'enum', values: ['Identity', 'Financial', 'Medical', 'Property & Insurance', 'Legal', 'Contacts', 'Maps & Routes', 'Reference & Manuals', 'Family & Pets'], default: 'Identity' },
+      priority,
+      why: { type: 'text', desc: 'Why you need it in an emergency' },
+      printed: { type: 'bool', default: false, desc: 'A paper copy has been printed' },
+      copies: { type: 'int', default: 0 },
+      in_go_bag: { type: 'bool', default: false },
+      digital_backup: { type: 'bool', default: false, desc: 'Encrypted USB / offline digital copy exists' },
+      location: { type: 'string', desc: 'Where the original/copies are kept' },
+      last_reviewed: { type: 'date' },
+      notes: { type: 'text' },
+    },
+  },
+
+  power_devices: {
+    label: 'Battery-powered devices',
+    desc: 'Devices that need batteries; used to calculate how many batteries to store.',
+    fields: {
+      name: { type: 'string', required: true },
+      battery_type: { type: 'enum', values: BATTERY_TYPES, default: 'AA' },
+      batteries_per_set: { type: 'int', default: 2, desc: 'Batteries needed to run the device once' },
+      runtime_hours: { type: 'number', default: 10, desc: 'Hours one set lasts' },
+      hours_per_day: { type: 'number', default: 2, desc: 'Expected use per day during an emergency' },
+      quantity: { type: 'int', default: 1, desc: 'How many of this device' },
+      rechargeable: { type: 'bool', default: false },
+      notes: { type: 'text' },
+    },
+  },
+
+  cash_stashes: {
+    label: 'Cash reserves',
+    desc: 'Emergency cash and where it is kept.',
+    fields: {
+      location: { type: 'string', required: true },
+      amount: { type: 'number', default: 0 },
+      currency: { type: 'string', default: 'USD' },
+      denominations: { type: 'string', desc: 'e.g. "20×$1, 10×$5, 10×$20" — small bills are best' },
+      notes: { type: 'text' },
+    },
+  },
+
+  contacts: {
+    label: 'Contacts',
+    desc: 'Emergency contacts and the communication plan.',
+    fields: {
+      name: { type: 'string', required: true },
+      role: { type: 'enum', values: ['family', 'out-of-area', 'neighbor', 'friend', 'medical', 'utility', 'emergency-service', 'work', 'school', 'other'], default: 'family' },
+      relation: { type: 'string' },
+      phone: { type: 'string' },
+      alt_phone: { type: 'string' },
+      email: { type: 'string' },
+      address: { type: 'text' },
+      radio: { type: 'string', desc: 'Call sign / GMRS / FRS channel' },
+      is_ice: { type: 'bool', default: false, desc: 'In-case-of-emergency contact' },
+      notes: { type: 'text' },
+    },
+  },
+
+  meeting_points: {
+    label: 'Meeting points & destinations',
+    desc: 'Rally points and evacuation destinations with routes.',
+    fields: {
+      name: { type: 'string', required: true },
+      kind: { type: 'enum', values: ['home', 'neighborhood', 'town', 'out-of-area', 'evacuation-destination'], default: 'neighborhood' },
+      address: { type: 'text' },
+      route: { type: 'text', desc: 'Primary route and alternates' },
+      distance_km: { type: 'number' },
+      notes: { type: 'text' },
+      sort: { type: 'number', default: 0 },
+    },
+  },
+
+  tasks: {
+    label: 'Tasks & maintenance',
+    desc: 'To-dos and recurring maintenance (rotate water, test generator...). Recurring tasks reschedule when completed.',
+    fields: {
+      title: { type: 'string', required: true },
+      category: { type: 'string', default: 'General' },
+      due_date: { type: 'date' },
+      interval_days: { type: 'int', desc: 'Repeat every N days; empty = one-off' },
+      done: { type: 'bool', default: false },
+      last_done: { type: 'date' },
+      priority,
+      notes: { type: 'text' },
+    },
+  },
+
+  skills: {
+    label: 'Skills',
+    desc: 'Survival skills to learn and practice.',
+    fields: {
+      name: { type: 'string', required: true },
+      category: { type: 'string', default: 'General' },
+      level: { type: 'int', min: 0, max: 5, default: 0, desc: '0 = none, 5 = expert' },
+      target_level: { type: 'int', min: 0, max: 5, default: 3 },
+      who: { type: 'string', desc: 'Household member(s) with this skill' },
+      resources: { type: 'text', desc: 'Courses, books, videos' },
+      last_practiced: { type: 'date' },
+      notes: { type: 'text' },
+    },
+  },
+};
+
+export const COLLECTION_NAMES = Object.keys(collections);
+
+/** Settings are a key/value store; these are the known keys with defaults. */
+export const SETTINGS = {
+  household_name: { type: 'string', default: 'My Household' },
+  units: { type: 'enum', values: ['imperial', 'metric'], default: 'imperial' },
+  currency: { type: 'string', default: 'USD' },
+  location: { type: 'string', default: '', desc: 'City / region, helps tailor advice' },
+  climate: { type: 'enum', values: ['temperate', 'hot', 'cold', 'arid', 'tropical'], default: 'temperate' },
+  housing: { type: 'enum', values: ['house', 'apartment', 'rural', 'mobile', 'other'], default: 'house' },
+  target_days: { type: 'int', default: 14, desc: 'Self-sufficiency goal in days' },
+  monthly_expenses: { type: 'number', default: 0, desc: 'Essential monthly spending' },
+  cash_target: { type: 'number', default: 1000, desc: 'Emergency cash goal' },
+  generator_l_per_hour: { type: 'number', default: 0, desc: 'Generator fuel burn; 0 = no generator' },
+  generator_hours_per_day: { type: 'number', default: 6 },
+  pace_primary: { type: 'string', default: 'Cell phone call / SMS' },
+  pace_alternate: { type: 'string', default: 'Messaging apps / email' },
+  pace_contingency: { type: 'string', default: 'Out-of-area contact relays messages' },
+  pace_emergency: { type: 'string', default: 'GMRS/FRS radio · note at home · meet at rally point' },
+  comms_notes: { type: 'text', default: '' },
+  theme: { type: 'enum', values: ['dark', 'light', 'system'], default: 'system' },
+  ai_model: { type: 'string', default: '' },
+  ai_thinking: { type: 'bool', default: false },
+  onboarded: { type: 'bool', default: false },
+};
+
+export function sqlType(t) {
+  return t === 'int' || t === 'bool' ? 'INTEGER' : t === 'number' ? 'REAL' : 'TEXT';
+}
+
+/** JSON schema for one collection's fields (used for AI tool descriptions). */
+export function fieldsJsonSchema(name, { forUpdate = false } = {}) {
+  const c = collections[name];
+  const props = {};
+  for (const [k, f] of Object.entries(c.fields)) {
+    const p = {};
+    if (f.type === 'enum') { p.type = 'string'; p.enum = f.values; }
+    else if (f.type === 'int') p.type = 'integer';
+    else if (f.type === 'number') p.type = 'number';
+    else if (f.type === 'bool') p.type = 'boolean';
+    else p.type = 'string';
+    const d = [f.desc, f.type === 'date' ? 'YYYY-MM-DD' : null, f.min != null ? `${f.min}-${f.max}` : null].filter(Boolean).join(' ');
+    if (d) p.description = d;
+    props[k] = p;
+  }
+  return { type: 'object', properties: props, ...(forUpdate ? {} : { required: Object.entries(c.fields).filter(([, f]) => f.required).map(([k]) => k) }) };
+}

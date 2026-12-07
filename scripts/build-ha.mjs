@@ -1,8 +1,10 @@
-// Assembles a Home Assistant app repository in build/ha-repo:
-//   build/ha-repo/repository.yaml
-//   build/ha-repo/ready/{config.yaml, Dockerfile, DOCS.md, icon.png, …}
-//   build/ha-repo/ready/app/{server, dist, package.json, package-lock.json, ha-start.mjs}
-// Copy build/ha-repo/ready into Home Assistant's local_apps folder, or publish build/ha-repo as a git repository.
+// Assembles the Home Assistant app in the repository root, which is what Home Assistant reads when this
+// repo is added as an app repository (the "add repository" button in the README):
+//   repository.yaml
+//   ready/{config.yaml, Dockerfile, DOCS.md, icon.png, …}
+//   ready/app/{server, dist, package.json, package-lock.json, ha-start.mjs}
+// These generated files are committed. The sources are in homeassistant/. Run this and commit before a release.
+// For a local install, copy ready/ into Home Assistant's local_apps folder.
 // Usage: node scripts/build-ha.mjs [--no-build]
 import { spawnSync } from 'node:child_process';
 import { cpSync, mkdirSync, readFileSync, writeFileSync, readdirSync, statSync, unlinkSync, existsSync } from 'node:fs';
@@ -11,7 +13,7 @@ import { fileURLToPath } from 'node:url';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 const src = join(root, 'homeassistant');
-const out = join(root, 'build', 'ha-repo');
+const out = root;
 const app = join(out, 'ready', 'app');
 const pkg = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8'));
 
@@ -41,5 +43,5 @@ mirror(join(root, 'dist'), join(app, 'dist'));
 for (const n of ['package.json', 'package-lock.json']) cpSync(join(root, n), join(app, n));
 cpSync(join(src, 'ready', 'ha-start.mjs'), join(app, 'ha-start.mjs'));
 
-console.log(`\nHome Assistant app v${pkg.version} assembled in ${relative(root, out)}/`);
-console.log('  Local install: copy build/ha-repo/ready to the "local_apps" share as local_apps/ready, then reload the app store.');
+console.log(`\nHome Assistant app v${pkg.version} assembled in the repository root (repository.yaml, ready/)`);
+console.log('  Local install: copy ready/ to the "local_apps" share as local_apps/ready, then reload the app store.');
