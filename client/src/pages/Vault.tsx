@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { Vault as VaultIcon, LockKeyhole, LockKeyholeOpen, Upload, Download, Eye, Trash2, RefreshCw, Cloud, Link2, KeyRound, AlertTriangle, Loader2, FolderOpen } from 'lucide-react';
+import { Vault as VaultIcon, LockKeyhole, LockKeyholeOpen, Upload, Download, Eye, Trash2, RefreshCw, Cloud, Link2, KeyRound, AlertTriangle, Loader2, FolderOpen, Plus, ExternalLink } from 'lucide-react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { useRows } from '../lib/store';
 import { PageHead, Empty, Bar, toast, toastError, confirmDialog, Modal, Switch } from '../components/ui';
@@ -7,7 +7,7 @@ import { usePageContext } from '../App';
 import { relDate } from '../lib/format';
 import {
   useVault, loadVault, setupVault, unlockVault, lockVault, changeVaultPassword, eraseVault, listVaultFiles, linkVaultFile, deleteVaultFile,
-  uploadToVault, downloadVaultFile, viewVaultFile, connectDrive, disconnectDrive, syncDrive, fmtBytes, type VaultFile,
+  uploadToVault, downloadVaultFile, viewVaultFile, connectDrive, disconnectDrive, addDriveFolder, removeDriveFolder, syncDrive, fmtBytes, type VaultFile,
 } from '../lib/vault';
 
 const viewable = (m: string) => m === 'application/pdf' || m.startsWith('image/') || m === 'text/plain';
@@ -61,9 +61,10 @@ export { UploadButton as VaultUploadButton };
 function DriveCard() {
   const v = useVault();
   const d = v?.drive;
-  const [open, setOpen] = useState(false);
+  const [editing, setEditing] = useState(false);
   const [key, setKey] = useState('');
   const [folder, setFolder] = useState('');
+  const [newFolder, setNewFolder] = useState('');
   const [hours, setHours] = useState(24);
   const [busy, setBusy] = useState(false);
   const keyFile = useRef<HTMLInputElement>(null);
@@ -74,37 +75,56 @@ function DriveCard() {
     return () => clearInterval(t);
   }, [d?.running]);
 
+  const runSync = async (quietStart = false) => {
+    const p = syncDrive();
+    setTimeout(loadVault, 300);
+    try {
+      const r = await p;
+      toast(`Drive sync: ${r.result.added} new, ${r.result.updated} updated${quietStart ? '' : `, ${r.result.unchanged} unchanged`}${r.result.failed?.length ? ` · ${r.result.failed.length} folder${r.result.failed.length === 1 ? '' : 's'} failed` : ''}`);
+    } catch (e) { toastError(e); } finally { loadVault(); }
+  };
   const save = async () => {
     setBusy(true);
     try {
+      const wasConnected = d?.connected;
       await connectDrive({ ...(key ? { key } : {}), ...(folder ? { folder } : {}), intervalHours: hours });
-      setKey(''); setFolder(''); setOpen(false);
-      toast('Google Drive folder connected. Syncing now…');
+      setKey(''); setFolder(''); setEditing(false);
       await loadVault();
-      syncDrive().then((r) => toast(`Drive sync: ${r.result.added} new, ${r.result.updated} updated`)).catch(toastError).finally(loadVault);
-      loadVault();
+      if (!wasConnected) { toast('Google Drive connected. Syncing now…'); runSync(true); }
     } catch (e) { toastError(e); } finally { setBusy(false); }
   };
-  const sync = async () => {
+  const add = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!newFolder) return;
     setBusy(true);
-    const p = syncDrive();
-    setTimeout(loadVault, 300);
-    try { const r = await p; toast(`Drive sync: ${r.result.added} new, ${r.result.updated} updated, ${r.result.unchanged} unchanged`); } catch (e) { toastError(e); } finally { setBusy(false); loadVault(); }
+    try {
+      await addDriveFolder(newFolder);
+      setNewFolder('');
+      await loadVault();
+      toast('Folder added. Syncing now…');
+      runSync(true);
+    } catch (err) { toastError(err); } finally { setBusy(false); }
   };
+  const remove = async (f: any) => {
+    if (!(await confirmDialog(`Stop syncing “${f.name}”?`, { detail: `The ${f.files} file${f.files === 1 ? '' : 's'} already copied from it stay in the vault, marked “No longer in Drive”.`, ok: 'Stop syncing' }))) return;
+    try { await removeDriveFolder(f.id); await loadVault(); } catch (e) { toastError(e); }
+  };
+  const sync = async () => { setBusy(true); try { await runSync(); } finally { setBusy(false); } };
   const disconnect = async () => {
-    if (!(await confirmDialog('Disconnect Google Drive?', { detail: 'Files already copied into the vault are kept. The service account key is removed from Ready.' }))) return;
+    if (!(await confirmDialog('Disconnect Google Drive?', { detail: 'All folders stop syncing. Files already copied into the vault are kept. The service account key is removed from Ready.' }))) return;
     try { await disconnectDrive(); await loadVault(); } catch (e) { toastError(e); }
   };
   const toggle = async (enabled: boolean) => { try { await connectDrive({ enabled }); await loadVault(); } catch (e) { toastError(e); } };
+  const when = (iso: string) => `${relDate(iso.slice(0, 10))} ${new Date(iso).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`;
 
-  const form = (
+  const account = (
     <div className="col" style={{ gap: 12 }}>
       {!d?.connected && (
         <ol className="small" style={{ margin: 0, paddingLeft: 18, lineHeight: 1.6 }}>
           <li>In <a href="https://console.cloud.google.com/" target="_blank" rel="noreferrer" style={{ color: 'var(--accent)' }}>Google Cloud Console</a>, create a project and enable the <b>Google Drive API</b>.</li>
           <li>Under <b>IAM &amp; Admin → Service accounts</b>, create a service account, open it, then <b>Keys → Add key → JSON</b>. A key file downloads.</li>
-          <li>In Google Drive, share the folder you want backed up with the service account’s email (…@….iam.gserviceaccount.com) as <b>Viewer</b>.</li>
-          <li>Choose the key file and paste the folder’s link below.</li>
+          <li>In Google Drive, share each folder you want backed up with the service account’s email (…@….iam.gserviceaccount.com) as <b>Viewer</b>.</li>
+          <li>Choose the key file and paste the first folder’s link below. You can add more folders afterwards.</li>
         </ol>
       )}
       <div className="field">
@@ -115,17 +135,19 @@ function DriveCard() {
           {key && <button type="button" className="btn ghost sm" onClick={() => setKey('')}>Clear</button>}
         </div>
       </div>
-      <div className="field">
-        <label>Folder link</label>
-        <input className="input" placeholder={d?.folderId ? `https://drive.google.com/drive/folders/${d.folderId}` : 'https://drive.google.com/drive/folders/…'} value={folder} onChange={(e) => setFolder(e.target.value)} />
-      </div>
+      {!d?.connected && (
+        <div className="field">
+          <label>Folder link</label>
+          <input className="input" placeholder="https://drive.google.com/drive/folders/…" value={folder} onChange={(e) => setFolder(e.target.value)} />
+        </div>
+      )}
       <div className="field" style={{ maxWidth: 220 }}>
         <label>Sync every</label>
         <div className="row"><input className="input" type="number" min={1} max={720} value={hours} onChange={(e) => setHours(Number(e.target.value) || 24)} /><span className="small muted">hours</span></div>
       </div>
       <div className="row">
-        <button className="btn primary" disabled={busy || (!d?.connected && (!key || !folder))} onClick={save}>{busy ? <Loader2 size={16} className="spin" /> : <Link2 size={16} />} {d?.connected ? 'Save' : 'Connect folder'}</button>
-        {d?.connected && <button className="btn ghost" onClick={() => setOpen(false)}>Cancel</button>}
+        <button className="btn primary" disabled={busy || (!d?.connected && (!key || !folder))} onClick={save}>{busy ? <Loader2 size={16} className="spin" /> : <Link2 size={16} />} {d?.connected ? 'Save' : 'Connect'}</button>
+        {d?.connected && <button className="btn ghost" onClick={() => setEditing(false)}>Cancel</button>}
       </div>
     </div>
   );
@@ -136,32 +158,51 @@ function DriveCard() {
         <h2><Cloud size={18} style={{ verticalAlign: -3 }} /> Google Drive sync</h2>
         {d?.connected && <Switch on={d.enabled} onChange={toggle} label="Automatic sync" />}
       </div>
-      <p className="small muted">Keep an offline copy of a Google Drive folder. Ready downloads every file in it (and its subfolders) on a schedule and encrypts it into the vault; Google Docs, Sheets and Slides are saved as PDF or Excel. Files you delete from Drive stay in the vault. Syncing does not need the vault password.</p>
-      {!v?.configured ? <p className="small">Create the vault first.</p> : !d?.connected ? form : (
+      <p className="small muted">Keep an offline copy of one or more Google Drive folders. Ready downloads every file in them (and their subfolders) on a schedule and encrypts it into the vault; Google Docs, Sheets and Slides are saved as PDF or Excel. Files you delete from Drive stay in the vault. Syncing does not need the vault password.</p>
+      {!v?.configured ? <p className="small">Create the vault first.</p> : !d?.connected || editing ? account : (
         <>
-          <div className="row wrap small" style={{ gap: 14 }}>
-            <span><FolderOpen size={14} style={{ verticalAlign: -2 }} /> <b>{d.folderName}</b></span>
-            <span className="muted">as {d.serviceAccount}</span>
-          </div>
           <div className="row wrap small muted" style={{ gap: 14 }}>
-            <span>{d.running ? 'Syncing now…' : d.lastSuccessAt ? `Last synced ${relDate(d.lastSuccessAt.slice(0, 10))} (${new Date(d.lastSuccessAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })})` : 'Not synced yet'}</span>
+            <span>As {d.serviceAccount}</span>
+            <span>{d.running ? 'Syncing now…' : d.lastSuccessAt ? `Last synced ${when(d.lastSuccessAt)}` : 'Not synced yet'}</span>
             <span>{d.enabled ? `Every ${d.intervalHours} h` : 'Automatic sync off'}</span>
-            {d.lastResult && <span>{v.driveFiles} files from Drive{d.lastResult.missing ? ` · ${d.lastResult.missing} no longer in Drive` : ''}</span>}
           </div>
-          {d.lastError && <div className="card tight small" style={{ borderColor: 'var(--red)' }}><AlertTriangle size={14} style={{ verticalAlign: -2 }} color="var(--red)" /> Last sync failed: {d.lastError}</div>}
+          {d.lastError && <div className="card tight small" style={{ borderColor: 'var(--red)' }}><AlertTriangle size={14} style={{ verticalAlign: -2 }} color="var(--red)" /> Last sync: {d.lastError}</div>}
+
+          <div className="card flush">
+            {d.folders.length === 0 && <div className="item-row small muted">No folders yet. Add one below.</div>}
+            {d.folders.map((f: any) => (
+              <div key={f.id} className="item-row" style={{ flexWrap: 'wrap' }}>
+                <FolderOpen size={18} className="muted" />
+                <div className="grow" style={{ minWidth: 200 }}>
+                  <div className="title">{f.name}</div>
+                  <div className="meta">
+                    <span>{f.files} file{f.files === 1 ? '' : 's'}</span>
+                    {f.missing > 0 && <span>{f.missing} no longer in Drive</span>}
+                    <span>{f.syncedAt ? `Synced ${when(f.syncedAt)}` : 'Not synced yet'}</span>
+                  </div>
+                  {f.error && <div className="tiny" style={{ color: 'var(--red)', marginTop: 4 }}><AlertTriangle size={12} style={{ verticalAlign: -2 }} /> {f.error}</div>}
+                </div>
+                <a className="btn icon sm ghost" href={`https://drive.google.com/drive/folders/${f.id}`} target="_blank" rel="noreferrer" title="Open in Google Drive" aria-label={`Open ${f.name} in Google Drive`}><ExternalLink size={15} /></a>
+                <button className="btn icon sm ghost danger" title="Stop syncing" aria-label={`Stop syncing ${f.name}`} onClick={() => remove(f)}><Trash2 size={15} /></button>
+              </div>
+            ))}
+            <form className="item-row" onSubmit={add}>
+              <input className="input grow" placeholder={`Add a folder: share it with ${d.serviceAccount}, then paste its link`} value={newFolder} onChange={(e) => setNewFolder(e.target.value)} aria-label="Folder link to add" />
+              <button className="btn" disabled={busy || !newFolder}><Plus size={16} /> Add</button>
+            </form>
+          </div>
+
           {d.lastResult?.skipped?.length > 0 && (
             <details className="small"><summary className="muted">{d.lastResult.skipped.length} file{d.lastResult.skipped.length === 1 ? '' : 's'} skipped</summary>
               <ul style={{ margin: '6px 0 0', paddingLeft: 18 }}>{d.lastResult.skipped.map((s: any, i: number) => <li key={i}>{s.name} — {s.reason}</li>)}</ul>
             </details>
           )}
-          {open ? form : (
-            <div className="row wrap">
-              <button className="btn" disabled={busy || d.running} onClick={sync}>{busy || d.running ? <Loader2 size={16} className="spin" /> : <RefreshCw size={16} />} Sync now</button>
-              <button className="btn ghost" onClick={() => setOpen(true)}>Change</button>
-              <span className="spacer" />
-              <button className="btn ghost danger" onClick={disconnect}>Disconnect</button>
-            </div>
-          )}
+          <div className="row wrap">
+            <button className="btn" disabled={busy || d.running || !d.folders.length} onClick={sync}>{busy || d.running ? <Loader2 size={16} className="spin" /> : <RefreshCw size={16} />} Sync now</button>
+            <button className="btn ghost" onClick={() => setEditing(true)}>Key &amp; schedule</button>
+            <span className="spacer" />
+            <button className="btn ghost danger" onClick={disconnect}>Disconnect</button>
+          </div>
         </>
       )}
     </div>
@@ -280,7 +321,7 @@ export default function VaultPage() {
           <div className="grid c3">
             <div className="card stat"><div className="k"><VaultIcon size={14} /> Files</div><div className="v">{v.files}</div><div className="tiny muted">{fmtBytes(v.bytes)}</div></div>
             <div className="card stat"><div className="k"><Link2 size={14} /> Documents backed up</div><div className="v">{linkedDocs}<small>/ {docs.length}</small></div><Bar thin value={docs.length ? linkedDocs / docs.length : 0} cls={docs.length && linkedDocs === docs.length ? 'green' : ''} /></div>
-            <div className="card stat"><div className="k"><Cloud size={14} /> From Google Drive</div><div className="v">{v.driveFiles}</div><div className="tiny muted">{v.drive?.connected ? (v.drive.lastSuccessAt ? `Synced ${relDate(v.drive.lastSuccessAt.slice(0, 10))}` : 'Not synced yet') : 'Not connected'}</div></div>
+            <div className="card stat"><div className="k"><Cloud size={14} /> From Google Drive</div><div className="v">{v.driveFiles}</div><div className="tiny muted">{v.drive?.connected ? `${v.drive.folders.length} folder${v.drive.folders.length === 1 ? '' : 's'}${v.drive.lastSuccessAt ? ` · synced ${relDate(v.drive.lastSuccessAt.slice(0, 10))}` : ''}` : 'Not connected'}</div></div>
           </div>
 
           {filterDoc && (

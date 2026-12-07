@@ -221,6 +221,8 @@ app.patch('/api/vault/files/:id', wrap((req) => { vault.requireKey(vaultToken(re
 app.delete('/api/vault/files/:id', wrap((req) => { vault.requireKey(vaultToken(req)); return vault.deleteFile(req.params.id); }));
 app.put('/api/vault/drive', wrap((req) => gdrive.connect(req.body || {})));
 app.delete('/api/vault/drive', wrap(() => gdrive.disconnect()));
+app.post('/api/vault/drive/folders', wrap((req) => gdrive.addFolder(req.body?.folder)));
+app.delete('/api/vault/drive/folders/:id', wrap((req) => gdrive.removeFolder(req.params.id)));
 app.post('/api/vault/drive/sync', wrap(async () => ({ result: await gdrive.syncNow(), drive: gdrive.status() })));
 
 // ---------------- live sync (SSE) ----------------

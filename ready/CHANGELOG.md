@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.4.0
+
+- Google Drive sync now handles several folders. Under **Document vault → Google Drive sync**, share another folder with the same service account and paste its link in **Add a folder**. Each folder shows how many files it has, when it last synced and any problem reading it; one folder failing no longer stops the others.
+- Stop syncing a single folder with its delete button: the files already copied stay in the vault, marked "No longer in Drive".
+- Files from Drive now show which folder they came from, and folders renamed in Drive are picked up on the next sync.
+- A folder that is no longer shared with the service account is reported as an error instead of looking empty.
+- Your existing folder carries over when you update.
+
 ## 1.3.0
 
 - New **Document vault** (sidebar → Document vault): keep encrypted copies of passports, insurance policies, prescriptions and other important papers in Ready. Choose a vault password; it is needed to open, download or delete files, and the vault locks itself after 10 idle minutes. A lost vault password cannot be recovered.

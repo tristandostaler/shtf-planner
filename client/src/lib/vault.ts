@@ -41,7 +41,7 @@ export async function lockVault() { await call('/lock', { body: {} }).catch(() =
 export async function changeVaultPassword(oldPassword: string, newPassword: string) { token = (await call('/password', { body: { oldPassword, newPassword } })).token; await loadVault(); }
 export async function eraseVault() { await call('', { method: 'DELETE', body: { confirm: 'DELETE' } }); token = ''; await loadVault(); }
 
-export type VaultFile = { id: number; document_id: number | null; source: string; size: number; name: string; mime: string; path: string | null; from_drive: boolean; drive_missing: boolean; created_at: string; updated_at: string };
+export type VaultFile = { id: number; document_id: number | null; source: string; size: number; name: string; mime: string; path: string | null; from_drive: boolean; drive_folder: string | null; drive_missing: boolean; created_at: string; updated_at: string };
 export const listVaultFiles = () => call<VaultFile[]>('/files');
 export const linkVaultFile = (id: number, document_id: number | null) => call(`/files/${id}`, { method: 'PATCH', body: { document_id } });
 export const deleteVaultFile = (id: number) => call(`/files/${id}`, { method: 'DELETE' });
@@ -90,6 +90,8 @@ export async function viewVaultFile(f: VaultFile) {
 
 export const connectDrive = (body: { key?: string; folder?: string; intervalHours?: number; enabled?: boolean }) => api('/vault/drive', { method: 'PUT', body });
 export const disconnectDrive = () => api('/vault/drive', { method: 'DELETE' });
+export const addDriveFolder = (folder: string) => api('/vault/drive/folders', { body: { folder } });
+export const removeDriveFolder = (id: string) => api(`/vault/drive/folders/${encodeURIComponent(id)}`, { method: 'DELETE' });
 export const syncDrive = () => api('/vault/drive/sync', { body: {} });
 
 export function fmtBytes(n: number) {

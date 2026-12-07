@@ -86,6 +86,7 @@ function migrate() {
       data BLOB NOT NULL,
       drive_id TEXT,
       drive_version TEXT,
+      drive_folder TEXT,
       drive_missing INTEGER NOT NULL DEFAULT 0,
       created_at TEXT DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
       updated_at TEXT DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
@@ -93,6 +94,10 @@ function migrate() {
     CREATE INDEX IF NOT EXISTS vault_files_document ON vault_files(document_id);
     CREATE UNIQUE INDEX IF NOT EXISTS vault_files_drive ON vault_files(drive_id) WHERE drive_id IS NOT NULL;
   `);
+
+  // Columns added to vault_files after 1.3.0.
+  const vaultCols = new Set(db.prepare('PRAGMA table_info(vault_files)').all().map((r) => r.name));
+  if (!vaultCols.has('drive_folder')) db.exec('ALTER TABLE vault_files ADD COLUMN drive_folder TEXT');
 
   for (const [name, c] of Object.entries(collections)) {
     db.exec(`CREATE TABLE IF NOT EXISTS ${name} (

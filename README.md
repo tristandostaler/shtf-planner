@@ -12,7 +12,7 @@ A self-hosted planner for getting a household ready for anything from a weekend 
 | **Supplies** | Inventory with quantities, targets, calories, liters, battery types, locations and expiry dates. **Scan photo**: snap your shelves or gear and the assistant identifies the items (counts, expiry dates it can read), updates your inventory and suggests what's missing |
 | **Lists & kits** | Go-bags, car kits, first aid, EDC, pet, baby and more, per person; "Inspected today", duplicate, uncheck all |
 | **Documents** | 34 recommended documents to print, keep in the go-bag and back up digitally |
-| **Document vault** | Encrypted copies of your documents, readable only with a vault password. A file linked to a checklist document counts as its digital backup. Optional **Google Drive sync** copies a shared folder into the vault on a schedule for an offline backup |
+| **Document vault** | Encrypted copies of your documents, readable only with a vault password. A file linked to a checklist document counts as its digital backup. Optional **Google Drive sync** copies one or more shared folders into the vault on a schedule for an offline backup |
 | **Power & batteries** | Batteries needed per type from your devices and target days; generator fuel |
 | **Cash** | Stashes and a cash goal |
 | **Comms** | PACE plan, contacts (ICE, radio), meeting points |
@@ -40,11 +40,13 @@ works under Home Assistant:
 
 1. In Google Cloud Console create a project, enable the **Google Drive API**, create a service account and download a
    JSON key for it.
-2. Share the Drive folder with the service account's email address (Viewer).
-3. In Ready, open **Document vault → Google Drive sync**, choose the key file, paste the folder link and pick how often
-   to sync (default every 24 h).
+2. Share each Drive folder with the service account's email address (Viewer).
+3. In Ready, open **Document vault → Google Drive sync**, choose the key file, paste the first folder link and pick how
+   often to sync (default every 24 h). Add more with **Add a folder**; removing one stops syncing it and keeps
+   its files.
 
-Subfolders are included. Google Docs, Slides and Drawings are saved as PDF and Sheets as `.xlsx`; files over 50 MB are
+Subfolders are included, and each file's path starts with its folder's name. A folder that can't be read is reported on
+its own and the others still sync. Google Docs, Slides and Drawings are saved as PDF and Sheets as `.xlsx`; files over 50 MB are
 skipped. Files deleted from Drive are kept in the vault and marked "No longer in Drive". Set `GDRIVE_SYNC=0` to turn
 the scheduler off.
 

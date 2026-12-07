@@ -37,9 +37,9 @@ of passports, insurance policies, prescriptions and so on, either there or with 
 opening, downloading or deleting them does. The vault locks itself after 10 idle minutes. **A lost vault password
 cannot be recovered.**
 
-To keep an offline copy of a Google Drive folder, create a service account in Google Cloud (enable the Google Drive
-API, then create a JSON key), share the folder with the service account's email as Viewer, and connect it under
-**Document vault → Google Drive sync**. Ready copies the folder into the vault on a schedule (every 24 hours by
+To keep an offline copy of Google Drive folders, create a service account in Google Cloud (enable the Google Drive
+API, then create a JSON key), share each folder with the service account's email as Viewer, and connect them under
+**Document vault → Google Drive sync** (use **Add a folder** for each extra one). Ready copies the folders into the vault on a schedule (every 24 hours by
 default); Google Docs are saved as PDF. Files deleted from Drive stay in the vault.
 
 ## The AI assistant (DeepSeek)

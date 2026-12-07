@@ -13,6 +13,7 @@ process.env.DATA_DIR = mkdtempSync(join(tmpdir(), 'ready-vault-test-'));
 const { privateKey, publicKey } = generateKeyPairSync('rsa', { modulusLength: 2048 });
 const SA = { type: 'service_account', client_email: 'ready@test-project.iam.gserviceaccount.com', private_key: privateKey.export({ type: 'pkcs8', format: 'pem' }) };
 const FOLDER = 'folderAAAAAAAAAAAA';
+const FOLDER2 = 'folderBBBBBBBBBBBB';
 const drive = {
   [FOLDER]: { id: FOLDER, name: 'Emergency docs', mimeType: 'application/vnd.google-apps.folder' },
   sub1: { id: 'sub1', name: 'Insurance', mimeType: 'application/vnd.google-apps.folder', parent: FOLDER },
@@ -20,6 +21,8 @@ const drive = {
   f2: { id: 'f2', name: 'policy.pdf', mimeType: 'application/pdf', parent: 'sub1', md5Checksum: 'bbb', body: 'home insurance policy' },
   g1: { id: 'g1', name: 'Contacts', mimeType: 'application/vnd.google-apps.document', parent: FOLDER, modifiedTime: '2026-01-01T00:00:00Z', body: 'exported contacts pdf' },
   form: { id: 'form', name: 'Survey', mimeType: 'application/vnd.google-apps.form', parent: FOLDER },
+  [FOLDER2]: { id: FOLDER2, name: 'Medical', mimeType: 'application/vnd.google-apps.folder' },
+  m1: { id: 'm1', name: 'prescriptions.pdf', mimeType: 'application/pdf', parent: FOLDER2, md5Checksum: 'mmm', body: 'meds list' },
 };
 let downloads = 0;
 const google = createServer((req, res) => {
@@ -117,7 +120,7 @@ test('google drive: folder is synced into the vault, only changes are downloaded
   await assert.rejects(gdrive.connect({ key: SA, folder: 'missingFolderXXXX' }), /Share the folder with ready@/);
 
   const st = await gdrive.connect({ key: JSON.stringify(SA), folder: `https://drive.google.com/drive/folders/${FOLDER}`, intervalHours: 12 });
-  assert.equal(st.folderName, 'Emergency docs');
+  assert.deepEqual(st.folders.map((f) => f.name), ['Emergency docs']);
   assert.equal(st.intervalHours, 12);
 
   const r1 = await gdrive.syncNow();
@@ -125,7 +128,7 @@ test('google drive: folder is synced into the vault, only changes are downloaded
   assert.equal(r1.skipped.length, 1, 'Google Forms cannot be downloaded');
   const files = vault.listFiles(vault.requireKey(token));
   const policy = files.find((f) => f.name === 'policy.pdf');
-  assert.equal(policy.path, 'Insurance/policy.pdf');
+  assert.equal(policy.path, 'Emergency docs/Insurance/policy.pdf');
   assert.ok(files.some((f) => f.name === 'Contacts.pdf' && f.mime === 'application/pdf'), 'Google Docs are exported as PDF');
   assert.equal(vault.readFile(policy.id, vault.requireKey(token)).data.toString(), 'home insurance policy');
 
@@ -145,6 +148,51 @@ test('google drive: folder is synced into the vault, only changes are downloaded
   assert.ok(calc.hasDigitalBackup(doc));
 
   assert.equal(gdrive.status().lastResult.updated, 1);
+});
+
+test('google drive: several folders, each with its own status', async () => {
+  await assert.rejects(gdrive.addFolder(FOLDER), /already synced/);
+  await assert.rejects(gdrive.addFolder('missingFolderXXXX'), /Share the folder/);
+  const st = await gdrive.addFolder(`https://drive.google.com/drive/folders/${FOLDER2}`);
+  assert.deepEqual(st.folders.map((f) => f.name), ['Emergency docs', 'Medical']);
+
+  const r = await gdrive.syncNow();
+  assert.equal(r.added, 1);
+  const meds = vault.listFiles(vault.requireKey(token)).find((f) => f.name === 'prescriptions.pdf');
+  assert.equal(meds.path, 'Medical/prescriptions.pdf');
+  assert.equal(meds.drive_folder, FOLDER2);
+  const byName = Object.fromEntries(gdrive.status().folders.map((f) => [f.name, f]));
+  assert.equal(byName.Medical.files, 1);
+  assert.ok(byName.Medical.syncedAt);
+
+  // One folder becomes unreadable: the other still syncs, and the broken one's files are not flagged as removed.
+  const saved = drive[FOLDER2];
+  delete drive[FOLDER2];
+  drive.m1 = { ...drive.m1, parent: 'gone' };
+  await gdrive.syncNow().catch(() => {});
+  const s2 = gdrive.status();
+  const medical = s2.folders.find((f) => f.name === 'Medical');
+  assert.ok(medical.error, 'the unreadable folder shows its error');
+  assert.match(s2.lastError, /1 of 2 folders/);
+  assert.ok(!s2.folders.find((f) => f.name === 'Emergency docs').error);
+  assert.ok(!vault.listFiles(vault.requireKey(token)).find((f) => f.name === 'prescriptions.pdf').drive_missing);
+  drive[FOLDER2] = saved;
+  drive.m1 = { ...drive.m1, parent: FOLDER2 };
+
+  // Removing a folder keeps its files, flagged.
+  const s3 = gdrive.removeFolder(FOLDER2);
+  assert.deepEqual(s3.folders.map((f) => f.name), ['Emergency docs']);
+  assert.ok(vault.listFiles(vault.requireKey(token)).find((f) => f.name === 'prescriptions.pdf').drive_missing);
+  assert.throws(() => gdrive.removeFolder(FOLDER2), /not synced/);
+});
+
+test('google drive: a 1.3.0 single-folder connection is upgraded', async () => {
+  const { setSecret, getDb } = await import('../server/db.mjs');
+  getDb().prepare("UPDATE vault_files SET drive_folder = NULL WHERE drive_folder = ?").run(FOLDER);
+  setSecret('gdrive_config', JSON.stringify({ ...SA, folder_id: FOLDER, folder_name: 'Emergency docs', interval_hours: 24, enabled: true }));
+  const st = gdrive.status();
+  assert.deepEqual(st.folders.map((f) => [f.id, f.name]), [[FOLDER, 'Emergency docs']]);
+  assert.ok(st.folders[0].files >= 3, 'existing synced files are attributed to the folder');
   gdrive.disconnect();
   assert.equal(gdrive.status().connected, false);
   assert.ok(vault.listFiles(vault.requireKey(token)).length >= 4, 'disconnecting keeps the files');
