@@ -1,0 +1,36 @@
+# Home Assistant app (formerly "add-on") definition for Ready.
+name: Ready – Preparedness Planner
+version: "1.0.0"
+slug: ready_planner
+description: Plan for emergencies — scenarios, supplies, go-bags, documents, batteries and cash — with a DeepSeek AI assistant.
+arch:
+  - aarch64
+  - amd64
+startup: application
+boot: auto
+
+# Open it from the Home Assistant sidebar; Home Assistant handles sign-in.
+ingress: true
+ingress_port: 8099
+panel_icon: mdi:shield-check
+panel_title: Ready
+
+# The database lives in this app's config folder (/app_configs/<repo>_ready_planner on the host),
+# mounted at /config. It survives updates and restarts and is included in Home Assistant backups.
+map:
+  - type: app_config
+    read_only: false
+    path: /config
+
+# SQLite: stop the app for the moment a backup is taken so the copy is consistent.
+backup: cold
+
+# Optional direct access (e.g. http://homeassistant.local:8787) — only served when a passcode is set.
+ports:
+  8787/tcp: null
+ports_description:
+  8787/tcp: Direct access outside the Home Assistant UI (requires a passcode)
+
+options: {}
+schema:
+  passcode: "password?"

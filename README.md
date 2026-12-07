@@ -1,0 +1,119 @@
+# Ready — SHTF & emergency preparedness planner
+
+A self-hosted planner for getting a household ready for anything from a weekend power cut to a long grid-down event. It works on a phone or a computer, keeps everything in a local SQLite database, and includes an AI assistant (DeepSeek) that can read and change every part of your plan.
+
+## What it does
+
+| Area | Highlights |
+|---|---|
+| **Dashboard** | Overall readiness score, per-area scores, days of water/food covered, alerts (expired, expiring, overdue, kits due for inspection), top shortfalls |
+| **Household** | People and pets; daily calorie and water needs are derived from them (and from climate) |
+| **Scenarios** | 13 templates (power outage, winter storm, hurricane, earthquake, wildfire, flood, pandemic, economic, civil unrest, nuclear, grid-down, house fire, heatwave), each with Prepare / When it hits / During / Recovery steps, a risk matrix, and **Crisis mode** to pin an active plan to the dashboard |
+| **Supplies** | Inventory with quantities, targets, calories, liters, battery types, locations and expiry dates |
+| **Lists & kits** | Go-bags, car kits, first aid, EDC, pet, baby and more, per person; "Inspected today", duplicate, uncheck all |
+| **Documents** | 34 recommended documents to print, keep in the go-bag and back up digitally |
+| **Power & batteries** | Batteries needed per type from your devices and target days; generator fuel |
+| **Cash** | Stashes and a cash goal |
+| **Comms** | PACE plan, contacts (ICE, radio), meeting points |
+| **Tasks & skills** | Recurring maintenance (rotate water, test the generator…) that reschedules itself; skill levels against targets |
+| **Shopping** | Generated from shortfalls in one tap |
+| **Print binder** | A printable paper copy of the whole plan with a quick-reference page |
+| **Activity & undo** | Every change, by you or by the assistant, can be undone; a whole assistant turn undoes as one step |
+
+Changes show up live on every open device. It installs as an app (PWA) and the last-loaded data stays readable offline.
+
+Ideas were borrowed from open-source prep projects on GitHub (HomePrep, Prepper for Android, TASK, BugOutBag and others): area readiness scores, expiry tracking, recurring maintenance, shortfalls → shopping list, and per-scenario plans.
+
+## Run it
+
+Needs **Node.js 22.13 or newer** (it uses the built-in `node:sqlite`).
+
+```bash
+npm install
+npm run build
+npm start            # http://127.0.0.1:8787
+```
+
+The first visit opens a short setup wizard. Data is stored in `./data/ready.db`.
+
+### Development
+
+```bash
+npm run dev          # API on :8787 with auto-reload + Vite on :5173
+npm test             # server tests (throwaway database)
+```
+
+### Configuration
+
+| Variable | Default | Purpose |
+|---|---|---|
+| `PORT` | `8787` | HTTP port |
+| `HOST` | `127.0.0.1` | Interface to listen on. Use `0.0.0.0` to reach it from your phone on the same network |
+| `APP_PASSCODE` | — | Require a passcode before anything is shown. **Set this whenever `HOST` is not loopback** |
+| `DATA_DIR` | `./data` | Where the database lives |
+| `DEEPSEEK_PLATFORM_ORIGIN` / `DEEPSEEK_API_ORIGIN` | DeepSeek's | Override for testing (see the mock below) |
+
+### Use it from your phone
+
+```bash
+HOST=0.0.0.0 APP_PASSCODE='choose-something-long' npm start
+```
+
+Open `http://<computer-ip>:8787` on the phone and use "Add to Home Screen". Opened this way the DeepSeek sign-in uses the paste step described under Home Assistant below, or you can sign in once from the computer itself. This is plain HTTP on your home network, so only do it on a network you trust. Keep it on your own machine or home network; don't expose it to the internet.
+
+## Run it in Home Assistant
+
+Ready can run as a Home Assistant **app** (formerly called an add-on). It then opens from the Home Assistant sidebar, also in the Home Assistant mobile app, and Home Assistant handles sign-in.
+
+**Build the app folder** (on any computer with Node.js):
+
+```bash
+npm install
+npm run build:ha        # creates build/ha-repo/
+```
+
+**Install it as a local app:**
+
+1. In Home Assistant, install and start the **Samba share** app, or the SSH app.
+2. Copy `build/ha-repo/ready` into the `local_apps` share, so you have `local_apps/ready/config.yaml`.
+3. Go to **Settings → Apps → App store**, open the ⋮ menu and choose **Check for updates**. **Ready – Preparedness Planner** appears under *Local apps*.
+4. Install it, start it, and turn on **Show in sidebar**. Home Assistant builds the image on the device the first time, which takes a few minutes.
+
+To update: run `npm run build:ha` again, copy the folder over the old one, and bump `version` in `package.json` first so Home Assistant offers the update.
+
+**Where the data lives.** The database is stored in the app's config folder, `/app_configs/local_ready_planner/ready.db`, which is mounted at `/config` in the container. Updates, restarts and rebuilds don't touch it, and Home Assistant backups include it. The app is briefly stopped during a backup so the SQLite copy is consistent.
+
+**DeepSeek sign-in under Home Assistant.** Approve in the DeepSeek tab. That tab then tries to open `http://127.0.0.1:8787/oauth/callback?...` and shows an error, which is expected. Copy that address and paste it into Ready's **Finish sign-in** box. API keys work as usual.
+
+**Direct access (optional).** By default Ready is reachable only through Home Assistant. To also open it at `http://<home-assistant>:8787`, set a `passcode` in the app's Configuration tab and enter `8787` as the port in its Network section. Without a passcode the direct port stays off.
+
+The user-facing documentation shown in Home Assistant is in `homeassistant/ready/DOCS.md`.
+
+## The AI assistant (DeepSeek)
+
+Open it with the ✨ button or **Ctrl/⌘ + J**. It sees the page you're on and can list, search, create, update and delete anything, apply templates, calculate needs, build the shopping list and take you to pages. Each change it makes shows as a chip, and **Undo these changes** reverts the whole turn.
+
+Connect in **Settings & AI**:
+
+1. **Sign in with DeepSeek** — the same browser sign-in the DeepSeek Harness uses, billed to your DeepSeek platform credits. The app shows your balance and a top-up link. On the computer running Ready this is fully automatic. From any other device (a phone, Home Assistant), DeepSeek sends the approval to a `127.0.0.1` address that page can't open, and you paste that address back into Ready to finish. Once signed in, every device shares the account.
+2. **API key** — paste a key from platform.deepseek.com. This is the fallback if account sign-in isn't available to you.
+
+You can choose the model and whether "thinking" is used. Credentials stay in the local database and are only sent to DeepSeek.
+
+> The account sign-in follows the DeepSeek Harness's own (unpublished, early-release) protocol, reconstructed from its npm packages. It could change or be limited to official clients at any time. If it fails, use an API key.
+
+### Mock DeepSeek (offline testing)
+
+```bash
+npm run mock:deepseek    # fake platform + API on :9911
+DEEPSEEK_PLATFORM_ORIGIN=http://127.0.0.1:9911 DEEPSEEK_API_ORIGIN=http://127.0.0.1:9911 \
+DEEPSEEK_ALLOW_LOOPBACK_HTTP=1 npm start
+```
+
+The mock supports sign-in, balance, models and a scripted assistant (try "add rice", "delete rice", "pack my bag", "show documents").
+
+## Back up your data
+
+- **Settings → Export** downloads everything as JSON; **Import** restores it. CSV export is available per collection.
+- Or copy `data/ready.db` while the server is stopped.
+- Print the binder and keep a paper copy: it's the backup that works when nothing else does.

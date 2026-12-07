@@ -1,0 +1,244 @@
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { marked } from 'marked';
+import DOMPurify from 'dompurify';
+import { X, Plus, Send, Square, Sparkles, Undo2, Check, Loader2, AlertTriangle, ChevronDown, History, Trash2, Brain } from 'lucide-react';
+import { api, streamPost } from '../lib/api';
+import { undo, refresh } from '../lib/store';
+import { toast, toastError } from './ui';
+import { DeepSeekCard, useAiStatus } from '../pages/Settings';
+import { getPageContext, usePendingPrompt, clearPendingPrompt } from '../App';
+
+marked.setOptions({ gfm: true, breaks: true });
+const md = (s: string) => DOMPurify.sanitize(marked.parse(s || '') as string);
+
+type Msg = { id: number; role: string; content: string; reasoning?: string; batch?: string; meta?: any; tool_calls?: any[] };
+type Turn = { user: Msg; parts: Msg[] };
+type Live = { text: string; reasoning: string; tools: { id: string; label: string; status: string; error?: string; summary?: string }[]; error?: string; done?: boolean; batch?: string; changes?: number };
+
+function toTurns(msgs: Msg[]): Turn[] {
+  const turns: Turn[] = [];
+  for (const m of msgs) {
+    if (m.role === 'user') turns.push({ user: m, parts: [] });
+    else if (turns.length) turns[turns.length - 1].parts.push(m);
+  }
+  return turns;
+}
+
+const SUGGESTIONS: Record<string, string[]> = {
+  default: [
+    'What are the 5 most important things I should do next?',
+    'Which documents should I print, and which are most critical?',
+    'How much water, food and batteries do I need for 2 weeks?',
+    'Add a 2-week pantry to my supplies with calories.',
+  ],
+  Supplies: ['Which of my supplies expire soonest? Make a rotation plan.', 'Add 20 gallons of water and 10 kg of rice to my supplies.', 'Set sensible targets on items that have none.'],
+  List: ['What is missing from this list for my household?', 'Check off everything critical on this list that I already have in supplies.', 'Split this list into two kits for two people.'],
+  Scenario: ['What should I do first for this scenario?', 'Add steps specific to my location to this plan.', 'Create a go-bag checklist linked to this scenario.'],
+  Documents: ['Mark passports, licenses and insurance cards as printed and in the go-bag.', 'Which documents am I missing for kids and pets?'],
+};
+
+function ToolChip({ t }: { t: { label: string; status: string; error?: string; summary?: string } }) {
+  return (
+    <span className={`tool-chip ${t.status}`} title={t.error || t.label}>
+      {t.status === 'running' ? <Loader2 size={13} className="spin" /> : t.status === 'error' ? <AlertTriangle size={13} /> : <Check size={13} />}
+      <span className="ellipsis">{t.label}</span>
+      {t.summary && <span className="muted">· {t.summary}</span>}
+    </span>
+  );
+}
+
+function TurnFoot({ batch, changed, undone, onUndo }: { batch?: string; changed: boolean; undone: boolean; onUndo: () => void }) {
+  if (!batch || !changed) return null;
+  return (
+    <div className="turn-foot">
+      {undone ? <span className="badge">Changes undone</span> : <button className="btn sm" onClick={onUndo}><Undo2 size={13} /> Undo these changes</button>}
+    </div>
+  );
+}
+
+function Reasoning({ text, live }: { text: string; live?: boolean }) {
+  const [open, setOpen] = useState(!!live);
+  if (!text) return null;
+  return (
+    <div>
+      <button className="btn ghost sm" style={{ padding: '0 4px', height: 24 }} onClick={() => setOpen(!open)}><Brain size={13} /> {live ? 'Thinking…' : 'Thought process'} <ChevronDown size={13} style={{ transform: open ? 'rotate(180deg)' : '' }} /></button>
+      {open && <div className="reasoning">{text}</div>}
+    </div>
+  );
+}
+
+export function Assistant({ onClose, onNavigate }: { onClose: () => void; onNavigate: (page: string, id?: number | null) => void }) {
+  const [status, loadStatus] = useAiStatus();
+  const [chatId, setChatId] = useState<number | null>(() => Number(localStorage.getItem('ready-chat')) || null);
+  const [msgs, setMsgs] = useState<Msg[]>([]);
+  const [live, setLive] = useState<Live | null>(null);
+  const [liveUser, setLiveUser] = useState<string>('');
+  const [input, setInput] = useState('');
+  const [chats, setChats] = useState<any[] | null>(null);
+  const [undone, setUndone] = useState<Set<string>>(new Set());
+  const abortRef = useRef<AbortController | null>(null);
+  const bodyRef = useRef<HTMLDivElement>(null);
+  const taRef = useRef<HTMLTextAreaElement>(null);
+  const pending = usePendingPrompt();
+  const running = !!live && !live.done;
+
+  const loadChat = async (id: number) => {
+    try { const r = await api(`/chats/${id}`); setMsgs(r.messages); } catch { setChatId(null); localStorage.removeItem('ready-chat'); setMsgs([]); }
+  };
+  useEffect(() => { if (chatId) loadChat(chatId); }, [chatId]);
+  useEffect(() => { bodyRef.current?.scrollTo({ top: bodyRef.current.scrollHeight }); }, [msgs, live?.text, live?.tools.length, liveUser]);
+  useEffect(() => {
+    if (!status || status.active) return;
+    const t = setInterval(() => loadStatus(), 2500); // pick up a sign-in done in the card or another tab
+    return () => clearInterval(t);
+  }, [status?.active]);
+
+  const send = async (text: string) => {
+    text = text.trim();
+    if (!text || running) return;
+    let id = chatId;
+    if (!id) {
+      const c = await api('/chats', { body: {} });
+      id = c.id;
+      setChatId(id);
+      localStorage.setItem('ready-chat', String(id));
+    }
+    setInput('');
+    setLiveUser(text);
+    const l: Live = { text: '', reasoning: '', tools: [] };
+    setLive({ ...l });
+    const ac = new AbortController();
+    abortRef.current = ac;
+    const touched = new Set<string>();
+    try {
+      await streamPost(`/chats/${id}/messages`, { text, context: getPageContext() || location.pathname }, (ev, data) => {
+        if (ev === 'text') l.text += data.delta;
+        else if (ev === 'reasoning') l.reasoning += data.delta;
+        else if (ev === 'tool') {
+          const i = l.tools.findIndex((t) => t.id === data.id);
+          if (i >= 0) l.tools[i] = data; else l.tools.push(data);
+          if (data.summary) touched.add(data.name);
+        } else if (ev === 'navigate') onNavigate(data.page, data.id);
+        else if (ev === 'error') l.error = data.message;
+        else if (ev === 'done') { l.done = true; l.batch = data.batch; l.changes = data.changes; }
+        setLive({ ...l, tools: [...l.tools] });
+      }, ac.signal);
+    } catch (e: any) {
+      if (e.name !== 'AbortError') l.error = e.message;
+    }
+    l.done = true;
+    setLive({ ...l });
+    await loadChat(id!);
+    setLive(null);
+    setLiveUser('');
+    if (l.error && /sign in|api key|expired/i.test(l.error)) loadStatus();
+    if (touched.size) refresh(['templates']);
+  };
+
+  useEffect(() => {
+    if (pending && status?.active && !running) { clearPendingPrompt(); send(pending); }
+    else if (pending && status && !status.active) { setInput(pending); clearPendingPrompt(); }
+  }, [pending, status?.active]);
+
+  const stop = () => { abortRef.current?.abort(); if (chatId) api(`/chats/${chatId}/stop`, { body: {} }).catch(() => {}); };
+  const newChat = () => { setChatId(null); localStorage.removeItem('ready-chat'); setMsgs([]); setChats(null); setTimeout(() => taRef.current?.focus(), 50); };
+  const doUndo = async (batch: string) => {
+    try { const r = await undo(batch); setUndone(new Set([...undone, batch])); toast(`Undid ${r.undone} change${r.undone === 1 ? '' : 's'}`); } catch (e) { toastError(e); }
+  };
+  const openHistory = async () => { if (chats) { setChats(null); return; } try { setChats(await api('/chats')); } catch (e) { toastError(e); } };
+
+  const turns = useMemo(() => toTurns(msgs), [msgs]);
+  const ctx = getPageContext();
+  const sugKey = ctx.startsWith('Supplies') ? 'Supplies' : ctx.startsWith('List "') ? 'List' : ctx.startsWith('Scenario "') ? 'Scenario' : ctx.startsWith('Documents') ? 'Documents' : 'default';
+
+  return (
+    <aside className="ai-panel no-print" aria-label="Assistant">
+      <div className="ai-head">
+        <div className="ai-avatar"><Sparkles size={17} /></div>
+        <div className="grow"><div className="strong">Ready assistant</div><div className="tiny muted ellipsis">{status?.active ? `DeepSeek · ${status.active === 'account' ? 'your account' : 'API key'}` : 'Not connected'}</div></div>
+        <button className="icon-btn" onClick={openHistory} aria-label="Chat history" title="Chat history"><History size={18} /></button>
+        <button className="icon-btn" onClick={newChat} aria-label="New chat" title="New chat"><Plus size={18} /></button>
+        <button className="icon-btn" onClick={onClose} aria-label="Close assistant"><X size={18} /></button>
+      </div>
+
+      {chats && (
+        <div style={{ borderBottom: '1px solid var(--border)', maxHeight: '45%', overflowY: 'auto' }}>
+          {chats.length === 0 && <div className="small muted" style={{ padding: 16 }}>No conversations yet.</div>}
+          {chats.map((c) => (
+            <div key={c.id} className="item-row" style={{ cursor: 'pointer', minHeight: 44, padding: '8px 14px', background: c.id === chatId ? 'var(--surface-2)' : undefined }} onClick={() => { setChatId(c.id); localStorage.setItem('ready-chat', String(c.id)); setChats(null); }}>
+              <div className="grow"><div className="small strong ellipsis">{c.title || 'New conversation'}</div><div className="tiny muted">{new Date(c.updated_at).toLocaleString()}</div></div>
+              <button className="icon-btn danger" aria-label="Delete conversation" onClick={async (e) => { e.stopPropagation(); await api(`/chats/${c.id}`, { method: 'DELETE' }); if (c.id === chatId) newChat(); setChats(chats.filter((x) => x.id !== c.id)); }}><Trash2 size={14} /></button>
+            </div>
+          ))}
+        </div>
+      )}
+
+      <div className="ai-body" ref={bodyRef}>
+        {status && !status.active && (
+          <div className="col" style={{ gap: 12 }}>
+            <p className="small muted">Connect your DeepSeek account to let the assistant plan with you and edit anything in Ready. Requests are billed to your DeepSeek credits.</p>
+            <DeepSeekCard />
+          </div>
+        )}
+
+        {status?.active && turns.length === 0 && !liveUser && (
+          <div className="col" style={{ gap: 16, marginTop: 8 }}>
+            <div>
+              <h2>How can I help you prepare?</h2>
+              <p className="small muted mt-8">I can see and change your whole plan — supplies, lists, scenarios, documents, contacts, tasks and settings. Every change I make can be undone.</p>
+            </div>
+            <div className="suggestions">
+              {(SUGGESTIONS[sugKey] || SUGGESTIONS.default).map((s) => <button key={s} className="suggestion" onClick={() => send(s)}><Sparkles size={15} color="var(--accent)" style={{ flexShrink: 0 }} />{s}</button>)}
+            </div>
+          </div>
+        )}
+
+        {turns.map((t) => {
+          const tools = t.parts.filter((p) => p.role === 'tool');
+          const texts = t.parts.filter((p) => p.role === 'assistant');
+          const reasoning = texts.map((p) => p.reasoning).filter(Boolean).join('\n\n');
+          const batch = texts.find((p) => p.batch)?.batch;
+          const changed = tools.some((p) => p.meta?.summary);
+          const error = texts.find((p) => p.meta?.error)?.meta?.error;
+          const content = texts.map((p) => p.content).filter(Boolean).join('\n\n');
+          return (
+            <div key={t.user.id} className="col" style={{ gap: 10 }}>
+              <div className="msg user">{t.user.content}</div>
+              <div className="msg assistant">
+                <Reasoning text={reasoning} />
+                {tools.length > 0 && <div style={{ marginBottom: 6 }}>{tools.map((p) => <ToolChip key={p.id} t={{ label: p.meta?.label || 'Tool', status: p.meta?.error ? 'error' : 'done', error: p.meta?.error, summary: p.meta?.summary }} />)}</div>}
+                {content && <div className="md" dangerouslySetInnerHTML={{ __html: md(content) }} />}
+                {error && <div className="small" style={{ color: 'var(--red)' }}><AlertTriangle size={14} style={{ verticalAlign: -2 }} /> {error}</div>}
+                <TurnFoot batch={batch} changed={changed} undone={undone.has(batch!)} onUndo={() => doUndo(batch!)} />
+              </div>
+            </div>
+          );
+        })}
+
+        {liveUser && live && (
+          <div className="col" style={{ gap: 10 }}>
+            <div className="msg user">{liveUser}</div>
+            <div className="msg assistant">
+              <Reasoning text={live.reasoning} live={!live.text && !live.done} />
+              {live.tools.length > 0 && <div style={{ marginBottom: 6 }}>{live.tools.map((t) => <ToolChip key={t.id} t={t} />)}</div>}
+              {live.text ? <div className="md" dangerouslySetInnerHTML={{ __html: md(live.text) }} /> : !live.done && <div className="typing"><i /><i /><i /></div>}
+              {live.error && <div className="small" style={{ color: 'var(--red)' }}><AlertTriangle size={14} style={{ verticalAlign: -2 }} /> {live.error}</div>}
+            </div>
+          </div>
+        )}
+      </div>
+
+      <div className="ai-input">
+        <form className="ai-compose" onSubmit={(e) => { e.preventDefault(); send(input); }}>
+          <textarea ref={taRef} rows={1} value={input} placeholder={status?.active ? 'Ask or tell Ready to change something…' : 'Connect DeepSeek to chat'} disabled={!status?.active}
+            onChange={(e) => { setInput(e.target.value); e.target.style.height = 'auto'; e.target.style.height = `${Math.min(160, e.target.scrollHeight)}px`; }}
+            onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); send(input); } }} aria-label="Message the assistant" />
+          {running
+            ? <button type="button" className="btn icon sm" onClick={stop} aria-label="Stop"><Square size={14} fill="currentColor" /></button>
+            : <button className="btn primary icon sm" disabled={!input.trim() || !status?.active} aria-label="Send"><Send size={15} /></button>}
+        </form>
+        <div className="tiny muted" style={{ textAlign: 'center', marginTop: 6 }}>AI can make mistakes — double-check safety-critical advice.</div>
+      </div>
+    </aside>
+  );
+}

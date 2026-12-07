@@ -1,0 +1,8 @@
+configuration:
+  passcode:
+    name: Passcode for direct access
+    description: >-
+      Only needed if you also enable the direct-access port below. Leave empty to use Ready only from
+      the Home Assistant sidebar, where Home Assistant handles sign-in.
+network:
+  8787/tcp: Direct access outside the Home Assistant UI (requires a passcode)

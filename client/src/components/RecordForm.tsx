@@ -1,0 +1,110 @@
+import { useMemo, useState } from 'react';
+import { Trash2 } from 'lucide-react';
+import { Modal, Switch, toast, toastError, confirmDialog } from './ui';
+import { createRow, updateRow, deleteRow, useMeta } from '../lib/store';
+
+const LABELS: Record<string, string> = {
+  qty: 'Quantity', target_qty: 'Target quantity', calories_per_unit: 'Calories per unit (kcal)', volume_l: 'Liters per unit',
+  battery_type: 'Battery type', expiry_date: 'Expiry date', purchased_date: 'Purchased', cost_per_unit: 'Cost per unit',
+  calories_per_day: 'Calories / day', water_l_per_day: 'Water / day (L)', blood_type: 'Blood type', duration_days: 'Self-sufficient for (days)',
+  in_go_bag: 'Copy in go-bag', digital_backup: 'Encrypted digital backup', last_reviewed: 'Last reviewed', is_ice: 'ICE contact (in case of emergency)',
+  alt_phone: 'Alternate phone', distance_km: 'Distance (km)', interval_days: 'Repeat every (days)', due_date: 'Due date', last_done: 'Last done',
+  target_level: 'Target level (0–5)', level: 'Current level (0–5)', last_practiced: 'Last practiced', batteries_per_set: 'Batteries per set',
+  runtime_hours: 'Runtime per set (hours)', hours_per_day: 'Use per day (hours)', last_checked: 'Last inspected', why: 'Why it matters',
+};
+export const humanize = (k: string) => LABELS[k] || k.replace(/_/g, ' ').replace(/^./, (c) => c.toUpperCase());
+const pretty = (v: string) => v.replace(/[-_]/g, ' ').replace(/^./, (c) => c.toUpperCase());
+const FULL = new Set(['text']);
+
+export function RecordForm({ collection, record, fields, title, onClose, onSaved, visible, defaults = {}, hints = {} }: {
+  collection: string; record?: any; fields?: string[]; title?: string; onClose: () => void; onSaved?: (row: any) => void;
+  visible?: (field: string, draft: any) => boolean; defaults?: Record<string, any>; hints?: Record<string, string>;
+}) {
+  const meta = useMeta();
+  const def = meta.collections[collection];
+  const isNew = !record?.id;
+  const keys = useMemo(() => fields || Object.keys(def.fields).filter((k) => k !== 'sort' && !(def.parent && def.parent.field === k)), [fields, def]);
+  const [draft, setDraft] = useState<any>(() => {
+    if (!isNew) return { ...record };
+    const d: any = {};
+    for (const [k, f] of Object.entries<any>(def.fields)) if (f.default !== undefined) d[k] = f.default;
+    return { ...d, ...defaults, ...(record || {}) };
+  });
+  const [busy, setBusy] = useState(false);
+  const set = (k: string, v: any) => setDraft((d: any) => ({ ...d, [k]: v }));
+
+  const save = async (e?: React.FormEvent) => {
+    e?.preventDefault();
+    setBusy(true);
+    try {
+      const payload: any = {};
+      for (const k of [...keys, ...Object.keys(defaults), ...(def.parent ? [def.parent.field] : [])]) if (k in draft) payload[k] = draft[k] === '' ? null : draft[k];
+      if (isNew) {
+        const { row, batch } = await createRow(collection, payload);
+        toast(`Added ${row.name || row.title || row.text || row.location || ''}`.trim(), { batch });
+        onSaved?.(row);
+      } else {
+        const changed: any = {};
+        for (const k of Object.keys(payload)) if (payload[k] !== record[k]) changed[k] = payload[k];
+        if (Object.keys(changed).length) { const { row, batch } = await updateRow(collection, record.id, changed); toast('Saved', { batch }); onSaved?.(row); }
+      }
+      onClose();
+    } catch (err) {
+      toastError(err);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const remove = async () => {
+    const name = record.name || record.title || record.text || record.location;
+    if (!(await confirmDialog(`Delete "${name}"?`, { danger: true, ok: 'Delete', detail: def.parent ? undefined : 'You can undo this right after.' }))) return;
+    try { const { batch } = await deleteRow(collection, record.id); toast(`Deleted ${name}`, { batch }); onClose(); } catch (e) { toastError(e); }
+  };
+
+  return (
+    <Modal title={title || `${isNew ? 'New' : 'Edit'} ${def.label.replace(/s$/, '').toLowerCase()}`} onClose={onClose} footer={<>
+      {!isNew && <button className="btn ghost danger" onClick={remove} style={{ marginRight: 'auto' }}><Trash2 size={16} /> Delete</button>}
+      <button className="btn ghost" onClick={onClose}>Cancel</button>
+      <button className="btn primary" onClick={() => save()} disabled={busy}>{isNew ? 'Add' : 'Save'}</button>
+    </>}>
+      <form className="form-grid" onSubmit={save}>
+        {keys.filter((k) => !visible || visible(k, draft)).map((k, i) => {
+          const f = def.fields[k];
+          if (!f) return null;
+          const id = `f-${k}`;
+          const v = draft[k] ?? '';
+          const hint = hints[k] || (f.desc && !['name', 'title'].includes(k) ? f.desc : '');
+          if (f.type === 'bool') {
+            return (
+              <div key={k} className="full row" style={{ justifyContent: 'space-between', padding: '4px 0' }}>
+                <div><div className="strong small">{humanize(k)}</div>{hint && <div className="tiny muted">{hint}</div>}</div>
+                <Switch on={!!draft[k]} onChange={(x) => set(k, x)} label={humanize(k)} />
+              </div>
+            );
+          }
+          return (
+            <div key={k} className={`field ${FULL.has(f.type) || k === 'name' || k === 'title' || k === 'text' ? 'full' : ''}`}>
+              <label htmlFor={id}>{humanize(k)}{f.required && ' *'}</label>
+              {f.type === 'enum' ? (
+                <select id={id} className="select" value={v} onChange={(e) => set(k, e.target.value)}>
+                  {(f.default === undefined || !f.required) && <option value="">—</option>}
+                  {f.values.map((o: string) => <option key={o} value={o}>{pretty(o)}</option>)}
+                </select>
+              ) : f.type === 'text' ? (
+                <textarea id={id} className="textarea" value={v} onChange={(e) => set(k, e.target.value)} rows={3} />
+              ) : (
+                <input id={id} className="input" autoFocus={isNew && i === 0}
+                  type={f.type === 'date' ? 'date' : f.type === 'int' || f.type === 'number' ? 'number' : 'text'}
+                  step={f.type === 'number' ? 'any' : undefined} min={f.min} max={f.max} inputMode={f.type === 'int' || f.type === 'number' ? 'decimal' : undefined}
+                  value={v} onChange={(e) => set(k, f.type === 'int' || f.type === 'number' ? (e.target.value === '' ? '' : Number(e.target.value)) : e.target.value)} />
+              )}
+              {hint && f.type !== 'enum' && <span className="hint">{hint}</span>}
+            </div>
+          );
+        })}
+        <button type="submit" hidden />
+      </form>
+    </Modal>
+  );
+}

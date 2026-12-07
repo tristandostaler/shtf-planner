@@ -1,0 +1,311 @@
+import { EventEmitter } from 'node:events';
+import { randomUUID } from 'node:crypto';
+import { getDb, tx } from './db.mjs';
+import { collections, SETTINGS } from './schema.mjs';
+
+export const bus = new EventEmitter();
+bus.setMaxListeners(100);
+
+export class ValidationError extends Error {
+  constructor(message) { super(message); this.status = 400; }
+}
+export class NotFoundError extends Error {
+  constructor(message) { super(message); this.status = 404; }
+}
+
+const ORDER = {
+  inventory: 'category, name COLLATE NOCASE, id',
+  tasks: 'done, CASE WHEN due_date IS NULL THEN 1 ELSE 0 END, due_date, id',
+  documents: "CASE priority WHEN 'critical' THEN 0 WHEN 'high' THEN 1 WHEN 'normal' THEN 2 ELSE 3 END, category, name COLLATE NOCASE",
+  contacts: 'is_ice DESC, name COLLATE NOCASE',
+  members: 'id',
+  skills: 'category, name COLLATE NOCASE',
+  power_devices: 'name COLLATE NOCASE',
+  cash_stashes: 'id',
+};
+
+/** Local calendar date (honours the TZ environment variable), not UTC. */
+export const today = () => {
+  const d = new Date();
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+};
+export function addDays(date, n) {
+  const d = new Date(`${date}T12:00:00Z`);
+  d.setUTCDate(d.getUTCDate() + n);
+  return d.toISOString().slice(0, 10);
+}
+
+export function newBatch() { return randomUUID(); }
+
+function col(name) {
+  const c = collections[name];
+  if (!c) throw new ValidationError(`Unknown collection "${name}". Valid: ${Object.keys(collections).join(', ')}`);
+  return c;
+}
+
+function coerceValue(field, f, v) {
+  if (v === undefined) return undefined;
+  if (v === null || v === '') return f.type === 'bool' ? 0 : null;
+  switch (f.type) {
+    case 'bool':
+      if (typeof v === 'string') return ['true', '1', 'yes', 'y', 'on'].includes(v.toLowerCase()) ? 1 : 0;
+      return v ? 1 : 0;
+    case 'int': {
+      const n = Math.round(Number(v));
+      if (!Number.isFinite(n)) throw new ValidationError(`${field} must be a whole number`);
+      if (f.min != null && n < f.min) return f.min;
+      if (f.max != null && n > f.max) return f.max;
+      return n;
+    }
+    case 'number': {
+      const n = Number(v);
+      if (!Number.isFinite(n)) throw new ValidationError(`${field} must be a number`);
+      return n;
+    }
+    case 'date': {
+      const s = String(v).trim().slice(0, 10);
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(s) || Number.isNaN(Date.parse(s))) throw new ValidationError(`${field} must be a date YYYY-MM-DD`);
+      return s;
+    }
+    case 'enum': {
+      const s = String(v).trim();
+      const hit = f.values.find((x) => x.toLowerCase() === s.toLowerCase());
+      if (!hit) throw new ValidationError(`${field} must be one of: ${f.values.join(', ')}`);
+      return hit;
+    }
+    default:
+      return String(v).trim();
+  }
+}
+
+export function coerce(name, data, { partial = false } = {}) {
+  const c = col(name);
+  if (!data || typeof data !== 'object') throw new ValidationError('Record must be an object');
+  const out = {};
+  for (const [k, f] of Object.entries(c.fields)) {
+    let v = coerceValue(k, f, data[k]);
+    if (v === undefined) {
+      if (partial) continue;
+      v = f.default !== undefined ? coerceValue(k, f, f.default) : null;
+    }
+    if (f.required && (v === null || v === '') ) throw new ValidationError(`${c.label}: "${k}" is required`);
+    out[k] = v;
+  }
+  return out;
+}
+
+export function rowOut(name, row) {
+  if (!row) return row;
+  const c = collections[name];
+  const o = { ...row };
+  for (const [k, f] of Object.entries(c.fields)) if (f.type === 'bool') o[k] = !!o[k];
+  return o;
+}
+
+function emit(collectionsTouched, source, batch) {
+  bus.emit('change', { collections: [...new Set(collectionsTouched)], source, batch });
+}
+
+function log(ctx, collection, record_id, op, before, after) {
+  getDb().prepare('INSERT INTO changelog(batch, source, collection, record_id, op, before, after, summary) VALUES (?,?,?,?,?,?,?,?)')
+    .run(ctx.batch, ctx.source, collection, record_id, op, before ? JSON.stringify(before) : null, after ? JSON.stringify(after) : null,
+      describe(collection, op, after || before));
+}
+
+function describe(collection, op, row) {
+  const label = row?.name || row?.title || row?.text || row?.location || row?.key || `#${row?.id ?? ''}`;
+  return `${op} ${collection.replace(/_/g, ' ')}: ${String(label).slice(0, 80)}`;
+}
+
+// ---------- reads ----------
+
+export function list(name, { filter = {}, search, limit = 1000, offset = 0 } = {}) {
+  const c = col(name);
+  const where = [];
+  const params = [];
+  for (const [k, v] of Object.entries(filter || {})) {
+    if (k === 'id') { where.push('id = ?'); params.push(Number(v)); continue; }
+    const f = c.fields[k];
+    if (!f) throw new ValidationError(`Unknown field "${k}" on ${name}`);
+    if (v === null) { where.push(`${k} IS NULL`); continue; }
+    where.push(`${k} = ?`);
+    params.push(coerceValue(k, f, v));
+  }
+  if (search) {
+    const textFields = Object.entries(c.fields).filter(([, f]) => ['string', 'text', 'enum'].includes(f.type)).map(([k]) => k);
+    where.push(`(${textFields.map((k) => `${k} LIKE ?`).join(' OR ')})`);
+    for (const _ of textFields) params.push(`%${search}%`);
+  }
+  const order = ORDER[name] || (c.fields.sort ? 'sort, id' : 'id');
+  const sql = `SELECT * FROM ${name} ${where.length ? `WHERE ${where.join(' AND ')}` : ''} ORDER BY ${order} LIMIT ? OFFSET ?`;
+  return getDb().prepare(sql).all(...params, Math.min(Number(limit) || 1000, 5000), Number(offset) || 0).map((r) => rowOut(name, r));
+}
+
+export function get(name, id) {
+  col(name);
+  const row = getDb().prepare(`SELECT * FROM ${name} WHERE id = ?`).get(Number(id));
+  if (!row) throw new NotFoundError(`${collections[name].label}: no record with id ${id}`);
+  return rowOut(name, row);
+}
+
+// ---------- writes ----------
+
+function checkParent(name, data) {
+  const p = collections[name].parent;
+  if (!p || data[p.field] == null) return;
+  const exists = getDb().prepare(`SELECT 1 FROM ${p.collection} WHERE id = ?`).get(Number(data[p.field]));
+  if (!exists) throw new ValidationError(`${p.field} ${data[p.field]} does not exist in ${p.collection}`);
+}
+
+function nextSort(name, data) {
+  const c = collections[name];
+  if (!c.fields.sort || data.sort) return data.sort;
+  const p = c.parent;
+  const row = p
+    ? getDb().prepare(`SELECT MAX(sort) m FROM ${name} WHERE ${p.field} = ?`).get(data[p.field])
+    : getDb().prepare(`SELECT MAX(sort) m FROM ${name}`).get();
+  return (row?.m ?? 0) + 1;
+}
+
+export function create(name, data, ctx = { source: 'user', batch: newBatch() }) {
+  return tx(() => {
+    const row = coerce(name, data);
+    checkParent(name, row);
+    if (collections[name].fields.sort) row.sort = nextSort(name, row);
+    if (data.id != null && ctx.restore) row.id = Number(data.id);
+    const keys = Object.keys(row);
+    const info = getDb().prepare(`INSERT INTO ${name} (${keys.join(',')}) VALUES (${keys.map(() => '?').join(',')})`).run(...keys.map((k) => row[k]));
+    const created = get(name, Number(info.lastInsertRowid));
+    log(ctx, name, created.id, 'create', null, created);
+    if (!ctx.silent) emit([name], ctx.source, ctx.batch);
+    return created;
+  });
+}
+
+export function update(name, id, changes, ctx = { source: 'user', batch: newBatch() }) {
+  return tx(() => {
+    const before = get(name, id);
+    const patch = coerce(name, changes, { partial: true });
+    // Recurring tasks: completing one reschedules it instead of closing it.
+    if (name === 'tasks' && patch.done === 1 && !before.done) {
+      const interval = patch.interval_days ?? before.interval_days;
+      if (interval > 0) {
+        patch.done = 0;
+        patch.last_done = today();
+        patch.due_date = addDays(today(), interval);
+      } else {
+        patch.last_done = today();
+      }
+    }
+    checkParent(name, patch);
+    const keys = Object.keys(patch);
+    if (!keys.length) return before;
+    getDb().prepare(`UPDATE ${name} SET ${keys.map((k) => `${k} = ?`).join(', ')}, updated_at = strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id = ?`)
+      .run(...keys.map((k) => patch[k]), Number(id));
+    const after = get(name, id);
+    log(ctx, name, after.id, 'update', before, after);
+    if (!ctx.silent) emit([name], ctx.source, ctx.batch);
+    return after;
+  });
+}
+
+/** Children deleted along with their parent. */
+function childrenOf(name) {
+  return Object.entries(collections).filter(([, c]) => c.parent?.collection === name).map(([n, c]) => [n, c.parent.field]);
+}
+
+export function remove(name, id, ctx = { source: 'user', batch: newBatch() }) {
+  return tx(() => {
+    const before = get(name, id);
+    const touched = [name];
+    for (const [child, field] of childrenOf(name)) {
+      for (const row of getDb().prepare(`SELECT * FROM ${child} WHERE ${field} = ?`).all(Number(id))) {
+        getDb().prepare(`DELETE FROM ${child} WHERE id = ?`).run(row.id);
+        log(ctx, child, row.id, 'delete', rowOut(child, row), null);
+        touched.push(child);
+      }
+    }
+    // Soft references (lists.scenario_id) are cleared, not cascaded.
+    if (name === 'scenarios') {
+      for (const row of getDb().prepare('SELECT * FROM lists WHERE scenario_id = ?').all(Number(id))) {
+        update('lists', row.id, { scenario_id: null }, { ...ctx, silent: true });
+        touched.push('lists');
+      }
+    }
+    getDb().prepare(`DELETE FROM ${name} WHERE id = ?`).run(Number(id));
+    log(ctx, name, before.id, 'delete', before, null);
+    if (!ctx.silent) emit(touched, ctx.source, ctx.batch);
+    return before;
+  });
+}
+
+// ---------- settings ----------
+
+export function getSettings() {
+  const rows = getDb().prepare('SELECT key, value FROM settings').all();
+  const stored = Object.fromEntries(rows.map((r) => [r.key, JSON.parse(r.value)]));
+  const out = {};
+  for (const [k, s] of Object.entries(SETTINGS)) out[k] = stored[k] ?? s.default;
+  for (const [k, v] of Object.entries(stored)) if (!(k in out)) out[k] = v;
+  return out;
+}
+
+export function setSettings(patch, ctx = { source: 'user', batch: newBatch() }) {
+  return tx(() => {
+    const before = getSettings();
+    const clean = {};
+    for (const [k, v] of Object.entries(patch || {})) {
+      const s = SETTINGS[k];
+      if (!s) throw new ValidationError(`Unknown setting "${k}". Valid: ${Object.keys(SETTINGS).join(', ')}`);
+      let val = coerceValue(k, s, v);
+      if (s.type === 'bool') val = !!val;
+      clean[k] = val ?? s.default;
+    }
+    const stmt = getDb().prepare('INSERT INTO settings(key, value) VALUES(?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value');
+    for (const [k, v] of Object.entries(clean)) stmt.run(k, JSON.stringify(v));
+    const changedBefore = Object.fromEntries(Object.keys(clean).map((k) => [k, before[k]]));
+    getDb().prepare('INSERT INTO changelog(batch, source, collection, record_id, op, before, after, summary) VALUES (?,?,?,?,?,?,?,?)')
+      .run(ctx.batch, ctx.source, 'settings', null, 'update', JSON.stringify(changedBefore), JSON.stringify(clean), `update settings: ${Object.keys(clean).join(', ')}`);
+    if (!ctx.silent) emit(['settings'], ctx.source, ctx.batch);
+    return getSettings();
+  });
+}
+
+// ---------- history / undo ----------
+
+export function recentChanges(limit = 50) {
+  return getDb().prepare(`SELECT batch, source, MIN(created_at) at, COUNT(*) n, GROUP_CONCAT(summary, ' · ') summary, MAX(undone) undone
+    FROM changelog GROUP BY batch ORDER BY MAX(id) DESC LIMIT ?`).all(limit);
+}
+
+export function batchChanges(batch) {
+  return getDb().prepare('SELECT id, collection, record_id, op, summary, undone FROM changelog WHERE batch = ? ORDER BY id').all(batch);
+}
+
+export function undoBatch(batch) {
+  const entries = getDb().prepare('SELECT * FROM changelog WHERE batch = ? AND undone = 0 ORDER BY id DESC').all(batch);
+  if (!entries.length) throw new NotFoundError('Nothing to undo for that change');
+  const ctx = { source: 'undo', batch: newBatch(), silent: true };
+  const touched = new Set();
+  tx(() => {
+    for (const e of entries) {
+      touched.add(e.collection);
+      const before = e.before ? JSON.parse(e.before) : null;
+      if (e.collection === 'settings') { setSettings(before, ctx); continue; }
+      const exists = getDb().prepare(`SELECT 1 FROM ${e.collection} WHERE id = ?`).get(e.record_id);
+      if (e.op === 'create') { if (exists) getDb().prepare(`DELETE FROM ${e.collection} WHERE id = ?`).run(e.record_id); }
+      else if (e.op === 'update' && exists) {
+        const fields = Object.keys(collections[e.collection].fields);
+        getDb().prepare(`UPDATE ${e.collection} SET ${fields.map((k) => `${k} = ?`).join(', ')} WHERE id = ?`)
+          .run(...fields.map((k) => (typeof before[k] === 'boolean' ? (before[k] ? 1 : 0) : before[k] ?? null)), e.record_id);
+      } else if (e.op === 'delete' && !exists) {
+        const keys = ['id', 'created_at', ...Object.keys(collections[e.collection].fields)];
+        getDb().prepare(`INSERT INTO ${e.collection} (${keys.join(',')}) VALUES (${keys.map(() => '?').join(',')})`)
+          .run(...keys.map((k) => (typeof before[k] === 'boolean' ? (before[k] ? 1 : 0) : before[k] ?? null)));
+      }
+    }
+    getDb().prepare('UPDATE changelog SET undone = 1 WHERE batch = ?').run(batch);
+  });
+  emit([...touched], 'undo', ctx.batch);
+  return { undone: entries.length, collections: [...touched] };
+}

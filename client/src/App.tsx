@@ -1,0 +1,247 @@
+import { useEffect, useState, useSyncExternalStore } from 'react';
+import { BrowserRouter, NavLink, Route, Routes, useLocation, useNavigate, Link } from 'react-router-dom';
+import {
+  LayoutDashboard, Users, Siren, Package, ListChecks, FileText, BatteryCharging, Banknote, Radio, CalendarCheck,
+  GraduationCap, ShoppingCart, Printer, History, Settings as SettingsIcon, Sparkles, Menu, WifiOff, Lock,
+} from 'lucide-react';
+import { bootstrap, connectLive, useStore, useDashboard } from './lib/store';
+import { api, setUnauthorizedHandler, BASE } from './lib/api';
+import { Toasts, ConfirmHost } from './components/ui';
+import { Assistant } from './components/Assistant';
+import Dashboard from './pages/Dashboard';
+import Household from './pages/Household';
+import Scenarios, { ScenarioDetail } from './pages/Scenarios';
+import Supplies from './pages/Supplies';
+import Lists, { ListDetail } from './pages/Lists';
+import Documents from './pages/Documents';
+import Power from './pages/Power';
+import Cash from './pages/Cash';
+import Comms from './pages/Comms';
+import Tasks from './pages/Tasks';
+import Skills from './pages/Skills';
+import Shopping from './pages/Shopping';
+import Binder from './pages/Binder';
+import SettingsPage from './pages/Settings';
+import HistoryPage from './pages/History';
+import More from './pages/More';
+import Onboarding from './pages/Onboarding';
+
+export const NAV = [
+  { group: 'Overview', items: [{ to: '/', label: 'Dashboard', icon: LayoutDashboard, end: true }] },
+  { group: 'Plan', items: [
+    { to: '/scenarios', label: 'Scenarios', icon: Siren },
+    { to: '/household', label: 'Household', icon: Users },
+    { to: '/comms', label: 'Comms & contacts', icon: Radio },
+  ] },
+  { group: 'Stock', items: [
+    { to: '/supplies', label: 'Supplies', icon: Package },
+    { to: '/lists', label: 'Lists & kits', icon: ListChecks },
+    { to: '/documents', label: 'Documents', icon: FileText },
+    { to: '/power', label: 'Power & batteries', icon: BatteryCharging },
+    { to: '/cash', label: 'Cash', icon: Banknote },
+    { to: '/shopping', label: 'Shopping', icon: ShoppingCart },
+  ] },
+  { group: 'Maintain', items: [
+    { to: '/tasks', label: 'Tasks', icon: CalendarCheck },
+    { to: '/skills', label: 'Skills', icon: GraduationCap },
+  ] },
+  { group: 'Tools', items: [
+    { to: '/binder', label: 'Print binder', icon: Printer },
+    { to: '/history', label: 'Activity & undo', icon: History },
+    { to: '/settings', label: 'Settings & AI', icon: SettingsIcon },
+  ] },
+];
+
+// ---- assistant open state + page context (shared) ----
+let aiOpen = localStorage.getItem('ready-ai-open') === '1' && matchMedia('(min-width: 861px)').matches;
+const aiL = new Set<() => void>();
+export const setAiOpen = (v: boolean) => { aiOpen = v; localStorage.setItem('ready-ai-open', v ? '1' : '0'); aiL.forEach((l) => l()); };
+export const useAiOpen = () => useSyncExternalStore((l) => { aiL.add(l); return () => aiL.delete(l); }, () => aiOpen);
+
+let pageCtx = '';
+export function usePageContext(text: string) {
+  useEffect(() => { pageCtx = text; return () => { if (pageCtx === text) pageCtx = ''; }; }, [text]);
+}
+export const getPageContext = () => pageCtx;
+
+let pendingPrompt: string | null = null;
+const pL = new Set<() => void>();
+export function askAssistant(prompt: string) { pendingPrompt = prompt; setAiOpen(true); pL.forEach((l) => l()); }
+export const usePendingPrompt = () => useSyncExternalStore((l) => { pL.add(l); return () => pL.delete(l); }, () => pendingPrompt);
+export const clearPendingPrompt = () => { pendingPrompt = null; };
+
+export const ROUTE_FOR: Record<string, (id?: number | null) => string> = {
+  dashboard: () => '/', household: () => '/household', scenarios: () => '/scenarios', scenario: (id) => (id ? `/scenarios/${id}` : '/scenarios'),
+  supplies: () => '/supplies', lists: () => '/lists', list: (id) => (id ? `/lists/${id}` : '/lists'), documents: () => '/documents', power: () => '/power',
+  cash: () => '/cash', comms: () => '/comms', tasks: () => '/tasks', skills: () => '/skills', shopping: () => '/shopping', binder: () => '/binder',
+  settings: () => '/settings', history: () => '/history',
+};
+
+function useTheme() {
+  const theme = useStore((s) => s.settings.theme);
+  useEffect(() => {
+    const t = theme || localStorage.getItem('ready-theme') || 'system';
+    localStorage.setItem('ready-theme', t);
+    const apply = () => {
+      const dark = t === 'dark' || (t === 'system' && matchMedia('(prefers-color-scheme: dark)').matches);
+      document.documentElement.dataset.theme = dark ? 'dark' : 'light';
+    };
+    apply();
+    const mq = matchMedia('(prefers-color-scheme: dark)');
+    mq.addEventListener('change', apply);
+    return () => mq.removeEventListener('change', apply);
+  }, [theme]);
+}
+
+function Sidebar() {
+  const dash = useDashboard();
+  const name = useStore((s) => s.settings.household_name);
+  const overdue = (dash?.alerts || []).filter((a: any) => a.type === 'overdue').length;
+  const expired = (dash?.alerts || []).filter((a: any) => a.type === 'expired').length;
+  const counts: Record<string, number> = { '/tasks': overdue, '/supplies': expired };
+  return (
+    <aside className="sidebar">
+      <Link to="/" className="brand">
+        <div className="brand-mark"><img src="icon.svg" width="26" height="26" alt="" /></div>
+        <div><div className="brand-name">Ready</div><div className="brand-sub ellipsis" style={{ maxWidth: 170 }}>{name || 'Preparedness planner'}</div></div>
+      </Link>
+      {NAV.map((g) => (
+        <div key={g.group}>
+          <div className="nav-group">{g.group}</div>
+          {g.items.map((it: any) => (
+            <NavLink key={it.to} to={it.to} end={it.end} className={({ isActive }) => `nav-link ${isActive ? 'active' : ''}`}>
+              <it.icon size={18} /> {it.label}
+              {counts[it.to] > 0 && <span className="count">{counts[it.to]}</span>}
+            </NavLink>
+          ))}
+        </div>
+      ))}
+      <div className="sidebar-foot">
+        <button className="btn block" onClick={() => setAiOpen(!aiOpen)}><Sparkles size={16} /> Assistant</button>
+      </div>
+    </aside>
+  );
+}
+
+function titleFor(path: string) {
+  for (const g of NAV) for (const it of g.items) if (it.to !== '/' && path.startsWith(it.to)) return it.label;
+  if (path.startsWith('/more')) return 'More';
+  return 'Ready';
+}
+
+function Shell() {
+  const open = useAiOpen();
+  const loc = useLocation();
+  const nav = useNavigate();
+  const offline = useStore((s) => s.offline);
+  useTheme();
+  useEffect(() => { window.scrollTo(0, 0); }, [loc.pathname]);
+  useEffect(() => {
+    const k = (e: KeyboardEvent) => {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'j') { e.preventDefault(); setAiOpen(!aiOpen); }
+    };
+    window.addEventListener('keydown', k);
+    return () => window.removeEventListener('keydown', k);
+  }, []);
+  const tab = (to: string) => (to === '/' ? loc.pathname === '/' : loc.pathname.startsWith(to));
+  const moreActive = !['/', '/supplies', '/lists'].some((p) => (p === '/' ? loc.pathname === '/' : loc.pathname.startsWith(p)));
+  return (
+    <div className={`app ${open ? 'with-panel' : ''}`}>
+      <Sidebar />
+      <header className="topbar">
+        <img src="icon.svg" width="26" height="26" alt="" />
+        <div className="t">{titleFor(loc.pathname)}</div>
+        {offline && <span className="badge yellow"><WifiOff size={13} /> Offline</span>}
+        <button className="icon-btn" aria-label="Assistant" onClick={() => setAiOpen(true)}><Sparkles size={20} color="var(--accent)" /></button>
+      </header>
+      <main className="main">
+        {offline && <div className="card tight hide-mobile" style={{ marginBottom: 16, borderColor: 'var(--yellow)' }}><WifiOff size={15} /> Can’t reach the Ready server — showing the last saved data. Changes won’t save until it’s back.</div>}
+        <Routes>
+          <Route path="/" element={<Dashboard />} />
+          <Route path="/household" element={<Household />} />
+          <Route path="/scenarios" element={<Scenarios />} />
+          <Route path="/scenarios/:id" element={<ScenarioDetail />} />
+          <Route path="/supplies" element={<Supplies />} />
+          <Route path="/lists" element={<Lists />} />
+          <Route path="/lists/:id" element={<ListDetail />} />
+          <Route path="/documents" element={<Documents />} />
+          <Route path="/power" element={<Power />} />
+          <Route path="/cash" element={<Cash />} />
+          <Route path="/comms" element={<Comms />} />
+          <Route path="/tasks" element={<Tasks />} />
+          <Route path="/skills" element={<Skills />} />
+          <Route path="/shopping" element={<Shopping />} />
+          <Route path="/binder" element={<Binder />} />
+          <Route path="/history" element={<HistoryPage />} />
+          <Route path="/settings" element={<SettingsPage />} />
+          <Route path="/more" element={<More />} />
+          <Route path="*" element={<Dashboard />} />
+        </Routes>
+      </main>
+      {open && <Assistant onClose={() => setAiOpen(false)} onNavigate={(p, id) => nav(ROUTE_FOR[p]?.(id) || '/')} />}
+      {!open && <button className="fab no-print" onClick={() => setAiOpen(true)}><Sparkles size={19} /> Ask Ready</button>}
+      <nav className="tabbar no-print">
+        <Link to="/" className={tab('/') ? 'active' : ''}><LayoutDashboard size={21} />Home</Link>
+        <Link to="/supplies" className={tab('/supplies') ? 'active' : ''}><Package size={21} />Supplies</Link>
+        <button className="ai-tab" onClick={() => setAiOpen(true)}><span className="bubble"><Sparkles size={18} /></span>Assistant</button>
+        <Link to="/lists" className={tab('/lists') ? 'active' : ''}><ListChecks size={21} />Lists</Link>
+        <Link to="/more" className={moreActive ? 'active' : ''}><Menu size={21} />More</Link>
+      </nav>
+    </div>
+  );
+}
+
+function PasscodeGate({ onOk }: { onOk: () => void }) {
+  const [p, setP] = useState('');
+  const [err, setErr] = useState('');
+  return (
+    <div style={{ minHeight: '100vh', display: 'grid', placeItems: 'center', padding: 20 }}>
+      <form className="card col" style={{ width: 'min(380px, 100%)', gap: 14, textAlign: 'center' }} onSubmit={async (e) => {
+        e.preventDefault();
+        try { await api('/session', { body: { passcode: p } }); onOk(); } catch (x: any) { setErr(x.message); }
+      }}>
+        <img src="icon.svg" width="56" height="56" alt="" style={{ margin: '0 auto' }} />
+        <h2>Ready is locked</h2>
+        <p className="muted small">Enter the passcode set on the server (APP_PASSCODE).</p>
+        <input className="input" type="password" autoFocus value={p} onChange={(e) => setP(e.target.value)} placeholder="Passcode" aria-label="Passcode" />
+        {err && <div className="small" style={{ color: 'var(--red)' }}>{err}</div>}
+        <button className="btn primary lg"><Lock size={16} /> Unlock</button>
+      </form>
+    </div>
+  );
+}
+
+export default function App() {
+  const loaded = useStore((s) => s.loaded);
+  const onboarded = useStore((s) => s.settings.onboarded);
+  const [locked, setLocked] = useState(false);
+  const [error, setError] = useState('');
+  const start = () => {
+    setError('');
+    bootstrap().then(() => { connectLive(); setLocked(false); }).catch((e) => { if (e.code === 'PASSCODE') setLocked(true); else setError(e.message); });
+  };
+  useEffect(() => {
+    setUnauthorizedHandler(() => setLocked(true));
+    start();
+    // No service worker under Home Assistant ingress: its URL prefix is session-specific.
+    if ('serviceWorker' in navigator && !BASE && import.meta.env.PROD) navigator.serviceWorker.register('/sw.js').catch(() => {});
+  }, []);
+  if (locked) return <PasscodeGate onOk={start} />;
+  if (!loaded) {
+    return (
+      <div style={{ minHeight: '100vh', display: 'grid', placeItems: 'center' }}>
+        <div className="col" style={{ alignItems: 'center' }}>
+          <img src="icon.svg" width="54" height="54" alt="" style={{ animation: error ? 'none' : 'pulse 1.4s infinite' }} />
+          {error && <><p className="muted">Can’t reach the Ready server: {error}</p><button className="btn" onClick={start}>Retry</button></>}
+        </div>
+      </div>
+    );
+  }
+  return (
+    <BrowserRouter basename={BASE || undefined}>
+      {onboarded ? <Shell /> : <Onboarding />}
+      <Toasts />
+      <ConfirmHost />
+    </BrowserRouter>
+  );
+}
