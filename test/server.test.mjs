@@ -105,6 +105,43 @@ test('DeepSeek sign-in: paste mode away from localhost and under ingress', async
   await assert.rejects(ds.completeSignInFromUrl('http://127.0.0.1:8787/oauth/callback?code=x&state=y'), /Invalid or expired/);
 });
 
+test('DeepSeek models: discovered for the active sign-in, kept when a refresh fails', async () => {
+  const ds = await import('../server/deepseek/auth.mjs');
+  assert.deepEqual(ds.parseModels({ data: [{ id: 'deepseek-x' }, { id: 'deepseek-x' }, { id: '<script>' }, { id: 7 }, 'deepseek-y'] }), ['deepseek-x', 'deepseek-y']);
+  assert.deepEqual(ds.parseModels(null), []);
+  assert.equal((await ds.discoverModels()).source, 'none');
+
+  const realFetch = globalThis.fetch;
+  let reply = () => new Response(JSON.stringify({ object: 'list', data: [{ id: 'deepseek-v5-flash' }, { id: 'deepseek-v5-pro' }, { id: 'deepseek-v5-vision' }] }));
+  const calls = [];
+  globalThis.fetch = async (url, opts) => { calls.push({ url: String(url), auth: opts?.headers?.authorization }); return reply(); };
+  try {
+    ds.setApiKey('sk-test-models-123');
+    let r = await ds.discoverModels();
+    assert.equal(r.source, 'discovered');
+    assert.deepEqual(r.models, ['deepseek-v5-flash', 'deepseek-v5-pro', 'deepseek-v5-vision']);
+    assert.match(calls[0].url, /\/models$/);
+    assert.equal(calls[0].auth, 'Bearer sk-test-models-123');
+    assert.deepEqual(await ds.listModels(), r.models);
+    assert.equal(calls.length, 1, 'served from cache');
+
+    reply = () => new Response('nope', { status: 500 });
+    r = await ds.discoverModels({ refresh: true });
+    assert.equal(r.source, 'cached');
+    assert.match(r.error, /HTTP 500/);
+    assert.deepEqual(r.models, ['deepseek-v5-flash', 'deepseek-v5-pro', 'deepseek-v5-vision']);
+
+    // Another key has never been discovered: the built-in list, with the reason.
+    ds.setApiKey('sk-test-models-456');
+    r = await ds.discoverModels();
+    assert.equal(r.source, 'fallback');
+    assert.ok(r.models.length > 0 && r.error);
+  } finally {
+    globalThis.fetch = realFetch;
+    ds.setApiKey('');
+  }
+});
+
 test('local dates, not UTC', () => {
   const d = new Date();
   const local = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;

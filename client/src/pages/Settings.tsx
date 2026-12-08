@@ -39,11 +39,33 @@ function PasteCallback({ value, onChange, onSubmit, busy, open }: { value: strin
   );
 }
 
+type ModelList = { models: string[]; source: 'discovered' | 'cached' | 'fallback' | 'none'; fetchedAt: string | null; error?: string };
+
+/** The discovered models, plus the saved one when DeepSeek no longer lists it, so the picker never hides the choice. */
+function modelOptions(models: string[], saved?: string) {
+  return [
+    ...models.map((m) => <option key={m} value={m}>{m}</option>),
+    ...(saved && !models.includes(saved) ? [<option key={`saved-${saved}`} value={saved}>{saved} (not listed by DeepSeek)</option>] : []),
+  ];
+}
+
+function modelListHint(l: ModelList | null) {
+  if (!l) return 'Loading the models your DeepSeek account offers…';
+  const when = l.fetchedAt ? new Date(l.fetchedAt).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' }) : '';
+  const pro = l.models.some((m) => /flash/i.test(m)) && l.models.some((m) => /pro/i.test(m)) ? ' Flash is fast and cheap; Pro reasons better on big planning tasks.' : '';
+  if (l.source === 'discovered') return `${l.models.length} model${l.models.length === 1 ? '' : 's'} offered by your DeepSeek account.${pro}`;
+  if (l.source === 'cached') return `Could not refresh the list (${l.error}). Showing the models DeepSeek listed on ${when}.`;
+  if (l.source === 'fallback') return `Could not load the list from DeepSeek (${l.error}). Showing the usual models; use refresh to try again.`;
+  return 'Sign in to see the models DeepSeek offers.';
+}
+
 export function DeepSeekCard() {
   const [st, load] = useAiStatus();
   const s = useSettings();
   const [balance, setBalance] = useState<any>(null);
-  const [models, setModels] = useState<string[]>([]);
+  const [modelList, setModelList] = useState<ModelList | null>(null);
+  const [refreshing, setRefreshing] = useState(false);
+  const models = modelList?.models || [];
   const [key, setKey] = useState('');
   const [pasted, setPasted] = useState('');
   const [busy, setBusy] = useState(false);
@@ -51,9 +73,18 @@ export function DeepSeekCard() {
 
   const loadExtras = () => {
     api('/ai/balance').then(setBalance).catch(() => setBalance(null));
-    api('/ai/models').then(setModels).catch(() => {});
+    api('/ai/models').then(setModelList).catch(() => {});
   };
-  useEffect(() => { if (st?.active) loadExtras(); else setBalance(null); }, [st?.active, st?.account?.signedIn, st?.apiKey?.set]);
+  const refreshModels = async () => {
+    setRefreshing(true);
+    try {
+      const r: ModelList = await api('/ai/models?refresh=1');
+      setModelList(r);
+      if (r.source === 'discovered') toast(`${r.models.length} model${r.models.length === 1 ? '' : 's'} found`);
+      else toast(r.error || 'Could not load the model list', { kind: 'error' });
+    } catch (e) { toastError(e); } finally { setRefreshing(false); }
+  };
+  useEffect(() => { if (st?.active) loadExtras(); else { setBalance(null); setModelList(st ? { models: [], source: 'none', fetchedAt: null } : null); } }, [st?.active, st?.account?.signedIn, st?.apiKey?.set]);
   useEffect(() => {
     if (prevSigned.current === false && st?.account?.signedIn) toast('Signed in to DeepSeek');
     if (st) prevSigned.current = !!st.account?.signedIn;
@@ -148,17 +179,22 @@ export function DeepSeekCard() {
       <div className="form-grid">
         <div className="field">
           <label htmlFor="model">Model</label>
-          <select id="model" className="select" value={s.ai_model || ''} onChange={(e) => saveSettings({ ai_model: e.target.value })}>
-            <option value="">Default ({models[0] || 'deepseek-v4-flash'})</option>
-            {models.map((m) => <option key={m} value={m}>{m}</option>)}
-          </select>
-          <span className="hint">Flash is fast and cheap; Pro reasons better on big planning tasks.</span>
+          <div className="row" style={{ gap: 6 }}>
+            <select id="model" className="select" style={{ flex: 1 }} value={s.ai_model || ''} onChange={(e) => saveSettings({ ai_model: e.target.value })}>
+              <option value="">Default ({models[0] || 'first one DeepSeek lists'})</option>
+              {modelOptions(models, s.ai_model)}
+            </select>
+            <button className="btn sm ghost" onClick={refreshModels} disabled={refreshing || !st.active} title="Ask DeepSeek again which models it offers" aria-label="Refresh the model list">
+              {refreshing ? <Loader2 size={14} className="spin" /> : <RefreshCw size={14} />}
+            </button>
+          </div>
+          <span className="hint">{modelListHint(modelList)}</span>
         </div>
         <div className="field">
           <label htmlFor="vision-model">Photo model</label>
           <select id="vision-model" className="select" value={s.ai_vision_model || ''} onChange={(e) => saveSettings({ ai_vision_model: e.target.value })}>
             <option value="">Automatic (a model that reads images)</option>
-            {models.map((m) => <option key={m} value={m}>{m}</option>)}
+            {modelOptions(models, s.ai_vision_model)}
           </select>
           <span className="hint">Used when you send photos for the assistant to identify.</span>
         </div>

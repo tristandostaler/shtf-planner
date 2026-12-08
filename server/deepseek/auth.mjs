@@ -319,24 +319,69 @@ export async function signOut() {
   }
 }
 
+// Models are discovered from DeepSeek (GET {api}/models, OpenAI format) for whichever sign-in is active.
+// The last list is kept, also across restarts, so a short outage does not shrink the picker; the
+// fixed list is only used before anything was ever discovered.
 const FALLBACK_MODELS = ['deepseek-v4-flash', 'deepseek-v4-pro'];
-let modelCache = { key: '', at: 0, models: [] };
+const MODEL_TTL = 10 * 60_000;
+const MODEL_ID = /^[A-Za-z0-9][\w.:/-]{0,99}$/;
+let modelCache = null;
+let modelFetch = null;
 
-export async function listModels() {
-  const auth = inferenceAuth();
-  if (!auth) return FALLBACK_MODELS;
-  const key = createHash('sha256').update(JSON.stringify(auth.headers)).digest('hex');
-  if (modelCache.key === key && Date.now() - modelCache.at < 600_000 && modelCache.models.length) return modelCache.models;
-  try {
-    const res = await fetch(`${auth.baseURL}/models`, { headers: { ...auth.headers, 'user-agent': UA }, redirect: 'error', signal: AbortSignal.timeout(5000) });
-    if (!res.ok) throw new Error(String(res.status));
-    const j = await res.json();
-    const models = (j.data || []).map((m) => m.id).filter(Boolean);
-    if (models.length) modelCache = { key, at: Date.now(), models };
-    return models.length ? models : FALLBACK_MODELS;
-  } catch {
-    return modelCache.key === key && modelCache.models.length ? modelCache.models : FALLBACK_MODELS;
+/** Model ids from a /models response: strings only, sane characters, no duplicates, in DeepSeek's order. */
+export function parseModels(j) {
+  const seen = new Set();
+  const list = Array.isArray(j?.data) ? j.data : Array.isArray(j?.models) ? j.models : [];
+  return list
+    .map((m) => (typeof m === 'string' ? m : m?.id))
+    .filter((id) => typeof id === 'string' && MODEL_ID.test(id) && !seen.has(id) && seen.add(id));
+}
+
+function readModelCache(key) {
+  if (!modelCache) {
+    try { modelCache = JSON.parse(getSecret('deepseek_models') || 'null'); } catch { modelCache = null; }
+    modelCache ||= { key: '', at: 0, models: [] };
   }
+  return modelCache.key === key && modelCache.models?.length ? modelCache : null;
+}
+
+/**
+ * The models the active DeepSeek sign-in offers.
+ * -> { models, source: 'discovered' | 'cached' | 'fallback' | 'none', fetchedAt, error? }
+ * 'cached' is an earlier discovered list shown because the refresh failed; 'fallback' is the built-in list.
+ */
+export async function discoverModels({ refresh = false } = {}) {
+  const auth = inferenceAuth();
+  if (!auth) return { models: [], source: 'none', fetchedAt: null };
+  const key = createHash('sha256').update(JSON.stringify(auth.headers)).digest('hex');
+  const cached = readModelCache(key);
+  const at = (c) => new Date(c.at).toISOString();
+  if (cached && !refresh && Date.now() - cached.at < MODEL_TTL) return { models: cached.models, source: 'discovered', fetchedAt: at(cached) };
+  if (modelFetch?.key === key) return modelFetch.promise;
+  const promise = (async () => {
+    try {
+      const res = await fetch(`${auth.baseURL}/models`, { headers: { ...auth.headers, 'user-agent': UA, accept: 'application/json' }, redirect: 'error', signal: AbortSignal.timeout(8000) });
+      if (!res.ok) throw new Error(res.status === 401 ? 'DeepSeek refused the model list for this sign-in' : `DeepSeek answered HTTP ${res.status}`);
+      const models = parseModels(await res.json());
+      if (!models.length) throw new Error('DeepSeek listed no models');
+      modelCache = { key, at: Date.now(), models };
+      setSecret('deepseek_models', JSON.stringify(modelCache));
+      return { models, source: 'discovered', fetchedAt: at(modelCache) };
+    } catch (e) {
+      const error = e.name === 'TimeoutError' ? 'DeepSeek did not answer in time' : e instanceof SyntaxError ? 'DeepSeek sent an unreadable model list' : e.cause?.code ? `Could not reach DeepSeek: ${e.cause.code}` : e.message;
+      const prev = readModelCache(key);
+      return prev ? { models: prev.models, source: 'cached', fetchedAt: at(prev), error } : { models: FALLBACK_MODELS, source: 'fallback', fetchedAt: null, error };
+    }
+  })();
+  modelFetch = { key, promise };
+  promise.finally(() => { if (modelFetch?.promise === promise) modelFetch = null; });
+  return promise;
+}
+
+/** Model ids to choose from (never empty). */
+export async function listModels() {
+  const r = await discoverModels();
+  return r.models.length ? r.models : FALLBACK_MODELS;
 }
 
 export function status() {

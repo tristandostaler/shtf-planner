@@ -137,7 +137,7 @@ Connect in **Settings & AI**:
 1. **Sign in with DeepSeek** — the same browser sign-in the DeepSeek Harness uses, billed to your DeepSeek platform credits. The app shows your balance and a top-up link. On the computer running Ready this is fully automatic. From any other device (a phone, Home Assistant), DeepSeek sends the approval to a `127.0.0.1` address that page can't open, and you paste that address back into Ready to finish. Once signed in, every device shares the account.
 2. **API key** — paste a key from platform.deepseek.com. This is the fallback if account sign-in isn't available to you.
 
-You can choose the model and whether "thinking" is used. Credentials stay in the local database and are only sent to DeepSeek.
+You can choose the model and whether "thinking" is used. The model list is read from DeepSeek (`GET /models`) for your sign-in or API key, with a refresh button next to it; the last list is kept if DeepSeek cannot be reached. Credentials stay in the local database and are only sent to DeepSeek.
 
 **Documents.** Use the paperclip (or drag and drop, or paste) to give the assistant PDFs, Word (`.docx`) and text-like files (`.txt`, `.md`, `.csv`, `.json`, `.html`, `.ics`, `.vcf`…): an insurance policy, an appliance manual, a contact sheet, a medication list. Text is extracted in your browser (so scanned PDFs without text won't work; send photos of the pages instead) and only that text is sent, up to 5 files per message and 150,000 characters each. The assistant reads it, summarises it and adds what is useful to your plan. In later messages it is told the document exists and re-reads it on demand rather than carrying it in every request. Documents are kept in the local database with the chat and deleted with it.
 
@@ -153,7 +153,7 @@ DEEPSEEK_PLATFORM_ORIGIN=http://127.0.0.1:9911 DEEPSEEK_API_ORIGIN=http://127.0.
 DEEPSEEK_ALLOW_LOOPBACK_HTTP=1 npm start
 ```
 
-The mock supports sign-in, balance, models and a scripted assistant (try "add rice", "delete rice", "pack my bag", "show documents", "web fetch", "web fetch local").
+The mock supports sign-in, balance, models and a scripted assistant (try "add rice", "delete rice", "pack my bag", "show documents", "web fetch", "web fetch local"). Set `MOCK_MODELS=a,b,c` to change the models it lists.
 
 ## Back up your data
 

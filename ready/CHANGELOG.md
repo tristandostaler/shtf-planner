@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.14.0
+
+- **Models come from your DeepSeek account**: the Model and Photo model lists under **Settings → Assistant** now show the models DeepSeek offers your sign-in or API key, so new models appear without waiting for an update.
+  - The note under Model says how many were found, or why the list could not be loaded. A refresh button next to it asks DeepSeek again.
+  - If DeepSeek cannot be reached, the last list it sent is kept, also after a restart.
+  - A model you picked earlier stays selected even if DeepSeek stops listing it, marked "not listed by DeepSeek".
+
 ## 1.13.5
 
 - **Fits better on phones**: nothing on a phone screen should run off the side or get squeezed any more.

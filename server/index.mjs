@@ -354,7 +354,7 @@ app.put('/api/ai/api-key', wrap((req) => { ds.setApiKey(req.body?.key); return d
 app.delete('/api/ai/api-key', wrap(() => { ds.setApiKey(''); return ds.status(); }));
 app.put('/api/ai/preference', wrap((req) => { ds.setAuthPreference(req.body?.preference); return ds.status(); }));
 app.get('/api/ai/balance', wrap(() => ds.balance()));
-app.get('/api/ai/models', wrap(() => ds.listModels()));
+app.get('/api/ai/models', wrap((req) => ds.discoverModels({ refresh: req.query.refresh === '1' })));
 
 // OAuth callback lives outside /api (fixed path like the harness). Validated by state + PKCE.
 app.get('/oauth/callback', wrap(async (req, res) => {

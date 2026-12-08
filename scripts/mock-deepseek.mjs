@@ -25,6 +25,9 @@ function authed(req) {
 const textOf = (c) => (Array.isArray(c) ? c.filter((p) => p.type === 'text').map((p) => p.text).join('\n') : c || '');
 const hasImage = (c) => Array.isArray(c) && c.some((p) => p.type === 'image_url' && /^data:image\/|^https:/.test(p.image_url?.url || ''));
 
+// Models listed at /models; MOCK_MODELS=a,b,c overrides them to try model discovery.
+const MODELS = (process.env.MOCK_MODELS || 'deepseek-v4-flash,deepseek-v4-pro').split(',').map((m) => m.trim()).filter(Boolean);
+
 function plan(messages, model) {
   const last = messages[messages.length - 1];
   const lastUserMsg = [...messages].reverse().find((m) => m.role === 'user');
@@ -129,7 +132,7 @@ createServer(async (req, res) => {
   if (p === '/api/v0/users/get_user_summary') return authed(req) ? json(res, 200, ok({ normal_wallets: [{ currency: 'USD', balance: '12.34' }], bonus_wallets: [{ currency: 'USD', balance: '1.00' }] })) : json(res, 401, {});
   if (p === '/auth-api/v0/users/logout') { tokens.delete(req.headers['x-dsh-auth-token']); return json(res, 200, ok({})); }
   if (p === '/user/balance') return authed(req) ? json(res, 200, { is_available: true, balance_infos: [{ currency: 'USD', total_balance: '5.00', granted_balance: '0.00', topped_up_balance: '5.00' }] }) : json(res, 401, {});
-  if (p === '/models') return authed(req) ? json(res, 200, { object: 'list', data: [{ id: 'deepseek-v4-flash' }, { id: 'deepseek-v4-pro' }] }) : json(res, 401, {});
+  if (p === '/models') return authed(req) ? json(res, 200, { object: 'list', data: MODELS.map((id) => ({ id, object: 'model', owned_by: 'deepseek' })) }) : json(res, 401, {});
   if (p === '/chat/completions' && req.method === 'POST') return chat(req, res);
   json(res, 404, { error: 'not found' });
 }).listen(PORT, '127.0.0.1', () => console.log(`Mock DeepSeek on ${ORIGIN}`));
