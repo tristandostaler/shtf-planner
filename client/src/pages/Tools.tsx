@@ -1,6 +1,6 @@
 import { ReactNode, useEffect, useMemo, useState } from 'react';
 import { useSearchParams, Link } from 'react-router-dom';
-import { Calculator, Droplets, ArrowLeftRight, Zap, Wheat, Radio, Compass, Sun, Thermometer, CloudRain, Car, BookOpen, LocateFixed, Plus, Sparkles, Printer, AlertTriangle } from 'lucide-react';
+import { Calculator, Droplets, ArrowLeftRight, Zap, Wheat, Radio, Compass, Sun, Thermometer, CloudRain, Car, BookOpen, LocateFixed, Plus, Sparkles, Printer, AlertTriangle, Pencil } from 'lucide-react';
 import * as C from '../../../shared/calculators.mjs';
 import { useSettings, useDashboard, useRows, saveSettings, useHa } from '../lib/store';
 import { api } from '../lib/api';
@@ -626,19 +626,38 @@ function RangeTool() {
 
 // ---------------------------------------------------------------- reference
 
+function RefCardView({ k, icon, title, body, open, onToggle, onEdit }: { k: string; icon: string; title: string; body: string; open: boolean; onToggle: (k: string) => void; onEdit?: () => void }) {
+  return (
+    <div className="card col" style={{ gap: 8, cursor: 'pointer' }} onClick={() => onToggle(k)}>
+      <div className="row"><span style={{ fontSize: 22 }}>{icon}</span><h3 className="grow">{title}</h3>
+        {onEdit && <button className="btn ghost sm" aria-label={`Edit ${title}`} onClick={(e) => { e.stopPropagation(); onEdit(); }}><Pencil size={14} /></button>}</div>
+      {open ? <div className="md small" onClick={(e) => e.stopPropagation()} dangerouslySetInnerHTML={{ __html: refHtml(body || '') }} /> : <div className="tiny muted">Tap to open</div>}
+    </div>
+  );
+}
+
 function ReferenceTool() {
   const [open, setOpen] = useState<string | null>(null);
+  const [edit, setEdit] = useState<any>(null);
+  const own = useRows('reference_cards');
+  const toggle = (k: string) => setOpen(open === k ? null : k);
   return (
     <div className="col" style={{ gap: 12 }}>
-      <div className="row wrap"><p className="small muted grow">Reminders from public health and emergency agencies (CDC, EPA, USDA, FEMA, Red Cross). They work offline and print with the binder. They do not replace training.</p><Link className="btn sm" to="/binder"><Printer size={14} /> Print</Link></div>
+      <div className="row wrap"><p className="small muted grow">Reminders from public health and emergency agencies (CDC, EPA, USDA, FEMA, Red Cross), plus your own cards. They work offline and print with the binder. They do not replace training.</p>
+        <button className="btn sm" onClick={() => setEdit({})}><Plus size={14} /> Add card</button><Link className="btn sm" to="/binder"><Printer size={14} /> Print</Link></div>
+      {own.length > 0 && (<>
+        <h3 className="small muted">Your cards</h3>
+        <div className="grid auto">
+          {own.map((c: any) => <RefCardView key={c.id} k={`own${c.id}`} icon={c.icon || '📘'} title={c.title} body={c.body} open={open === `own${c.id}`} onToggle={toggle} onEdit={() => setEdit(c)} />)}
+        </div>
+        <h3 className="small muted">Built-in</h3>
+      </>)}
       <div className="grid auto">
-        {REFERENCE.map((c) => (
-          <div key={c.key} className="card col" style={{ gap: 8, cursor: 'pointer' }} onClick={() => setOpen(open === c.key ? null : c.key)}>
-            <div className="row"><span style={{ fontSize: 22 }}>{c.icon}</span><h3 className="grow">{c.title}</h3></div>
-            {open === c.key ? <div className="md small" onClick={(e) => e.stopPropagation()} dangerouslySetInnerHTML={{ __html: refHtml(c.body) }} /> : <div className="tiny muted">Tap to open</div>}
-          </div>
-        ))}
+        {REFERENCE.map((c) => <RefCardView key={c.key} k={c.key} icon={c.icon} title={c.title} body={c.body} open={open === c.key} onToggle={toggle} />)}
       </div>
+      {edit && <RecordForm collection="reference_cards" record={edit.id ? edit : undefined} onClose={() => setEdit(null)}
+        fields={['icon', 'title', 'body']}
+        hints={{ body: 'Short markdown: **bold**, lines starting with "- " for bullets or "1. " for numbered steps.', icon: 'One emoji.' }} />}
     </div>
   );
 }

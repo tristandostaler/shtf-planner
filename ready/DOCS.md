@@ -43,7 +43,7 @@ Add MBTiles or PMTiles files, or a map PDF, on **Offline maps** (menu → Plan).
 
 ## Field tools and radio
 
-**Field tools** (menu → Tools) has offline calculators (water treatment, units, power and solar, rationing, coordinates and MGRS, sun and moon, vehicle range), an antenna builder with directions, and reference cards. **Comms & radio** keeps your channel plan, imports and exports CHIRP CSV files for programming radios, and holds a check-in schedule. Check the licensing rules for your country before you transmit: in the US, GMRS and amateur radio need a license.
+**Field tools** (menu → Tools) has offline calculators (water treatment, units, power and solar, rationing, coordinates and MGRS, sun and moon, vehicle range), an antenna builder with directions, and reference cards (add your own with **Add card** on the Reference tab). **Comms & radio** keeps your channel plan, imports and exports CHIRP CSV files for programming radios, and holds a check-in schedule. Check the licensing rules for your country before you transmit: in the US, GMRS and amateur radio need a license.
 
 ## Home Assistant sensors
 

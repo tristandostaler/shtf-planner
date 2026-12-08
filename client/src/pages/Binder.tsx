@@ -43,6 +43,7 @@ export default function Binder() {
   const channels = useRows('radio_channels');
   const waypoints = useRows('waypoints');
   const log = useRows('crisis_log');
+  const ownRefs = useRows('reference_cards');
   usePageContext('Print binder builder');
   const n = dash?.readiness.needs;
   const binderRef = useRef<HTMLDivElement>(null);
@@ -217,6 +218,7 @@ export default function Binder() {
             <h2>Quick reference</h2>
             <p className="small">Water main: ____________ · Gas meter: ____________ · Electrical panel: ____________</p>
             <div style={{ columns: 2, columnGap: 24 }}>
+              {ownRefs.map((r: any) => <div key={`own${r.id}`} style={{ breakInside: 'avoid', marginBottom: 10 }}><h3>{r.icon || '📘'} {r.title}</h3><div className="md" dangerouslySetInnerHTML={{ __html: refHtml(r.body || '') }} /></div>)}
               {REFERENCE.map((r) => <div key={r.key} style={{ breakInside: 'avoid', marginBottom: 10 }}><h3>{r.icon} {r.title}</h3><div className="md" dangerouslySetInnerHTML={{ __html: refHtml(r.body) }} /></div>)}
             </div>
           </div>

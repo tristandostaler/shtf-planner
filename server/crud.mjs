@@ -27,6 +27,7 @@ const ORDER = {
   cash_stashes: 'id',
   waypoints: 'kind, name COLLATE NOCASE',
   vehicles: 'name COLLATE NOCASE',
+  reference_cards: 'sort, title COLLATE NOCASE, id',
   crisis_log: 'at DESC, id DESC',
 };
 

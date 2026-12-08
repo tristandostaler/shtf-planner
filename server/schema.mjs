@@ -345,6 +345,17 @@ export const collections = {
     },
   },
 
+  reference_cards: {
+    label: 'Reference cards',
+    desc: 'The household\'s own offline reference cards, shown on Field tools → Reference after the built-in ones and printed with the binder (e.g. how to shut off the gas, the well pump reset, a neighbor\'s generator). Body is short markdown: **bold**, "- " bullet lines and "1. " numbered lines.',
+    fields: {
+      title: { type: 'string', required: true },
+      icon: { type: 'string', default: '📘', desc: 'Emoji icon' },
+      body: { type: 'text', required: true, desc: 'Card text in short markdown: **bold**, "- " bullets, "1. " numbered steps' },
+      sort: { type: 'number', default: 0 },
+    },
+  },
+
   skills: {
     label: 'Skills',
     desc: 'Survival skills to learn and practice.',

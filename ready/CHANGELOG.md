@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.15.0
+
+- **Your own reference cards**: on **Field tools → Reference**, **Add card** makes a card of your own (the gas shutoff, the well pump reset, a neighbor's generator…), shown above the built-in ones. Tap the pencil on a card to change or delete it.
+  - Cards use simple formatting: **bold**, lines starting with "- " for bullets and "1. " for numbered steps.
+  - They print with the binder's Quick reference section and are in the offline copy.
+  - The assistant can write them for you too: ask it to "add a reference card for…".
+
 ## 1.14.0
 
 - **Models come from your DeepSeek account**: the Model and Photo model lists under **Settings → Assistant** now show the models DeepSeek offers your sign-in or API key, so new models appear without waiting for an update.
