@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.13.0
+
+- **Safe** (Documents): a new check for documents and items you keep in a physical safe, such as spare keys or original deeds. It is off for each document until you click its **Safe** chip, so it never lowers your score on its own. The **In safe** total appears once one document uses it.
+- **Skip checks a document does not need**: open a document and use **Checks that apply** to turn off Printed, Go-bag, Digital or Safe for it (a key is never printed or scanned). Checks you turn off show as faded chips, are left out of the totals and the readiness score, and print as *n/a* in the binder. Click a faded chip to track it again.
+- The Documents score on the dashboard now shows how many documents are complete instead of how many are printed.
+
 ## 1.12.0
 
 - **Fullscreen maps** (Offline maps): the button in the map's top-left corner fills the screen with the map; press it again or Esc to go back. Drag the handle under the map to make it taller or shorter (double-click the handle to reset). Ready remembers the height on each device.

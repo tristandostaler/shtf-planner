@@ -1,4 +1,5 @@
 import { useVault } from '../lib/vault';
+import { docApplies, type DocCheck } from '../lib/docChecks';
 import { useRef, useState } from 'react';
 import { buildSnapshot, deliverSnapshot, SNAPSHOT_KEY } from '../lib/snapshot';
 import { toast, toastError } from '../components/ui';
@@ -135,8 +136,11 @@ export default function Binder() {
             <h2>Documents checklist</h2>
             {[...groupBy(docs, (d: any) => d.category).entries()].map(([g, rows]) => (
               <div key={g}><h3>{g}</h3>
-                <table><thead><tr><th>Document</th><th style={{ width: 70 }}>Printed</th><th style={{ width: 70 }}>Go-bag</th><th style={{ width: 70 }}>Digital</th><th>Location</th></tr></thead>
-                  <tbody>{rows.map((d: any) => <tr key={d.id}><td>{d.name}</td><td><Box on={d.printed} /></td><td><Box on={d.in_go_bag} /></td><td><Box on={d.digital_backup || !!vault?.byDocument?.[d.id]} /></td><td>{d.location}</td></tr>)}</tbody></table>
+                <table><thead><tr><th>Document</th><th style={{ width: 70 }}>Printed</th><th style={{ width: 70 }}>Go-bag</th><th style={{ width: 70 }}>Digital</th><th style={{ width: 70 }}>Safe</th><th>Location</th></tr></thead>
+                  <tbody>{rows.map((d: any) => {
+                    const cell = (k: DocCheck, on: boolean) => <td>{docApplies(d, k) ? <Box on={on} /> : <span className="muted">n/a</span>}</td>;
+                    return <tr key={d.id}><td>{d.name}</td>{cell('printed', d.printed)}{cell('in_go_bag', d.in_go_bag)}{cell('digital_backup', d.digital_backup || !!vault?.byDocument?.[d.id])}{cell('in_safe', d.in_safe)}<td>{d.location}</td></tr>;
+                  })}</tbody></table>
               </div>
             ))}
           </div>

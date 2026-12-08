@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Plus, FileText, Sparkles, Printer, Backpack, HardDrive, CheckCircle2, Vault as VaultIcon, Upload } from 'lucide-react';
+import { Plus, FileText, Sparkles, Printer, Backpack, HardDrive, CheckCircle2, Vault as VaultIcon, Upload, Lock } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { useRows, updateRow, refresh } from '../lib/store';
 import { api, uid } from '../lib/api';
@@ -10,16 +10,41 @@ import { askAssistant, usePageContext } from '../App';
 import { choiceIcon } from '../lib/choices';
 import { useVault, uploadFiles } from '../lib/vault';
 import { UploadProgressBar } from './Vault';
+import { DOC_CHECKS, DOC_CHECK_LABEL, docApplies, docSkipped, type DocCheck } from '../lib/docChecks';
 
-const FIELDS = ['name', 'category', 'priority', 'why', 'printed', 'copies', 'in_go_bag', 'digital_backup', 'location', 'last_reviewed', 'notes'];
+const FIELDS = ['name', 'category', 'priority', 'why', 'not_needed', 'printed', 'copies', 'in_go_bag', 'digital_backup', 'in_safe', 'location', 'last_reviewed', 'notes'];
+const ICON: Record<DocCheck, any> = { printed: Printer, in_go_bag: Backpack, digital_backup: HardDrive, in_safe: Lock };
+// A check hidden in the form when the document does not need it (copies go with printing).
+const CHECK_OF: Record<string, DocCheck> = { printed: 'printed', copies: 'printed', in_go_bag: 'in_go_bag', digital_backup: 'digital_backup', in_safe: 'in_safe' };
 
-function Toggle({ on, onClick, icon, label }: { on: boolean; onClick: () => void; icon: any; label: string }) {
+function Toggle({ on, onClick, icon, label, skipped }: { on: boolean; onClick: () => void; icon: any; label: string; skipped?: boolean }) {
   const Icon = icon;
+  const style = skipped ? { borderStyle: 'dashed', opacity: 0.45 } : on ? { background: 'var(--green)', borderColor: 'var(--green)', color: '#0b130a' } : {};
   return (
-    <button className={`chip ${on ? 'on' : ''}`} style={on ? { background: 'var(--green)', borderColor: 'var(--green)', color: '#0b130a' } : {}}
-      onClick={(e) => { e.stopPropagation(); onClick(); }} aria-pressed={on} title={label}>
+    <button className={`chip ${on && !skipped ? 'on' : ''}`} style={style}
+      onClick={(e) => { e.stopPropagation(); onClick(); }} aria-pressed={on && !skipped}
+      title={skipped ? `${label}: not needed for this document (click to track it)` : label}>
       <Icon size={14} /> <span className="hide-mobile">{label}</span>
     </button>
+  );
+}
+
+/** Which checks apply to a document; turning one off leaves it out of the score. */
+function ChecksEditor({ draft, set }: { draft: any; set: (k: string, v: any) => void }) {
+  const skip = docSkipped(draft);
+  return (
+    <div className="chips">
+      {DOC_CHECKS.map((k) => {
+        const Icon = ICON[k];
+        const on = !skip.includes(k);
+        return (
+          <button key={k} type="button" className={`chip ${on ? 'on' : ''}`} aria-pressed={on}
+            onClick={() => set('not_needed', on ? [...skip, k] : skip.filter((x) => x !== k))}>
+            <Icon size={14} /> {DOC_CHECK_LABEL[k]}
+          </button>
+        );
+      })}
+    </div>
   );
 }
 
@@ -31,10 +56,12 @@ export default function Documents() {
   const [edit, setEdit] = useState<any>(null);
   const [filter, setFilter] = useState<'all' | 'todo' | 'done'>('all');
   usePageContext(`Documents to print (${docs.length} documents)`);
-  const printed = docs.filter((d: any) => d.printed).length;
-  const bag = docs.filter((d: any) => d.in_go_bag).length;
-  const digital = docs.filter(hasDigital).length;
-  const complete = (d: any) => d.printed && d.in_go_bag && hasDigital(d);
+  const done = (d: any, k: DocCheck) => (k === 'digital_backup' ? hasDigital(d) : !!d[k]);
+  const complete = (d: any) => DOC_CHECKS.every((k) => !docApplies(d, k) || done(d, k));
+  const stats = DOC_CHECKS.map((k) => {
+    const rows = docs.filter((d: any) => docApplies(d, k));
+    return { key: k, label: k === 'printed' ? 'Printed' : k === 'in_go_bag' ? 'In go-bag' : k === 'digital_backup' ? 'Digital backup' : 'In safe', icon: ICON[k], n: rows.filter((d: any) => done(d, k)).length, of: rows.length };
+  }).filter((x) => x.of > 0);
   const shown = docs.filter((d: any) => filter === 'all' || (filter === 'done' ? complete(d) : !complete(d)));
   const groups = groupBy([...shown].sort((a: any, b: any) => (PRIORITY_ORDER[a.priority] ?? 2) - (PRIORITY_ORDER[b.priority] ?? 2)), (d: any) => d.category);
 
@@ -46,7 +73,11 @@ export default function Documents() {
       toast(r.created ? `Added ${r.created} essential documents` : 'You already have all the essentials', { batch: r.created ? b : undefined });
     } catch (e) { toastError(e); }
   };
-  const toggle = (d: any, k: string) => updateRow('documents', d.id, { [k]: !d[k] }).catch(toastError);
+  const toggle = (d: any, k: DocCheck) => {
+    // A check the document skipped is tracked again (and ticked) when its chip is clicked.
+    const patch = docApplies(d, k) ? { [k]: !d[k] } : { [k]: true, not_needed: docSkipped(d).filter((x) => x !== k) };
+    updateRow('documents', d.id, patch).catch(toastError);
+  };
   const pickFor = (d: any) => {
     const input = document.createElement('input');
     input.type = 'file'; input.multiple = true;
@@ -69,16 +100,12 @@ export default function Documents() {
 
       <UploadProgressBar />
       {docs.length > 0 && (
-        <div className="grid c3" style={{ marginBottom: 16 }}>
-          {[
-            { label: 'Printed', icon: Printer, n: printed },
-            { label: 'In go-bag', icon: Backpack, n: bag },
-            { label: 'Digital backup', icon: HardDrive, n: digital },
-          ].map((x) => (
-            <div key={x.label} className="card stat">
+        <div className={`grid ${stats.length === 4 ? 'c4' : 'c3'}`} style={{ marginBottom: 16 }}>
+          {stats.map((x) => (
+            <div key={x.key} className="card stat">
               <div className="k"><x.icon size={14} /> {x.label}</div>
-              <div className="v">{x.n}<small>/ {docs.length}</small></div>
-              <Bar thin value={x.n / docs.length} cls={x.n === docs.length ? 'green' : ''} />
+              <div className="v">{x.n}<small>/ {x.of}</small></div>
+              <Bar thin value={x.n / x.of} cls={x.n === x.of ? 'green' : ''} />
             </div>
           ))}
         </div>
@@ -105,11 +132,9 @@ export default function Documents() {
                       <div className="meta">{d.why && <span>{d.why}</span>}{d.location && <span>📍 {d.location}</span>}{d.last_reviewed && <span>Reviewed {relDate(d.last_reviewed)}</span>}{d.copies > 0 && <span>{d.copies} copies</span>}</div>
                     </div>
                     <div className="row" style={{ gap: 6 }}>
-                      <Toggle on={d.printed} onClick={() => toggle(d, 'printed')} icon={Printer} label="Printed" />
-                      <Toggle on={d.in_go_bag} onClick={() => toggle(d, 'in_go_bag')} icon={Backpack} label="Go-bag" />
-                      {inVault(d) > 0
-                        ? <Link to={`/vault?doc=${d.id}`} className="chip on" style={{ background: 'var(--green)', borderColor: 'var(--green)', color: '#0b130a' }} onClick={(e) => e.stopPropagation()} title={`${inVault(d)} file${inVault(d) === 1 ? '' : 's'} in the vault`}><VaultIcon size={14} /> <span className="hide-mobile">Vault · {inVault(d)}</span></Link>
-                        : <Toggle on={d.digital_backup} onClick={() => toggle(d, 'digital_backup')} icon={HardDrive} label="Digital" />}
+                      {DOC_CHECKS.map((k) => (k === 'digital_backup' && inVault(d) > 0
+                        ? <Link key={k} to={`/vault?doc=${d.id}`} className="chip on" style={{ background: 'var(--green)', borderColor: 'var(--green)', color: '#0b130a' }} onClick={(e) => e.stopPropagation()} title={`${inVault(d)} file${inVault(d) === 1 ? '' : 's'} in the vault`}><VaultIcon size={14} /> <span className="hide-mobile">Vault · {inVault(d)}</span></Link>
+                        : <Toggle key={k} on={!!d[k]} skipped={!docApplies(d, k)} onClick={() => toggle(d, k)} icon={ICON[k]} label={DOC_CHECK_LABEL[k]} />))}
                       {vault?.configured && <button className="chip" title="Add a scan to the vault" aria-label={`Add a scan of ${d.name} to the vault`} onClick={(e) => { e.stopPropagation(); pickFor(d); }}><Upload size={14} /></button>}
                     </div>
                   </div>
@@ -117,10 +142,13 @@ export default function Documents() {
               </div>
             ))}
           </div>
-          <p className="tiny muted mt-16">Tip: keep originals in a fireproof/waterproof safe, printed copies in a zip bag in each go-bag, and scans in the password-protected <Link to="/vault" style={{ color: 'var(--accent)' }}>document vault</Link> (a file there counts as a digital backup) or on an encrypted USB. Store one copy off-site with a trusted out-of-area contact.</p>
+          <p className="tiny muted mt-16">Tip: keep originals in a fireproof/waterproof safe (tick <b>Safe</b>; things you will never print, like spare keys, can skip <b>Printed</b> in their edit form), printed copies in a zip bag in each go-bag, and scans in the password-protected <Link to="/vault" style={{ color: 'var(--accent)' }}>document vault</Link> (a file there counts as a digital backup) or on an encrypted USB. Store one copy off-site with a trusted out-of-area contact.</p>
         </>
       )}
-      {edit && <RecordForm collection="documents" record={edit.id ? edit : undefined} fields={FIELDS} onClose={() => setEdit(null)} />}
+      {edit && <RecordForm collection="documents" record={edit.id ? edit : undefined} fields={FIELDS} onClose={() => setEdit(null)}
+        visible={(k, draft) => !CHECK_OF[k] || docApplies(draft, CHECK_OF[k])}
+        hints={{ not_needed: 'Turn off what you will not do for this document (a key is not printed, a map needs no safe). Checks that are off do not count against your score.' }}
+        custom={{ not_needed: (draft, set) => <ChecksEditor draft={draft} set={set} /> }} />}
     </div>
   );
 }

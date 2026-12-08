@@ -270,7 +270,7 @@ export function chatMessagesForClient(chatId) {
 }
 
 // Fields the model cannot know for this household: left for the user.
-const PERSONAL = new Set(['qty', 'location', 'owner', 'assignee', 'who', 'phone', 'alt_phone', 'email', 'address', 'cost_per_unit', 'checked', 'done', 'printed', 'copies', 'in_go_bag', 'digital_backup', 'charge_percent', 'level', 'amount', 'active', 'member_id', 'list_id', 'scenario_id']);
+const PERSONAL = new Set(['qty', 'location', 'owner', 'assignee', 'who', 'phone', 'alt_phone', 'email', 'address', 'cost_per_unit', 'checked', 'done', 'printed', 'copies', 'in_go_bag', 'digital_backup', 'in_safe', 'not_needed', 'charge_percent', 'level', 'amount', 'active', 'member_id', 'list_id', 'scenario_id']);
 
 /**
  * One-shot form help: suggest values for the empty fields of a record being edited

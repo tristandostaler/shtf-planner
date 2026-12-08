@@ -9,6 +9,21 @@ import { officialAlerts } from './official-alerts.mjs';
 /** A document has a digital backup when it is ticked, or when a copy is stored in the vault. */
 export const hasDigitalBackup = (d, inVault = filesByDocument()) => !!d.digital_backup || (inVault[d.id] || 0) > 0;
 
+/** The storage checks a document can have, with their weight in its score (a physical copy counts most). */
+export const DOC_CHECKS = { printed: 0.5, in_safe: 0.5, in_go_bag: 0.25, digital_backup: 0.25 };
+/** Checks that apply to a document: all of them except those it marks as not needed (the safe is opt-in by default). */
+export function docChecks(d) {
+  const skip = Array.isArray(d.not_needed) ? d.not_needed : ['in_safe'];
+  return Object.keys(DOC_CHECKS).filter((k) => !skip.includes(k));
+}
+const docCheckDone = (d, k, inVault) => (k === 'digital_backup' ? hasDigitalBackup(d, inVault) : !!d[k]);
+/** Share (0–1) of a document's applicable checks that are done, or null when none apply. */
+export function docScore(d, inVault = filesByDocument()) {
+  const ks = docChecks(d);
+  const tot = ks.reduce((s, k) => s + DOC_CHECKS[k], 0);
+  return tot ? ks.reduce((s, k) => s + (docCheckDone(d, k, inVault) ? DOC_CHECKS[k] : 0), 0) / tot : null;
+}
+
 export const KIND_DEFAULTS = {
   adult: { kcal: 2200, water: 3.8, person: true },
   senior: { kcal: 1900, water: 3.8, person: true },
@@ -215,14 +230,18 @@ export function readiness() {
 
   const docs = list('documents');
   if (docs.length) {
-    let got = 0, tot = 0;
+    let got = 0, tot = 0, complete = 0, counted = 0;
     const inVault = filesByDocument();
     for (const d of docs) {
+      const sc = docScore(d, inVault);
+      if (sc == null) continue;
       const w = PRIORITY_W[d.priority] || 1;
       tot += w;
-      got += w * ((d.printed ? 0.5 : 0) + (d.in_go_bag ? 0.25 : 0) + (hasDigitalBackup(d, inVault) ? 0.25 : 0));
+      got += w * sc;
+      counted++;
+      if (sc === 1) complete++;
     }
-    areas.documents = { score: got / tot, detail: `${docs.filter((d) => d.printed).length}/${docs.length} printed` };
+    areas.documents = tot ? { score: got / tot, detail: `${complete}/${counted} complete` } : { score: null, detail: 'No checks apply to your documents' };
   } else areas.documents = { score: null, detail: 'Add documents to print' };
 
   const kit = db.prepare(`SELECT COUNT(*) n, SUM(li.checked) c FROM list_items li JOIN lists l ON l.id = li.list_id WHERE l.kind IN ('kit','packing')`).get();

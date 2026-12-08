@@ -8,7 +8,7 @@ const LABELS: Record<string, string> = {
   qty: 'Quantity', target_qty: 'Target quantity', calories_per_unit: 'Calories per unit (kcal)', volume_l: 'Liters per unit',
   battery_type: 'Battery type', expiry_date: 'Expiry date', purchased_date: 'Purchased', cost_per_unit: 'Cost per unit',
   birth_date: 'Date of birth', weight_kg: 'Weight (kg)', calories_per_day: 'Calories / day (override)', water_l_per_day: 'Water / day (L)', blood_type: 'Blood type', duration_days: 'Self-sufficient for (days)',
-  in_go_bag: 'Copy in go-bag', digital_backup: 'Encrypted digital backup', last_reviewed: 'Last reviewed', is_ice: 'ICE contact (in case of emergency)',
+  in_go_bag: 'Copy in go-bag', digital_backup: 'Encrypted digital backup', in_safe: 'Kept in a safe', not_needed: 'Checks that apply', last_reviewed: 'Last reviewed', is_ice: 'ICE contact (in case of emergency)',
   alt_phone: 'Alternate phone', distance_km: 'Distance (km)', interval_days: 'Repeat every (days)', due_date: 'Due date', last_done: 'Last done',
   target_level: 'Target level (0–5)', level: 'Current level (0–5)', last_practiced: 'Last practiced', batteries_per_set: 'Batteries per set',
   capacity_wh: 'Capacity (Wh)', output_w: 'AC output (W)', surge_w: 'Surge / peak (W)', usable_percent: 'Usable after losses (%)',
@@ -21,9 +21,11 @@ export const humanize = (k: string) => LABELS[k] || k.replace(/_/g, ' ').replace
 const pretty = (v: string) => (/[A-Z]/.test(v) ? v : v.replace(/[-_]/g, ' ').replace(/^./, (c) => c.toUpperCase()));
 const FULL = new Set(['text']);
 
-export function RecordForm({ collection, record, fields, title, onClose, onSaved, visible, defaults = {}, hints = {} }: {
+export function RecordForm({ collection, record, fields, title, onClose, onSaved, visible, defaults = {}, hints = {}, custom = {} }: {
   collection: string; record?: any; fields?: string[]; title?: string; onClose: () => void; onSaved?: (row: any) => void;
   visible?: (field: string, draft: any) => boolean; defaults?: Record<string, any>; hints?: Record<string, string>;
+  /** Own editor for a field (e.g. a JSON value): gets the draft and a setter. */
+  custom?: Record<string, (draft: any, set: (k: string, v: any) => void) => React.ReactNode>;
 }) {
   const meta = useMeta();
   const def = meta.collections[collection];
@@ -102,6 +104,15 @@ export function RecordForm({ collection, record, fields, title, onClose, onSaved
           const id = `f-${k}`;
           const v = draft[k] ?? '';
           const hint = hints[k] || (f.desc && !['name', 'title'].includes(k) ? f.desc : '');
+          if (custom[k]) {
+            return (
+              <div key={k} className="field full">
+                <label>{humanize(k)}</label>
+                {custom[k](draft, set)}
+                {hint && <span className="hint">{hint}</span>}
+              </div>
+            );
+          }
           if (f.type === 'bool') {
             return (
               <div key={k} className="full row" style={{ justifyContent: 'space-between', padding: '4px 0' }}>

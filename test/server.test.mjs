@@ -400,3 +400,20 @@ test('custom templates replace, hide and add to the built-in ones', () => {
   crud.undoBatch(c.batch);
   assert.equal(templates.templateContent('list', 'car').customized, false);
 });
+
+test('documents: only the checks that apply count, the safe is opt-in', () => {
+  const key = crud.create('documents', { name: 'Spare house key', category: 'Property & Insurance' }, ctx());
+  assert.deepEqual(key.not_needed, ['in_safe'], 'new documents leave the safe out');
+  assert.deepEqual(calc.docChecks(key), ['printed', 'in_go_bag', 'digital_backup']);
+  assert.equal(calc.docScore(key, {}), 0);
+  // Never printed nor scanned: in the safe and the go-bag is all it needs.
+  const k2 = crud.update('documents', key.id, { not_needed: ['printed', 'digital_backup'], in_safe: true, in_go_bag: true }, ctx());
+  assert.deepEqual(calc.docChecks(k2), ['in_safe', 'in_go_bag']);
+  assert.equal(calc.docScore(k2, {}), 1);
+  // Rows from before the field existed (null) behave like the default.
+  assert.deepEqual(calc.docChecks({ not_needed: null }), ['printed', 'in_go_bag', 'digital_backup']);
+  assert.equal(calc.docScore({ not_needed: ['printed', 'in_go_bag', 'digital_backup', 'in_safe'] }, {}), null, 'nothing to do: left out of the score');
+  const r = calc.readiness().areas.documents;
+  assert.ok(r.score > 0 && /complete/.test(r.detail));
+  crud.remove('documents', key.id, ctx());
+});

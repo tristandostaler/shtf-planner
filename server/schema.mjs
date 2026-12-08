@@ -141,7 +141,7 @@ export const collections = {
 
   documents: {
     label: 'Documents',
-    desc: 'Important documents to have printed copies of, in the go-bag and backed up digitally.',
+    desc: 'Important documents to have printed copies of, in the go-bag, in a safe and backed up digitally. Each document only counts the checks that apply to it (see not_needed).',
     fields: {
       name: { type: 'string', required: true },
       category: { type: 'enum', values: ['Identity', 'Financial', 'Medical', 'Property & Insurance', 'Legal', 'Contacts', 'Maps & Routes', 'Reference & Manuals', 'Family & Pets'], default: 'Identity' },
@@ -151,6 +151,8 @@ export const collections = {
       copies: { type: 'int', default: 0 },
       in_go_bag: { type: 'bool', default: false },
       digital_backup: { type: 'bool', default: false, desc: 'Encrypted USB / offline digital copy exists' },
+      in_safe: { type: 'bool', default: false, desc: 'The original or a copy is kept in a physical safe (fireproof / waterproof)' },
+      not_needed: { type: 'json', default: ['in_safe'], desc: 'Checks that do not apply to this document and are left out of its score, as an array of: "printed", "in_go_bag", "digital_backup", "in_safe". Example: a spare house key kept in the safe is ["printed", "digital_backup"]. Not set = ["in_safe"] (the safe is opt-in); [] = every check applies' },
       location: { type: 'string', desc: 'Where the original/copies are kept' },
       last_reviewed: { type: 'date' },
       notes: { type: 'text' },
