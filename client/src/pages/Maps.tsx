@@ -5,7 +5,7 @@ import 'maplibre-gl/dist/maplibre-gl.css';
 // MapLibre loads its worker from a separate file; let Vite bundle it and hand over the URL.
 import workerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?worker&url';
 maplibregl.setWorkerUrl(workerUrl);
-import { Map as MapIcon, Upload, Trash2, LocateFixed, Plus, Home, ZoomIn, ZoomOut, Globe, FileText, Layers, X, Crosshair, Maximize2, Minimize2, GripHorizontal, GripVertical } from 'lucide-react';
+import { Map as MapIcon, Upload, Trash2, LocateFixed, Plus, Home, ZoomIn, ZoomOut, Globe, FileText, Layers, X, Crosshair, Maximize2, Minimize2, GripHorizontal, GripVertical, Lock, LockOpen } from 'lucide-react';
 import * as C from '../../../shared/calculators.mjs';
 import { BASE } from '../lib/api';
 import { useMaps, useRows, useSettings, saveSettings, loadMaps, updateRow } from '../lib/store';
@@ -22,6 +22,7 @@ const ONLINE = 'online';
 const OSM_TILES = 'https://tile.openstreetmap.org/';
 const HEIGHT_KEY = 'ready.map-height';
 const WIDTH_KEY = 'ready.map-width';
+const LOCK_KEY = 'ready.map-lock';
 
 type Place = { key: string; name: string; lat: number; lon: number; icon: string; collection?: string; row?: any };
 const tileUrl = (id: number) => `${location.origin}${BASE}/api/maps/${id}/tiles/{z}/{x}/{y}`;
@@ -153,6 +154,10 @@ function TileMap({ source, places, me, focus, onPick, onSelect, onAdd, onMove }:
   const add = useRef(onAdd); add.current = onAdd;
   const move = useRef(onMove); move.current = onMove;
   const [below, setBelow] = useState(false);
+  // Locked: places can't be dragged (so they aren't moved by mistake); tapping one still selects it. Remembered on this device.
+  const [locked, setLocked] = useState(() => localStorage.getItem(LOCK_KEY) === '1');
+  const lockedRef = useRef(locked); lockedRef.current = locked;
+  const toggleLock = () => { const v = !locked; setLocked(v); localStorage.setItem(LOCK_KEY, v ? '1' : '0'); toast(v ? 'Places locked: they can no longer be dragged' : 'Places unlocked: drag them to move them'); };
   const fit = () => { const m = map.current; if (m && source.bounds) m.fitBounds([[source.bounds[0], source.bounds[1]], [source.bounds[2], source.bounds[3]]], { padding: 20, maxZoom: source.maxzoom }); };
   useEffect(() => {
     const m = new maplibregl.Map({
@@ -189,11 +194,11 @@ function TileMap({ source, places, me, focus, onPick, onSelect, onAdd, onMove }:
     marks.current.forEach((x) => x.remove());
     marks.current = places.map((p) => {
       const el = markerEl(p.icon, p.name);
-      el.title = `${p.name}: drag to move`;
+      el.title = lockedRef.current ? p.name : `${p.name}: drag to move`;
       let dragged = false;
       el.addEventListener('click', (e) => { e.stopPropagation(); if (dragged) { dragged = false; return; } onSelect(p); });
       // Drag a place to move it; it is saved when you let go (and can be undone from the toast).
-      const mk = new maplibregl.Marker({ element: el, anchor: 'bottom', draggable: true }).setLngLat([p.lon, p.lat]).addTo(m);
+      const mk = new maplibregl.Marker({ element: el, anchor: 'bottom', draggable: !lockedRef.current }).setLngLat([p.lon, p.lat]).addTo(m);
       mk.on('dragstart', () => { dragged = true; });
       mk.on('dragend', () => {
         const ll = mk.getLngLat();
@@ -204,6 +209,9 @@ function TileMap({ source, places, me, focus, onPick, onSelect, onAdd, onMove }:
     });
   }, [places, source]);
   useEffect(() => {
+    marks.current.forEach((mk, i) => { mk.setDraggable(!locked); const p = places[i]; if (p) mk.getElement().title = locked ? p.name : `${p.name}: drag to move`; });
+  }, [locked]);
+  useEffect(() => {
     const m = map.current; if (!m) return;
     if (!me) { meMark.current?.remove(); meMark.current = null; return; }
     if (!meMark.current) { const el = document.createElement('div'); el.className = 'map-me'; meMark.current = new maplibregl.Marker({ element: el }).setLngLat([me.lon, me.lat]).addTo(m); }
@@ -212,7 +220,10 @@ function TileMap({ source, places, me, focus, onPick, onSelect, onAdd, onMove }:
   useEffect(() => { if (focus && map.current) map.current.jumpTo({ center: [focus.lon, focus.lat], zoom: Math.max(map.current.getZoom(), focus.z ?? 13) }); }, [focus, source]);
   return (
     <div className="map-box-wrap">
-      <div ref={box} className="map-box" />
+      <div ref={box} className={`map-box ${locked ? 'locked' : ''}`} />
+      <button className={`btn sm map-lock-btn ${locked ? 'primary' : ''}`} onClick={toggleLock} aria-pressed={locked} title={locked ? 'Places are locked. Click to allow dragging them' : 'Lock places so they can\'t be dragged by mistake'} aria-label={locked ? 'Unlock places' : 'Lock places'}>
+        {locked ? <Lock size={15} /> : <LockOpen size={15} />}
+      </button>
       {below && <button className="btn sm map-hint" onClick={fit}><ZoomIn size={14} /> This map starts at zoom {source.minzoom}: zoom in to see it</button>}
     </div>
   );

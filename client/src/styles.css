@@ -517,6 +517,7 @@ p { margin: 0; }
 .map-frame { position: relative; display: grid; grid-template-columns: minmax(0, 1fr) 14px; grid-template-rows: auto 16px; gap: 2px; min-width: 0; }
 .map-frame-body { position: relative; display: flex; flex-direction: column; min-width: 0; min-height: 0; }
 .map-full-btn { position: absolute; top: 10px; left: 10px; z-index: 5; box-shadow: 0 1px 4px rgba(0,0,0,.25); }
+.map-lock-btn { position: absolute; top: 48px; left: 10px; z-index: 5; box-shadow: 0 1px 4px rgba(0,0,0,.25); }
 .map-frame:has(.pdf-map) .map-full-btn { top: auto; bottom: 10px; left: auto; right: 14px; }
 .map-resize { display: flex; justify-content: center; align-items: center; color: var(--muted); touch-action: none; user-select: none; border-radius: 6px; }
 .map-resize.x { cursor: ew-resize; }
@@ -533,6 +534,7 @@ body.map-full-open { overflow: hidden; }
 .map-marker { display: flex; flex-direction: column; align-items: center; cursor: pointer; pointer-events: auto; }
 .maplibregl-marker.map-marker { cursor: grab; }
 .maplibregl-marker.map-marker:active { cursor: grabbing; }
+.map-box.locked .maplibregl-marker.map-marker, .map-box.locked .maplibregl-marker.map-marker:active { cursor: pointer; }
 .map-marker span { font-size: 22px; line-height: 1; filter: drop-shadow(0 1px 1px rgba(0,0,0,.45)); }
 .map-marker b { font-size: 11px; font-weight: 650; color: #111; background: rgba(255,255,255,.88); padding: 1px 5px; border-radius: 6px; margin-top: 1px; white-space: nowrap; max-width: 140px; overflow: hidden; text-overflow: ellipsis; }
 .map-marker.pdf { position: absolute; transform: translate(-50%, -100%); pointer-events: none; }

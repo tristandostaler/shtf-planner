@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.16.0
+
+- **Lock places on the map**: on **Offline maps**, the lock button under the fullscreen button stops home, meeting points and waypoints from being dragged, so you can't move one by mistake. Tapping a place still shows its details. Click it again to unlock.
+  - The choice is remembered on each device.
+
 ## 1.15.0
 
 - **Your own reference cards**: on **Field tools → Reference**, **Add card** makes a card of your own (the gas shutoff, the well pump reset, a neighbor's generator…), shown above the built-in ones. Tap the pencil on a card to change or delete it.
