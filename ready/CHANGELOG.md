@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.12.1
+
+- **Zoom out as far as you like on offline maps** again. Below a map file's lowest zoom level, where it has no tiles, the area it covers shows as an orange box. Use *zoom in to see it* to jump back to the map.
+- **Add places by clicking the map**: click or right-click a spot on a tile map (long-press on a touch screen) and a menu there adds a waypoint or meeting point, or sets home. This works in fullscreen too.
+- **Move places by dragging**: drag a waypoint, meeting point or home on the map to move it. It is saved when you let go, and you can undo it from the message that appears.
+
 ## 1.13.0
 
 - **Safe** (Documents): a new check for documents and items you keep in a physical safe, such as spare keys or original deeds. It is off for each document until you click its **Safe** chip, so it never lowers your score on its own. The **In safe** total appears once one document uses it.

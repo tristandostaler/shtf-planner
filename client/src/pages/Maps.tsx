@@ -8,7 +8,7 @@ maplibregl.setWorkerUrl(workerUrl);
 import { Map as MapIcon, Upload, Trash2, LocateFixed, Plus, Home, ZoomIn, ZoomOut, Globe, FileText, Layers, X, Crosshair, Maximize2, Minimize2, GripHorizontal } from 'lucide-react';
 import * as C from '../../../shared/calculators.mjs';
 import { BASE } from '../lib/api';
-import { useMaps, useRows, useSettings, saveSettings, loadMaps } from '../lib/store';
+import { useMaps, useRows, useSettings, saveSettings, loadMaps, updateRow } from '../lib/store';
 import { PageHead, Empty, toast, toastError, confirmDialog, InlineEdit, Bar } from '../components/ui';
 import { RecordForm } from '../components/RecordForm';
 import { fmtNum } from '../lib/format';
@@ -61,18 +61,34 @@ function vectorStyle(m: any): any {
   return { version: 8, sources: { base: { type: 'vector', tiles: [tileUrl(m.id)], minzoom: m.minzoom, maxzoom: m.maxzoom, ...(m.bounds ? { bounds: m.bounds } : {}) } }, layers };
 }
 
+/**
+ * Below the archive's lowest zoom level it has no tiles, so the map would be empty. Draw the area it covers
+ * there instead, so you can zoom out freely and still see where the map is.
+ */
+function withCoverage(style: any, m: any): any {
+  if (!m.bounds || !(Number(m.minzoom) > 0)) return style;
+  const [w, so, e, n] = m.bounds;
+  style.sources.coverage = { type: 'geojson', data: { type: 'Feature', properties: {}, geometry: { type: 'Polygon', coordinates: [[[w, so], [e, so], [e, n], [w, n], [w, so]]] } } };
+  const c = '#d97d06';
+  style.layers.push(
+    { id: 'coverage-fill', type: 'fill', source: 'coverage', maxzoom: m.minzoom, paint: { 'fill-color': c, 'fill-opacity': 0.25 } },
+    { id: 'coverage-line', type: 'line', source: 'coverage', maxzoom: m.minzoom, paint: { 'line-color': c, 'line-width': 2 } },
+  );
+  return style;
+}
+
 function styleFor(m: any): any {
   if (m === ONLINE) return {
     version: 8,
     sources: { base: { type: 'raster', tiles: [`${OSM_TILES}{z}/{x}/{y}.png`], tileSize: 256, maxzoom: 19, attribution: '© OpenStreetMap contributors' } },
     layers: [{ id: 'base', type: 'raster', source: 'base' }],
   };
-  if (m.format === 'pbf') return vectorStyle(m);
-  return {
+  if (m.format === 'pbf') return withCoverage(vectorStyle(m), m);
+  return withCoverage({
     version: 8,
     sources: { base: { type: 'raster', tiles: [tileUrl(m.id)], tileSize: 256, minzoom: m.minzoom, maxzoom: m.maxzoom, ...(m.bounds ? { bounds: m.bounds } : {}), ...(m.attribution ? { attribution: m.attribution } : {}) } },
     layers: [{ id: 'bg', type: 'background', paint: { 'background-color': document.documentElement.dataset.theme === 'dark' ? '#151a17' : '#ece9e1' } }, { id: 'base', type: 'raster', source: 'base' }],
-  };
+  }, m);
 }
 
 function markerEl(icon: string, label: string, cls = '') {
@@ -84,24 +100,62 @@ function markerEl(icon: string, label: string, cls = '') {
   return el;
 }
 
-function TileMap({ source, places, me, focus, onPick, onSelect }: { source: any; places: Place[]; me: any; focus: { lat: number; lon: number; z?: number } | null; onPick: (p: { lat: number; lon: number }) => void; onSelect: (p: Place) => void }) {
+type AddKind = 'waypoint' | 'meeting' | 'home';
+const ADD_LABEL: Record<AddKind, string> = { waypoint: '+ Waypoint here', meeting: 'Meeting point here', home: 'Set home here' };
+
+/** The menu shown where you click or right-click the map. */
+function addMenu(p: { lat: number; lon: number }, onAdd: (k: AddKind, p: { lat: number; lon: number }) => void, close: () => void) {
+  const el = document.createElement('div');
+  el.className = 'map-menu';
+  const head = document.createElement('div');
+  head.className = 'tiny muted num';
+  head.textContent = `${p.lat.toFixed(5)}, ${p.lon.toFixed(5)}`;
+  el.append(head);
+  (Object.keys(ADD_LABEL) as AddKind[]).forEach((k, i) => {
+    const b = document.createElement('button');
+    b.className = `btn sm ${i === 0 ? 'primary' : ''}`;
+    b.textContent = ADD_LABEL[k];
+    b.addEventListener('click', (e) => { e.stopPropagation(); close(); onAdd(k, p); });
+    el.append(b);
+  });
+  return el;
+}
+
+function TileMap({ source, places, me, focus, onPick, onSelect, onAdd, onMove }: { source: any; places: Place[]; me: any; focus: { lat: number; lon: number; z?: number } | null; onPick: (p: { lat: number; lon: number }) => void; onSelect: (p: Place) => void; onAdd: (k: AddKind, p: { lat: number; lon: number }) => void; onMove: (place: Place, p: { lat: number; lon: number }) => void }) {
   const box = useRef<HTMLDivElement>(null);
   const map = useRef<maplibregl.Map | null>(null);
   const marks = useRef<maplibregl.Marker[]>([]);
   const meMark = useRef<maplibregl.Marker | null>(null);
   const pick = useRef(onPick); pick.current = onPick;
+  const add = useRef(onAdd); add.current = onAdd;
+  const move = useRef(onMove); move.current = onMove;
+  const [below, setBelow] = useState(false);
+  const fit = () => { const m = map.current; if (m && source.bounds) m.fitBounds([[source.bounds[0], source.bounds[1]], [source.bounds[2], source.bounds[3]]], { padding: 20, maxZoom: source.maxzoom }); };
   useEffect(() => {
     const m = new maplibregl.Map({
       container: box.current!, style: styleFor(source), center: source.center ? [source.center[0], source.center[1]] : [0, 20], zoom: source.center?.[2] ?? 2,
-      // Below the archive's lowest zoom level there are no tiles at all, so the map would go blank: stop there.
-      minZoom: source === ONLINE ? 0 : Math.max(0, Number(source.minzoom) || 0), maxZoom: 22, attributionControl: { compact: true },
+      maxZoom: 22, attributionControl: { compact: true },
       // Ready sends no Referer anywhere (Referrer-Policy: no-referrer), but OpenStreetMap's tile servers block
       // requests without one. Send just the origin, and only to them.
       transformRequest: (url) => (url.startsWith(OSM_TILES) ? { url, referrerPolicy: 'strict-origin' } : { url }),
     });
     m.addControl(new maplibregl.NavigationControl({ visualizePitch: false }), 'top-right');
     m.addControl(new maplibregl.ScaleControl({ unit: (window as any).__units === 'imperial' ? 'imperial' : 'metric' }), 'bottom-left');
-    m.on('click', (e) => pick.current({ lat: e.lngLat.lat, lon: e.lngLat.lng }));
+    // Click or right-click (long-press on touch screens) a spot: a menu there adds a waypoint, a meeting point or home.
+    let popup: maplibregl.Popup | null = null;
+    const menu = (e: maplibregl.MapMouseEvent) => {
+      const p = { lat: e.lngLat.lat, lon: e.lngLat.lng };
+      pick.current(p);
+      popup?.remove();
+      const pop = new maplibregl.Popup({ closeButton: true, closeOnClick: true, maxWidth: '220px', className: 'map-menu-popup' });
+      pop.setLngLat(e.lngLat).setDOMContent(addMenu(p, (k, q) => add.current(k, q), () => pop.remove())).addTo(m);
+      popup = pop;
+    };
+    m.on('click', menu);
+    m.on('contextmenu', (e) => { e.preventDefault(); menu(e); });
+    const zoomed = () => setBelow(source !== ONLINE && m.getZoom() < Number(source.minzoom || 0) - 0.01);
+    m.on('zoomend', zoomed);
+    m.on('load', zoomed);
     if (source !== ONLINE && source.bounds && !focus) m.fitBounds([[source.bounds[0], source.bounds[1]], [source.bounds[2], source.bounds[3]]], { padding: 20, duration: 0, maxZoom: source.maxzoom });
     map.current = m;
     return () => { m.remove(); map.current = null; };
@@ -111,8 +165,18 @@ function TileMap({ source, places, me, focus, onPick, onSelect }: { source: any;
     marks.current.forEach((x) => x.remove());
     marks.current = places.map((p) => {
       const el = markerEl(p.icon, p.name);
-      el.addEventListener('click', (e) => { e.stopPropagation(); onSelect(p); });
-      return new maplibregl.Marker({ element: el, anchor: 'bottom' }).setLngLat([p.lon, p.lat]).addTo(m);
+      el.title = `${p.name}: drag to move`;
+      let dragged = false;
+      el.addEventListener('click', (e) => { e.stopPropagation(); if (dragged) { dragged = false; return; } onSelect(p); });
+      // Drag a place to move it; it is saved when you let go (and can be undone from the toast).
+      const mk = new maplibregl.Marker({ element: el, anchor: 'bottom', draggable: true }).setLngLat([p.lon, p.lat]).addTo(m);
+      mk.on('dragstart', () => { dragged = true; });
+      mk.on('dragend', () => {
+        const ll = mk.getLngLat();
+        move.current(p, { lat: ll.lat, lon: ll.lng });
+        setTimeout(() => { dragged = false; }, 50);
+      });
+      return mk;
     });
   }, [places, source]);
   useEffect(() => {
@@ -122,7 +186,12 @@ function TileMap({ source, places, me, focus, onPick, onSelect }: { source: any;
     else meMark.current.setLngLat([me.lon, me.lat]);
   }, [me, source]);
   useEffect(() => { if (focus && map.current) map.current.jumpTo({ center: [focus.lon, focus.lat], zoom: Math.max(map.current.getZoom(), focus.z ?? 13) }); }, [focus, source]);
-  return <div ref={box} className="map-box" />;
+  return (
+    <div className="map-box-wrap">
+      <div ref={box} className="map-box" />
+      {below && <button className="btn sm map-hint" onClick={fit}><ZoomIn size={14} /> This map starts at zoom {source.minzoom}: zoom in to see it</button>}
+    </div>
+  );
 }
 
 /** A map PDF rendered with pdf.js. GeoPDFs place markers and your GPS position on the page. */
@@ -358,6 +427,18 @@ export default function MapsPage() {
     try { await api(`/maps/${m.id}`, { method: 'DELETE' }); await loadMaps(); toast('Map deleted'); } catch (e) { toastError(e); }
   };
   const view = online ? ONLINE : sel;
+  const round = (p: { lat: number; lon: number }) => ({ lat: Number(p.lat.toFixed(6)), lon: Number(p.lon.toFixed(6)) });
+  const addAt = (k: AddKind, p: { lat: number; lon: number }) => {
+    if (k === 'home') { saveSettings({ home_lat: round(p).lat, home_lon: round(p).lon }).then(({ batch }) => toast('Home set', { batch })).catch(toastError); return; }
+    setEdit({ c: k === 'waypoint' ? 'waypoints' : 'meeting_points', r: round(p) });
+  };
+  const moveTo = (place: Place, p: { lat: number; lon: number }) => {
+    const q = round(p);
+    const done = place.key === 'home' ? saveSettings({ home_lat: q.lat, home_lon: q.lon }) : updateRow(place.collection!, place.row.id, q);
+    done.then(({ batch }: any) => { toast(`Moved ${place.name}`, { batch }); if (selected?.key === place.key) setSelected({ ...place, ...q }); }).catch(toastError);
+  };
+  // Rendered inside the map frame, so the form also shows over a fullscreen map.
+  const form = edit && <RecordForm collection={edit.c} record={edit.r.id ? edit.r : undefined} defaults={edit.r.id ? {} : edit.r} onClose={() => setEdit(null)} onSaved={() => { setPicked(null); }} />;
   const pt = picked || (selected ? { lat: selected.lat, lon: selected.lon } : null);
   const ptMgrs = pt ? (() => { try { return C.toMgrs(pt).mgrs; } catch { return null; } })() : null;
   const fromHome = pt && s.home_lat != null ? C.distanceBearing({ lat1: s.home_lat, lon1: s.home_lon, lat2: pt.lat, lon2: pt.lon }) : null;
@@ -376,8 +457,9 @@ export default function MapsPage() {
       <div className="maps-layout">
         <div className="col" style={{ gap: 16, minWidth: 0 }}>
           {view ? <MapFrame>{view === ONLINE || view.kind !== 'pdf'
-            ? <TileMap source={view} places={places} me={me} focus={focus} onPick={(p) => { setPicked(p); setSelected(null); }} onSelect={(p) => { setSelected(p); setPicked(null); }} />
-            : <PdfMap m={view} places={places} me={me} onPick={(p) => { setPicked(p); setSelected(null); }} />}</MapFrame>
+            ? <TileMap source={view} places={places} me={me} focus={focus} onPick={(p) => { setPicked(p); setSelected(null); }} onSelect={(p) => { setSelected(p); setPicked(null); }} onAdd={addAt} onMove={moveTo} />
+            : <PdfMap m={view} places={places} me={me} onPick={(p) => { setPicked(p); setSelected(null); }} />}
+            {form}</MapFrame>
             : <div className="card"><Empty icon="🗺️" title="No offline maps yet" text="Add an .mbtiles or .pmtiles tile set or a map PDF (GeoPDFs from USGS, Avenza or QGIS show your position). See “Where to get maps” for free sources." action={<div className="row wrap"><button className="btn primary" onClick={() => fileRef.current?.click()}><Upload size={16} /> Add map</button><button className="btn" onClick={() => setOnline(true)}><Globe size={16} /> Use the online map for now</button></div>} /></div>}
         </div>
 
@@ -444,7 +526,7 @@ export default function MapsPage() {
           </details>
         </div>
       </div>
-      {edit && <RecordForm collection={edit.c} record={edit.r.id ? edit.r : undefined} defaults={edit.r.id ? {} : edit.r} onClose={() => setEdit(null)} onSaved={() => { setPicked(null); }} />}
+      {!view && form}
     </div>
   );
 }
