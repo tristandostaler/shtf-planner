@@ -34,6 +34,8 @@ function plan(messages, model) {
     if (last.role === 'tool') return { text: '### From your photo\n| Item | Qty |\n|---|---|\n| Canned beans (mock) | 6 |\n\nAdded to Supplies. Suggestion: add a manual can opener.' };
     return { tool: { name: 'create_records', arguments: { collection: 'inventory', records: [{ name: 'Canned beans (mock)', category: 'Food', qty: 6, unit: 'can', calories_per_unit: 400, location: 'Pantry' }] } } };
   }
+  // Form "Suggest" button (suggestFields): answer with a JSON object for the requested fields.
+  if (/You fill in forms/.test(textOf(messages[0]?.content))) return { text: '```json\n{"unit": "cans", "calories_per_unit": 420, "target_qty": 12, "priority": "high", "expiry_date": "2030-01-01"}\n```' };
   const docMatch = /<attached_document id="(\d+)" name="([^"]*)"/.exec(textOf(lastUserMsg?.content));
   if (docMatch && last.role === 'user') return { text: `I read **${docMatch[2]}** (document ${docMatch[1]}).` };
   if (last.role === 'tool' && /untrusted_web_content|Blocked:/.test(last.content)) return { text: `Web result: ${last.content.slice(0, 200)}` };

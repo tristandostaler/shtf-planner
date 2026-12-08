@@ -4,7 +4,8 @@ import { Link, useSearchParams } from 'react-router-dom';
 import { useRows } from '../lib/store';
 import { PageHead, Empty, Bar, toast, toastError, confirmDialog, Modal, Switch, SearchBox, Check } from '../components/ui';
 import { usePageContext } from '../App';
-import { relDate, groupBy, DOC_EMOJI } from '../lib/format';
+import { choiceIcon } from '../lib/choices';
+import { relDate, groupBy } from '../lib/format';
 import {
   useVault, loadVault, setupVault, unlockVault, lockVault, changeVaultPassword, eraseVault, listVaultFiles, linkVaultFile, deleteVaultFile,
   uploadFiles, useUploadProgress, downloadVaultFile, viewVaultFile, connectDrive, disconnectDrive, addDriveFolder, removeDriveFolder, syncDrive, fmtBytes, type VaultFile,
@@ -252,7 +253,7 @@ function LinkPicker({ file, onClose }: { file: VaultFile; onClose: () => void })
             const all = ids.every((id) => sel.has(id));
             return (
               <div key={g}>
-                <div className="group-head">{DOC_EMOJI[g]} {g}
+                <div className="group-head">{choiceIcon(null, 'document_category', g)} {g}
                   <button type="button" className="btn sm ghost" style={{ marginLeft: 'auto', height: 24 }} onClick={() => setMany(ids, !all)}>{all ? 'None' : 'All'}</button>
                 </div>
                 {rows.map((d: any) => (

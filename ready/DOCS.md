@@ -29,6 +29,10 @@ Treat backups as sensitive: they contain your household details and your DeepSee
 The **document vault** is stored in the same database, so Home Assistant backups include it. Its files stay encrypted
 there and can only be opened with your vault password. The JSON export does not include the vault.
 
+## Customize
+
+The **Customize** page (menu → Tools) lets you change the app's dropdown values (supply categories and what each counts toward, battery types, document and scenario categories, contact roles, meeting point kinds), the values new records start with, and the kit and scenario templates offered when you create a list or scenario. **Save as template** on a list or scenario makes a template from it. Every change can be undone on **Activity & undo**. The **Suggest** button in add and edit forms asks the assistant to fill in the empty fields; it needs the assistant to be set up.
+
 ## Power stations
 
 On **Power & batteries**, add your power stations or home batteries (EcoFlow, Jackery, Bluetti, Anker SOLIX and others; pick a model or enter its capacity) and the appliances you would run during an outage, choosing each one from a list and whether it runs from a battery or from the generator (generator appliances size your fuel). Ready works out how many days the stored power lasts, how much solar panels add back each day, and reminds you to keep the stations charged. The specs it fills in are approximate, so check them against your unit's label.

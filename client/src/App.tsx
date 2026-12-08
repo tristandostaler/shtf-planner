@@ -2,7 +2,7 @@ import { useEffect, useState, useSyncExternalStore } from 'react';
 import { BrowserRouter, NavLink, Route, Routes, useLocation, useNavigate, Link } from 'react-router-dom';
 import {
   LayoutDashboard, Users, Siren, Package, ListChecks, FileText, BatteryCharging, Banknote, Radio, CalendarCheck,
-  GraduationCap, ShoppingCart, Printer, History, Settings as SettingsIcon, Sparkles, Menu, WifiOff, Lock, Vault as VaultIcon,
+  GraduationCap, ShoppingCart, Printer, History, Settings as SettingsIcon, Sparkles, Menu, WifiOff, Lock, Vault as VaultIcon, SlidersHorizontal,
 } from 'lucide-react';
 import { bootstrap, connectLive, useStore, useDashboard } from './lib/store';
 import { api, setUnauthorizedHandler, BASE } from './lib/api';
@@ -25,6 +25,7 @@ import Binder from './pages/Binder';
 import SettingsPage from './pages/Settings';
 import HistoryPage from './pages/History';
 import More from './pages/More';
+import Customize from './pages/Customize';
 import Onboarding from './pages/Onboarding';
 
 export const NAV = [
@@ -49,6 +50,7 @@ export const NAV = [
   ] },
   { group: 'Tools', items: [
     { to: '/binder', label: 'Print binder', icon: Printer },
+    { to: '/customize', label: 'Customize', icon: SlidersHorizontal },
     { to: '/history', label: 'Activity & undo', icon: History },
     { to: '/settings', label: 'Settings & AI', icon: SettingsIcon },
   ] },
@@ -79,7 +81,7 @@ export const ROUTE_FOR: Record<string, (id?: number | null) => string> = {
   dashboard: () => '/', household: () => '/household', scenarios: () => '/scenarios', scenario: (id) => (id ? `/scenarios/${id}` : '/scenarios'),
   supplies: () => '/supplies', lists: () => '/lists', list: (id) => (id ? `/lists/${id}` : '/lists'), documents: () => '/documents', vault: () => '/vault', power: () => '/power',
   cash: () => '/cash', comms: () => '/comms', tasks: () => '/tasks', skills: () => '/skills', shopping: () => '/shopping', binder: () => '/binder',
-  settings: () => '/settings', history: () => '/history',
+  settings: () => '/settings', history: () => '/history', customize: () => '/customize',
 };
 
 function useTheme() {
@@ -180,6 +182,7 @@ function Shell() {
           <Route path="/binder" element={<Binder />} />
           <Route path="/history" element={<HistoryPage />} />
           <Route path="/settings" element={<SettingsPage />} />
+          <Route path="/customize" element={<Customize />} />
           <Route path="/more" element={<More />} />
           <Route path="*" element={<Dashboard />} />
         </Routes>

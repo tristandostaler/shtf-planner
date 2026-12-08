@@ -265,6 +265,21 @@ export const collections = {
     },
   },
 
+  custom_templates: {
+    label: 'Custom templates',
+    desc: 'The household\'s own kit/checklist and scenario templates, used by "New list" and "Add scenario" next to the built-in ones. A row with base_key replaces that built-in template (same key); with hidden=true and no data it just hides the built-in. Use get_template / save_template to read and write them; data holds the content.',
+    fields: {
+      type: { type: 'enum', values: ['list', 'scenario'], required: true, default: 'list' },
+      base_key: { type: 'string', desc: 'Key of the built-in template this replaces or hides (from list_templates). Empty = a new template of its own' },
+      name: { type: 'string', required: true },
+      icon: { type: 'string', default: '📋', desc: 'Emoji icon' },
+      description: { type: 'text' },
+      hidden: { type: 'bool', default: false, desc: 'true = do not offer this template (or the built-in base_key) when creating lists or scenarios' },
+      data: { type: 'json', desc: 'Content. type=list: {"kind": "kit|checklist|packing|other", "items": [{"name", "qty", "unit", "category", "priority", "notes"}]}. type=scenario: {"category", "likelihood", "impact", "duration_days", "strategy", "triggers", "steps": {"prepare": [{"text", "priority"}], "trigger": [...], "during": [...], "after": [...]}}' },
+      sort: { type: 'number', default: 0 },
+    },
+  },
+
   skills: {
     label: 'Skills',
     desc: 'Survival skills to learn and practice.',
@@ -309,6 +324,8 @@ export const SETTINGS = {
   ai_vision_model: { type: 'string', default: '' },
   ai_web: { type: 'bool', default: true },
   onboarded: { type: 'bool', default: false },
+  choices: { type: 'json', default: {}, desc: 'Customized dropdown values (supply categories, battery types…), keyed by choice group. Change with the customize_choices tool, not directly' },
+  field_defaults: { type: 'json', default: {}, desc: 'Pre-filled values for new records, keyed "collection.field". Change with the set_default_values tool' },
 };
 
 export function sqlType(t) {
@@ -325,6 +342,7 @@ export function fieldsJsonSchema(name, { forUpdate = false } = {}) {
     else if (f.type === 'int') p.type = 'integer';
     else if (f.type === 'number') p.type = 'number';
     else if (f.type === 'bool') p.type = 'boolean';
+    else if (f.type === 'json') p.type = 'object';
     else p.type = 'string';
     const d = [f.desc, f.type === 'date' ? 'YYYY-MM-DD' : null, f.min != null ? `${f.min}-${f.max}` : null].filter(Boolean).join(' ');
     if (d) p.description = d;

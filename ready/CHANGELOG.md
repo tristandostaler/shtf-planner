@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.10.0
+
+- **Make the app your own** with the new **Customize** page (in the menu under Tools, and linked from Settings and the Supplies page). Every change can be undone.
+- **Your own dropdown values.** Add, rename, reorder or remove supply categories, battery types, document categories, scenario categories, contact roles and meeting point kinds. Renaming moves every record that used the old name; removing a value in use asks where to move those records. Supply and document categories can have their own emoji.
+- **Supply categories choose what they count toward.** A category can add to your water, food, fuel or battery totals, so a new "Freeze-dried" category can count toward food days just like "Food" does. The add form shows the calories, liters or battery-type fields to match.
+- **Defaults for new records.** Pick what new supplies, devices, tasks and the rest start with, for example storage location "Pantry" or unit "cans". The add forms open already filled in.
+- **Edit the kit and scenario templates.** Change the items of the built-in go-bag, car kit and other templates, or the steps of a scenario plan; hide the ones you don't need; reset a changed one to the original; or make your own. **Save as template** on a list or scenario turns it into a template for next time. Lists and scenarios you already made are not changed.
+- **Suggest with AI** in every add and edit form fills the empty fields from what you typed (for example calories per unit and a sensible target for "Canned chili"). Suggested fields are marked so you can check them before saving. It never guesses dates, prices or how much you own.
+- The assistant can make all of these changes too: ask it to add a category, set your usual storage location, or improve a kit template.
+
 ## 1.9.0
 
 - **Medications are a list with how much you have** (Household page). Each member card now lists their medications. **Add** one with its dose, the quantity on hand (tablets, mL, pens…), how many are taken per day and an optional expiry date. Ready shows how many **days of supply** each one gives, in green when it covers your self-sufficiency goal, yellow when it falls short and red under a week.

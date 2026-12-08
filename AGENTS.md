@@ -30,7 +30,8 @@ Several changes in one session can share one version bump; bump once before the 
 | `server/schema.mjs` | Collections and their fields, and the `SETTINGS` keys with defaults. Tables and columns are created/added from this automatically (`server/db.mjs`); there are no migration files |
 | `server/crud.mjs` | Generic create/update/delete with validation and a changelog for undo (`ctx = { source, batch }`) |
 | `server/calc.mjs` | Readiness scores, needs (water/food/batteries/fuel/cash), shortfalls, alerts |
-| `server/templates.mjs` | Scenario, kit and bundle templates |
+| `server/templates.mjs` | Scenario, kit and bundle templates; household templates (`custom_templates`) replace, hide or add to the built-in kit and scenario ones |
+| `server/choices.mjs` | Household-editable dropdown values (`choices` setting) and defaults for new records (`field_defaults`), copied onto `collections` in memory after every settings change |
 | `server/ai/agent.mjs` | The assistant loop: system prompt, history, photos/documents, tool calls, model choice |
 | `server/ai/tools.mjs` | Tool definitions the model sees and their implementations |
 | `server/vault.mjs` | Document vault: sealed-box encryption (X25519 + AES-GCM, private key wrapped by the scrypt-derived vault password), unlock tokens, files table `vault_files`, many-to-many `vault_links` to checklist documents; content in `vault_chunks` (format 2, chunked AES-GCM) |
@@ -79,6 +80,7 @@ Use a throwaway `DATA_DIR` for manual testing; the default `./data/ready.db` is 
 - **New setting:** add it to `SETTINGS` in `server/schema.mjs` (with type and default). Then expose it on the
   Settings page (`client/src/pages/Settings.tsx`; `SettingField` from `pages/Household.tsx` handles text, number and
   select) so users can find it. Settings that belong to one page can also be edited there.
+- **Dropdown values can change at runtime.** Supply categories, battery types and the other groups in `CHOICE_GROUPS` (`server/choices.mjs`) are edited by the household. Never compare against a hard-coded category: use `countsAs()` / `effective()` (server) or `countsAs()` / `choiceIcon()` (`client/src/lib/choices.ts`). Built-in starter content goes through `fitChoices()` in `templates.mjs`.
 - **New collection field:** add it to `collections` in `server/schema.mjs`. The column is added on next start, and the
   assistant learns it automatically through `schemaSummary()`.
 - **Undo:** every write goes through `crud` with a `batch` id. Keep it that way, so a user edit or a whole assistant

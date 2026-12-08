@@ -20,6 +20,7 @@ A self-hosted planner for getting a household ready for anything from a weekend 
 | **Shopping** | Generated from shortfalls in one tap |
 | **Print binder** | A printable paper copy of the whole plan with a quick-reference page |
 | **Activity & undo** | Every change, by you or by the assistant, can be undone; a whole assistant turn undoes as one step |
+| **Customize** | Your own supply categories (and what each counts toward: water, food, fuel, batteries), battery types, document and scenario categories and other dropdowns; defaults that pre-fill new records; editable kit and scenario templates, plus **Save as template**. **Suggest** in every form lets the assistant fill in the empty fields |
 
 Changes show up live on every open device. It installs as an app (PWA) and the last-loaded data stays readable offline.
 

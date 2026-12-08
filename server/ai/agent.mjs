@@ -4,6 +4,8 @@ import { readiness } from '../calc.mjs';
 import { streamChat } from '../deepseek/chat.mjs';
 import { listModels } from '../deepseek/auth.mjs';
 import { toolDefs, runTool, schemaSummary } from './tools.mjs';
+import { collections } from '../schema.mjs';
+import { defaultable } from '../choices.mjs';
 
 const MAX_STEPS = 16;
 const HISTORY_LIMIT = 60;
@@ -23,6 +25,7 @@ Rules:
 - Use realistic quantities sized to this household (members, target days, climate). Use the household's units (${s.units}) and currency (${s.currency}) when talking to the user; inventory volume_l is always liters per unit and calories_per_unit is kcal.
 - For food add calories_per_unit; for water/fuel add volume_l; for batteries set battery_type — this makes the readiness math work. Put stock in "inventory"; put packing/kit contents in "list_items".
 - Prescription and regular medications go in "medications", one row per medication under the member who takes it (member_id), with qty on hand, unit and per_day so days of supply can be worked out. Do not use the members.medications text field. Never invent doses or quantities: ask when you do not know them. Over-the-counter first-aid stock stays in "inventory".
+- The household can customize the app: dropdown values such as supply categories and battery types (customize_choices; a new supply category can count toward water, food, fuel or batteries), what new records start with (set_default_values), and the kit/checklist and scenario templates offered when creating lists and scenarios (get_template / save_template). Use these when they ask to change categories, defaults or templates, or to "remember" how they like things set up.
 - After making changes, reply with a short summary of what changed (counts, names). Offer to navigate when helpful.
 - Be practical, calm and concise. Prefer bullet points. Safety-critical advice (CO poisoning, floodwater, medication) must be correct; tell users to follow official guidance.
 - Photos: the user may attach photos of what they have (pantry shelves, gear, batteries, medicine, documents, a go-bag's contents). When they do:
@@ -112,6 +115,7 @@ const TOOL_LABELS = {
   update_settings: 'Updating settings', calculate_needs: 'Calculating needs', get_shortfalls: 'Finding shortfalls',
   add_shortfalls_to_shopping_list: 'Adding to shopping list', list_templates: 'Browsing templates', apply_template: 'Applying template', navigate: 'Opening page',
   read_attached_document: 'Reading document', web_search: 'Searching the web', web_fetch: 'Reading web page',
+  get_template: 'Opening template', save_template: 'Saving template', customize_choices: 'Customizing choices', set_default_values: 'Setting defaults',
 };
 
 export function toolLabel(name, args) {
@@ -259,4 +263,49 @@ export async function runTurn({ chatId, text, images = [], documents = [], pageC
 export function chatMessagesForClient(chatId) {
   return getDb().prepare('SELECT id, role, content, reasoning, tool_calls, tool_call_id, batch, meta, created_at FROM chat_messages WHERE chat_id = ? ORDER BY id').all(chatId)
     .map((m) => ({ ...m, tool_calls: m.tool_calls ? JSON.parse(m.tool_calls) : null, meta: m.meta ? JSON.parse(m.meta) : null }));
+}
+
+// Fields the model cannot know for this household: left for the user.
+const PERSONAL = new Set(['qty', 'location', 'owner', 'assignee', 'who', 'phone', 'alt_phone', 'email', 'address', 'cost_per_unit', 'checked', 'done', 'printed', 'copies', 'in_go_bag', 'digital_backup', 'charge_percent', 'level', 'amount', 'active', 'member_id', 'list_id', 'scenario_id']);
+
+/**
+ * One-shot form help: suggest values for the empty fields of a record being edited
+ * (e.g. calories per unit and a sensible target for "Canned chili"). Nothing is saved here.
+ */
+export async function suggestFields({ collection, draft = {}, fields } = {}) {
+  const def = collections[collection];
+  if (!def) throw Object.assign(new Error(`Unknown collection "${collection}"`), { status: 400 });
+  const empty = (v) => v == null || v === '';
+  const wanted = (fields || Object.keys(def.fields)).filter((k) => defaultable(collection, k) && !PERSONAL.has(k) && def.fields[k].type !== 'date' && empty(draft[k]));
+  const known = Object.fromEntries(Object.entries(draft).filter(([k, v]) => def.fields[k] && !empty(v) && def.fields[k].type !== 'json'));
+  if (!wanted.length) return { values: {} };
+  if (!Object.keys(known).length) throw Object.assign(new Error('Type a name first, then ask for suggestions.'), { status: 400 });
+  const s = crud.getSettings();
+  const models = await listModels();
+  const model = s.ai_model && models.includes(s.ai_model) ? s.ai_model : s.ai_model || models[0];
+  const spec = wanted.map((k) => {
+    const f = def.fields[k];
+    return `- ${k}: ${f.type === 'enum' ? `one of ${f.values.map((v) => JSON.stringify(v)).join(', ')}` : f.type}${f.desc ? ` — ${f.desc}` : ''}`;
+  }).join('\n');
+  const messages = [
+    { role: 'system', content: `You fill in forms in an emergency-preparedness planning app. The record is in the "${collection}" collection (${def.label}: ${def.desc}).
+Suggest realistic values for these empty fields only:
+${spec}
+Household: ${s.units} units (but volume_l is always liters per unit and calories_per_unit is kcal per unit), currency ${s.currency}, climate ${s.climate}, self-sufficiency goal ${s.target_days} days.
+Leave out any field you cannot reasonably infer from what is known. Never invent people, places, dates or prices.
+Reply with one JSON object and nothing else.` },
+    { role: 'user', content: JSON.stringify(known) },
+  ];
+  let content = '';
+  for await (const ev of streamChat({ model, messages })) if (ev.type === 'final') content = ev.content || '';
+  const json = content.slice(content.indexOf('{'), content.lastIndexOf('}') + 1);
+  let raw = {};
+  try { raw = JSON.parse(json); } catch { throw Object.assign(new Error('The assistant did not return usable suggestions. Try again.'), { status: 502 }); }
+  const values = {};
+  for (const k of wanted) {
+    if (empty(raw[k])) continue;
+    try { values[k] = crud.coerce(collection, { [k]: raw[k] }, { partial: true })[k]; } catch {}
+    if (def.fields[k].type === 'bool' && k in values) values[k] = !!values[k];
+  }
+  return { values, model };
 }

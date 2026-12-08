@@ -114,7 +114,7 @@ export default function Onboarding() {
             <div className="col" style={{ gap: 16 }}>
               <div><h1>What are you preparing for?</h1><p className="muted mt-8">Pick the scenarios that matter where you live. Each comes with a before / during / after action plan.</p></div>
               <div className="grid c2" style={{ gap: 8 }}>
-                {meta.templates.scenarios.map((t: any) => <Pick key={t.key} on={scen.has(t.key)} onClick={() => toggle(scen, setScen, t.key)} icon={t.icon} title={t.name} sub={t.description} />)}
+                {meta.templates.scenarios.filter((t: any) => !t.hidden).map((t: any) => <Pick key={t.key} on={scen.has(t.key)} onClick={() => toggle(scen, setScen, t.key)} icon={t.icon} title={t.name} sub={t.description} />)}
               </div>
             </div>
           )}
@@ -123,7 +123,7 @@ export default function Onboarding() {
               <div><h1>Kits & checklists</h1><p className="muted mt-8">Starter lists you can check off as you pack. Everything is editable.</p></div>
               <Pick on={perPersonBag} onClick={() => setPerPersonBag(!perPersonBag)} icon="🎒" title={`72-hour go-bag for each person (${people.length})`} sub="The single most important kit." />
               <div className="grid c2" style={{ gap: 8 }}>
-                {meta.templates.lists.filter((t: any) => t.key !== 'bob72' && (t.key !== 'pet' || hasPets) && (t.key !== 'baby' || hasInfant)).map((t: any) => <Pick key={t.key} on={lists.has(t.key) || (t.key === 'pet' && hasPets) || (t.key === 'baby' && hasInfant)} onClick={() => toggle(lists, setLists, t.key)} icon={t.icon} title={t.name} sub={`${t.items} items`} />)}
+                {meta.templates.lists.filter((t: any) => !t.hidden && t.key !== 'bob72' && (t.key !== 'pet' || hasPets) && (t.key !== 'baby' || hasInfant)).map((t: any) => <Pick key={t.key} on={lists.has(t.key) || (t.key === 'pet' && hasPets) || (t.key === 'baby' && hasInfant)} onClick={() => toggle(lists, setLists, t.key)} icon={t.icon} title={t.name} sub={`${t.items} items`} />)}
               </div>
               <h3 className="mt-8">Also set up</h3>
               <div className="grid c2" style={{ gap: 8 }}>

@@ -40,6 +40,11 @@ export function addDays(date, n) {
 
 export function newBatch() { return randomUUID(); }
 
+/** Per-collection hooks that check and tidy a record after field coercion: (row, before) => row. Registered by other modules. */
+export const normalizers = {};
+
+const toSql = (v) => (typeof v === 'boolean' ? (v ? 1 : 0) : v && typeof v === 'object' ? JSON.stringify(v) : v ?? null);
+
 function col(name) {
   const c = collections[name];
   if (!c) throw new ValidationError(`Unknown collection "${name}". Valid: ${Object.keys(collections).join(', ')}`);
@@ -70,6 +75,12 @@ function coerceValue(field, f, v) {
       if (!/^\d{4}-\d{2}-\d{2}$/.test(s) || Number.isNaN(Date.parse(s))) throw new ValidationError(`${field} must be a date YYYY-MM-DD`);
       return s;
     }
+    case 'json': {
+      let o = v;
+      if (typeof v === 'string') { try { o = JSON.parse(v); } catch { throw new ValidationError(`${field} must be JSON`); } }
+      if (!o || typeof o !== 'object') throw new ValidationError(`${field} must be an object or array`);
+      return o;
+    }
     case 'enum': {
       const s = String(v).trim();
       const hit = f.values.find((x) => x.toLowerCase() === s.toLowerCase());
@@ -92,7 +103,7 @@ export function coerce(name, data, { partial = false } = {}) {
       v = f.default !== undefined ? coerceValue(k, f, f.default) : null;
     }
     if (f.required && (v === null || v === '') ) throw new ValidationError(`${c.label}: "${k}" is required`);
-    out[k] = v;
+    out[k] = f.type === 'json' && v != null ? JSON.stringify(v) : v;
   }
   return out;
 }
@@ -101,7 +112,10 @@ export function rowOut(name, row) {
   if (!row) return row;
   const c = collections[name];
   const o = { ...row };
-  for (const [k, f] of Object.entries(c.fields)) if (f.type === 'bool') o[k] = !!o[k];
+  for (const [k, f] of Object.entries(c.fields)) {
+    if (f.type === 'bool') o[k] = !!o[k];
+    else if (f.type === 'json' && typeof o[k] === 'string') { try { o[k] = JSON.parse(o[k]); } catch { o[k] = null; } }
+  }
   return o;
 }
 
@@ -172,7 +186,8 @@ function nextSort(name, data) {
 
 export function create(name, data, ctx = { source: 'user', batch: newBatch() }) {
   return tx(() => {
-    const row = coerce(name, data);
+    let row = coerce(name, data);
+    if (normalizers[name]) row = normalizers[name](row, null);
     checkParent(name, row);
     if (collections[name].fields.sort) row.sort = nextSort(name, row);
     if (data.id != null && ctx.restore) row.id = Number(data.id);
@@ -188,7 +203,8 @@ export function create(name, data, ctx = { source: 'user', batch: newBatch() }) 
 export function update(name, id, changes, ctx = { source: 'user', batch: newBatch() }) {
   return tx(() => {
     const before = get(name, id);
-    const patch = coerce(name, changes, { partial: true });
+    let patch = coerce(name, changes, { partial: true });
+    if (normalizers[name]) patch = normalizers[name](patch, before);
     // Recurring tasks: completing one reschedules it instead of closing it.
     if (name === 'tasks' && patch.done === 1 && !before.done) {
       const interval = patch.interval_days ?? before.interval_days;
@@ -300,11 +316,11 @@ export function undoBatch(batch) {
       else if (e.op === 'update' && exists) {
         const fields = Object.keys(collections[e.collection].fields);
         getDb().prepare(`UPDATE ${e.collection} SET ${fields.map((k) => `${k} = ?`).join(', ')} WHERE id = ?`)
-          .run(...fields.map((k) => (typeof before[k] === 'boolean' ? (before[k] ? 1 : 0) : before[k] ?? null)), e.record_id);
+          .run(...fields.map((k) => toSql(before[k])), e.record_id);
       } else if (e.op === 'delete' && !exists) {
         const keys = ['id', 'created_at', ...Object.keys(collections[e.collection].fields)];
         getDb().prepare(`INSERT INTO ${e.collection} (${keys.join(',')}) VALUES (${keys.map(() => '?').join(',')})`)
-          .run(...keys.map((k) => (typeof before[k] === 'boolean' ? (before[k] ? 1 : 0) : before[k] ?? null)));
+          .run(...keys.map((k) => toSql(before[k])));
       }
     }
     getDb().prepare('UPDATE changelog SET undone = 1 WHERE batch = ?').run(batch);

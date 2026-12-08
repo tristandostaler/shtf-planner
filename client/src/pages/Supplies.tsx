@@ -1,25 +1,28 @@
 import { useMemo, useRef, useState } from 'react';
-import { useSearchParams } from 'react-router-dom';
-import { Plus, Package, Download, Sparkles, MapPin, CalendarClock, Camera, Loader2 } from 'lucide-react';
+import { Link, useSearchParams } from 'react-router-dom';
+import { Plus, Package, Download, Sparkles, MapPin, CalendarClock, Camera, Loader2, SlidersHorizontal } from 'lucide-react';
 import { photosToDataUrls } from '../lib/photos';
 import { useRows, useSettings, useDashboard, updateRow, refresh, useMeta } from '../lib/store';
 import { api, uid } from '../lib/api';
 import { PageHead, Empty, SearchBox, Stepper, Bar, PrioDot, toast, toastError, useMedia } from '../components/ui';
 import { RecordForm } from '../components/RecordForm';
-import { CATEGORY_EMOJI, expiryBadge, fmtNum, fmtVolume, groupBy, daysUntil, fmtKcal, scoreBar } from '../lib/format';
+import { expiryBadge, fmtNum, fmtVolume, groupBy, daysUntil, fmtKcal, scoreBar } from '../lib/format';
 import { askAssistant, usePageContext, useAiOpen } from '../App';
+import { countsAs, useChoiceIcon } from '../lib/choices';
 
 const FIELDS = ['name', 'category', 'qty', 'unit', 'target_qty', 'calories_per_unit', 'volume_l', 'battery_type', 'location', 'expiry_date', 'purchased_date', 'cost_per_unit', 'priority', 'notes'];
 export const inventoryVisible = (k: string, d: any) => {
-  if (k === 'calories_per_unit') return ['Food', 'Baby', 'Pets'].includes(d.category);
-  if (k === 'volume_l') return ['Water', 'Fuel'].includes(d.category);
-  if (k === 'battery_type') return d.category === 'Batteries';
+  const as = countsAs(d.category);
+  if (k === 'calories_per_unit') return as === 'food' || d.category === 'Pets' || !!d.calories_per_unit;
+  if (k === 'volume_l') return as === 'water' || as === 'fuel' || !!d.volume_l;
+  if (k === 'battery_type') return as === 'batteries' || !!d.battery_type;
   return true;
 };
 
 export default function Supplies() {
   const items = useRows('inventory');
   const meta = useMeta();
+  const icon = useChoiceIcon('inventory_category');
   const s = useSettings();
   const dash = useDashboard();
   const [params, setParams] = useSearchParams();
@@ -74,7 +77,8 @@ export default function Supplies() {
           <input ref={photoRef} type="file" accept="image/*" multiple hidden onChange={(e) => { scanPhotos(e.target.files); e.target.value = ''; }} />
           <button className="btn" onClick={() => photoRef.current?.click()} disabled={scanning} title="Take or pick photos; the assistant identifies the items and adds them">{scanning ? <Loader2 size={16} className="spin" /> : <Camera size={16} />} Scan photo</button>
           <button className="btn" onClick={() => askAssistant('Look at my supplies inventory. What important items am I missing for my household and scenarios? Add them with sensible targets.')}><Sparkles size={16} /> Find gaps</button>
-          <button className="btn primary" onClick={() => setEdit({ category: cat !== 'All' ? cat : 'Food' })}><Plus size={16} /> Add item</button>
+          <Link className="btn icon hide-mobile" to="/customize#choices" aria-label="Edit categories and defaults" title="Edit categories and defaults"><SlidersHorizontal size={16} /></Link>
+          <button className="btn primary" onClick={() => setEdit(cat !== 'All' ? { category: cat } : {})}><Plus size={16} /> Add item</button>
         </>} />
 
       {n && (
@@ -91,7 +95,7 @@ export default function Supplies() {
       </div>
       <div className="chips" style={{ marginBottom: 16 }}>
         <button className={`chip ${cat === 'All' ? 'on' : ''}`} onClick={() => setCat('All')}>All <span className="n">{items.length}</span></button>
-        {cats.filter((c) => counts[c]).map((c) => <button key={c} className={`chip ${cat === c ? 'on' : ''}`} onClick={() => setCat(c)}>{CATEGORY_EMOJI[c]} {c} <span className="n">{counts[c]}</span></button>)}
+        {cats.filter((c) => counts[c]).map((c) => <button key={c} className={`chip ${cat === c ? 'on' : ''}`} onClick={() => setCat(c)}>{icon(c)} {c} <span className="n">{counts[c]}</span></button>)}
       </div>
 
       {items.length === 0 ? (
@@ -102,7 +106,7 @@ export default function Supplies() {
         <div className="card flush">
           {[...groups.entries()].map(([g, rows]) => (
             <div key={g}>
-              <div className="group-head">{CATEGORY_EMOJI[g]} {g}<span className="n">{rows.length} items</span></div>
+              <div className="group-head">{icon(g)} {g}<span className="n">{rows.length} items</span></div>
               {mobile ? rows.map((i: any) => {
                 const exp = expiryBadge(i.expiry_date);
                 return (

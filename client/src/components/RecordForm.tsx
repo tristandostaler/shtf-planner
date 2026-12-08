@@ -1,5 +1,6 @@
 import { useMemo, useState } from 'react';
-import { Trash2 } from 'lucide-react';
+import { Trash2, Sparkles, Loader2 } from 'lucide-react';
+import { api } from '../lib/api';
 import { Modal, Switch, toast, toastError, confirmDialog } from './ui';
 import { createRow, updateRow, deleteRow, useMeta } from '../lib/store';
 
@@ -16,7 +17,8 @@ const LABELS: Record<string, string> = {
   runtime_hours: 'Runtime per set (hours)', per_day: 'Taken per day', medications: 'Medications (old note)', hours_per_day: 'Use per day (hours)', last_checked: 'Last inspected', why: 'Why it matters',
 };
 export const humanize = (k: string) => LABELS[k] || k.replace(/_/g, ' ').replace(/^./, (c) => c.toUpperCase());
-const pretty = (v: string) => v.replace(/[-_]/g, ' ').replace(/^./, (c) => c.toUpperCase());
+// Built-in machine values (out-of-area, shelter-in-place) read better spaced out; the household's own values are shown as typed.
+const pretty = (v: string) => (/[A-Z]/.test(v) ? v : v.replace(/[-_]/g, ' ').replace(/^./, (c) => c.toUpperCase()));
 const FULL = new Set(['text']);
 
 export function RecordForm({ collection, record, fields, title, onClose, onSaved, visible, defaults = {}, hints = {} }: {
@@ -59,6 +61,25 @@ export function RecordForm({ collection, record, fields, title, onClose, onSaved
     }
   };
 
+  // Ask the assistant to fill the empty fields from what is already typed (e.g. calories for "Canned chili").
+  const [suggesting, setSuggesting] = useState(false);
+  const [suggested, setSuggested] = useState<Set<string>>(new Set());
+  const suggest = async () => {
+    setSuggesting(true);
+    try {
+      const shown = keys.filter((k) => !visible || visible(k, draft) || ['calories_per_unit', 'volume_l', 'battery_type'].includes(k));
+      const { values } = await api('/ai/fill', { body: { collection, draft, fields: shown } });
+      const n = Object.keys(values).length;
+      if (!n) toast('No suggestions for the empty fields');
+      else {
+        setDraft((d: any) => ({ ...d, ...values }));
+        setSuggested(new Set(Object.keys(values)));
+        toast(`Filled ${n} field${n === 1 ? '' : 's'}: check them, then save`);
+      }
+    } catch (e) { toastError(e); }
+    setSuggesting(false);
+  };
+
   const remove = async () => {
     const name = record.name || record.title || record.text || record.location;
     if (!(await confirmDialog(`Delete "${name}"?`, { danger: true, ok: 'Delete', detail: def.parent ? undefined : 'You can undo this right after.' }))) return;
@@ -68,6 +89,9 @@ export function RecordForm({ collection, record, fields, title, onClose, onSaved
   return (
     <Modal title={title || `${isNew ? 'New' : 'Edit'} ${def.label.replace(/s$/, '').toLowerCase()}`} onClose={onClose} footer={<>
       {!isNew && <button className="btn ghost danger" onClick={remove} style={{ marginRight: 'auto' }}><Trash2 size={16} /> Delete</button>}
+      <button className="btn ghost" onClick={suggest} disabled={suggesting} title="Ask the assistant to fill in the empty fields from what you typed" style={isNew ? { marginRight: 'auto' } : undefined}>
+        {suggesting ? <Loader2 size={16} className="spin" /> : <Sparkles size={16} />} Suggest
+      </button>
       <button className="btn ghost" onClick={onClose}>Cancel</button>
       <button className="btn primary" onClick={() => save()} disabled={busy}>{isNew ? 'Add' : 'Save'}</button>
     </>}>
@@ -88,7 +112,7 @@ export function RecordForm({ collection, record, fields, title, onClose, onSaved
           }
           return (
             <div key={k} className={`field ${FULL.has(f.type) || k === 'name' || k === 'title' || k === 'text' ? 'full' : ''}`}>
-              <label htmlFor={id}>{humanize(k)}{f.required && ' *'}</label>
+              <label htmlFor={id}>{humanize(k)}{f.required && ' *'}{suggested.has(k) && <span className="badge accent" style={{ marginLeft: 6 }}>suggested</span>}</label>
               {f.type === 'enum' ? (
                 <select id={id} className="select" value={v} onChange={(e) => set(k, e.target.value)}>
                   {(f.default === undefined || !f.required) && <option value="">—</option>}

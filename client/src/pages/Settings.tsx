@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { Settings as SettingsIcon, LogOut, KeyRound, ExternalLink, Download, Upload, RotateCcw, Wallet, Sparkles, Loader2, ShieldCheck, Trash2, Target, Home, Zap, Radio } from 'lucide-react';
+import { Settings as SettingsIcon, LogOut, KeyRound, ExternalLink, Download, Upload, RotateCcw, Wallet, Sparkles, Loader2, ShieldCheck, Trash2, Target, Home, Zap, Radio, SlidersHorizontal } from 'lucide-react';
 import { useSettings, saveSettings, bootstrap } from '../lib/store';
 import { api } from '../lib/api';
 import { PageHead, Seg, Switch, toast, toastError, confirmDialog } from '../components/ui';
@@ -220,6 +220,10 @@ export default function SettingsPage() {
     <div className="page">
       <PageHead eyebrow={<><SettingsIcon size={14} /> Tools</>} title="Settings" />
       <div className="col" style={{ gap: 16, maxWidth: 820 }}>
+        <Link to="/customize" className="card link row" style={{ gap: 14 }}>
+          <div className="icon-tile"><SlidersHorizontal size={18} /></div>
+          <div className="grow"><div className="strong">Customize categories, defaults and templates</div><div className="small muted">Your own supply categories and dropdown values, what new records start with, and the kit and scenario templates.</div></div>
+        </Link>
         <div className="card col" id="plan" style={{ gap: 14 }}>
           <h2><Target size={18} style={{ verticalAlign: -3 }} /> Goals</h2>
           <div className="form-grid">

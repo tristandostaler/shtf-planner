@@ -47,8 +47,14 @@ export function refreshDashboard() {
   }, 60);
 }
 
+/** Re-read the schema: dropdown values, defaults and the template catalog follow settings and custom templates. */
+export async function refreshMeta() {
+  try { set({ meta: await api('/meta') }); } catch {}
+}
+
 export async function refresh(names: string[]) {
   const wanted = names.includes('templates') ? Object.keys(state.data) : names;
+  if (names.some((n) => ['settings', 'custom_templates', 'templates'].includes(n))) refreshMeta();
   await Promise.all(wanted.map(async (n) => {
     if (n === 'settings') { set({ settings: await api('/settings') }); return; }
     if (n === 'vault') { await loadVault(); return; }
@@ -125,6 +131,7 @@ export async function saveSettings(changes: Record<string, any>, batch = uid()) 
   set({ settings: { ...state.settings, ...changes } });
   const s = await api('/settings', { method: 'PATCH', body: changes, batch });
   set({ settings: s });
+  refreshMeta();
   refreshDashboard();
   return { batch };
 }

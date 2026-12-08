@@ -6,10 +6,11 @@ import { openDb, getDb, tx, getSecret, setSecret } from './db.mjs';
 import { collections, COLLECTION_NAMES, SETTINGS } from './schema.mjs';
 import * as crud from './crud.mjs';
 import { readiness, alerts, shortfalls, scenarioReadiness, computeNeeds, KIND_DEFAULTS } from './calc.mjs';
-import { templateCatalog, applyTemplate, applyScenario, applyList, BUNDLES, LIST_TEMPLATES } from './templates.mjs';
+import { templateCatalog, applyTemplate, applyScenario, applyList, BUNDLES, templateContent, saveTemplate } from './templates.mjs';
+import { applyCustomizations, choicesMeta, editChoices, setDefaults, COUNTS } from './choices.mjs';
 import { addShortfallsToShopping } from './shopping.mjs';
 import * as ds from './deepseek/auth.mjs';
-import { runTurn, chatMessagesForClient, storeImages, storeDocuments } from './ai/agent.mjs';
+import { runTurn, chatMessagesForClient, storeImages, storeDocuments, suggestFields } from './ai/agent.mjs';
 import * as vault from './vault.mjs';
 import * as gdrive from './gdrive.mjs';
 
@@ -31,6 +32,7 @@ function basePath(req) {
 const DIST = resolve(new URL('../dist', import.meta.url).pathname);
 
 openDb();
+applyCustomizations();
 
 const app = express();
 app.disable('x-powered-by');
@@ -87,7 +89,11 @@ app.post('/api/session', wrap(async (req, res) => {
 app.use('/api', (req, res, next) => (authed(req) ? next() : res.status(401).json({ error: 'Passcode required', code: 'PASSCODE' })));
 
 // ---------------- data ----------------
-app.get('/api/meta', (req, res) => res.json({ collections, settings: SETTINGS, kindDefaults: KIND_DEFAULTS, templates: templateCatalog() }));
+app.get('/api/meta', wrap(() => ({ collections, settings: SETTINGS, kindDefaults: KIND_DEFAULTS, templates: templateCatalog({ includeHidden: true }), choices: choicesMeta(), counts: COUNTS })));
+
+// Household customizations: dropdown values, pre-filled defaults (see server/choices.mjs).
+app.post('/api/choices/:group', wrap((req) => { const ctx = userCtx(req); return { ...editChoices(req.params.group, req.body || {}, ctx), batch: ctx.batch }; }));
+app.put('/api/defaults/:collection', wrap((req) => { const ctx = userCtx(req); return { defaults: setDefaults(req.params.collection, req.body || {}, ctx), batch: ctx.batch }; }));
 
 app.get('/api/bootstrap', wrap(() => {
   const data = {};
@@ -120,7 +126,9 @@ app.get('/api/needs', wrap((req) => computeNeeds(req.query.days)));
 app.get('/api/shortfalls', wrap(() => shortfalls()));
 app.post('/api/shopping/from-shortfalls', wrap((req) => { const ctx = userCtx(req); return { ...addShortfallsToShopping(ctx), batch: ctx.batch }; }));
 
-app.get('/api/templates', (req, res) => res.json(templateCatalog()));
+app.get('/api/templates', (req, res) => res.json(templateCatalog({ includeHidden: true })));
+app.get('/api/templates/:type/:key', wrap((req) => templateContent(req.params.type, req.params.key)));
+app.post('/api/templates/save', wrap((req) => { const ctx = userCtx(req); return { template: tx(() => saveTemplate(req.body || {}, ctx)), batch: ctx.batch }; }));
 app.post('/api/templates/apply', wrap((req) => {
   const ctx = userCtx(req);
   return tx(() => ({ ...applyTemplate(req.body.type, req.body.key, ctx, req.body.overrides || {}), batch: ctx.batch }));
@@ -138,8 +146,9 @@ app.post('/api/onboarding', wrap((req) => {
     for (const m of b.members || []) if (m?.name) crud.create('members', m, ctx);
     for (const key of b.scenarios || []) applyScenario(key, ctx);
     for (const l of b.lists || []) {
-      if (!LIST_TEMPLATES[l.key]) continue;
-      applyList(l.key, ctx, l.owner ? { name: `${LIST_TEMPLATES[l.key].name} — ${l.owner}`, owner: l.owner } : {});
+      let t;
+      try { t = templateContent('list', l.key); } catch { continue; }
+      applyList(l.key, ctx, l.owner ? { name: `${t.name} — ${l.owner}`, owner: l.owner } : {});
     }
     for (const key of b.bundles || []) BUNDLES[key]?.apply(ctx);
     crud.setSettings({ onboarded: true }, ctx);
@@ -171,11 +180,12 @@ app.post('/api/import', wrap((req) => {
   const ctx = { source: 'import', batch: crud.newBatch(), silent: true, restore: true };
   tx(() => {
     for (const n of COLLECTION_NAMES) getDb().exec(`DELETE FROM ${n}`);
+    // settings first: the household's own dropdown values must be known before records are checked
+    crud.setSettings(Object.fromEntries(Object.entries(b.settings || {}).filter(([k]) => SETTINGS[k])), ctx);
+    applyCustomizations();
     // parents first so children validate
     const order = [...COLLECTION_NAMES].sort((a, b2) => (collections[a].parent ? 1 : 0) - (collections[b2].parent ? 1 : 0));
     for (const n of order) for (const r of b.data[n] || []) crud.create(n, r, ctx);
-    const s = Object.fromEntries(Object.entries(b.settings || {}).filter(([k]) => SETTINGS[k]));
-    crud.setSettings(s, ctx);
     getDb().exec('DELETE FROM changelog');
   });
   crud.bus.emit('change', { collections: [...COLLECTION_NAMES, 'settings'], source: 'import' });
@@ -279,6 +289,7 @@ app.post('/api/ai/login/start', wrap((req) => ds.startSignIn({ callbackOrigin: r
 app.post('/api/ai/login/complete', wrap((req) => ds.completeSignInFromUrl(req.body?.url)));
 app.post('/api/ai/login/cancel', wrap(() => { ds.cancelSignIn(); return { ok: true }; }));
 app.post('/api/ai/logout', wrap(async () => { await ds.signOut(); return { ok: true }; }));
+app.post('/api/ai/fill', wrap((req) => suggestFields(req.body || {})));
 app.put('/api/ai/api-key', wrap((req) => { ds.setApiKey(req.body?.key); return ds.status(); }));
 app.delete('/api/ai/api-key', wrap(() => { ds.setApiKey(''); return ds.status(); }));
 app.put('/api/ai/preference', wrap((req) => { ds.setAuthPreference(req.body?.preference); return ds.status(); }));

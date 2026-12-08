@@ -1,7 +1,28 @@
 // Curated starter content. Sources of inspiration: FEMA/Ready.gov kit lists, Red Cross,
 // MSB "If crisis or war comes", community prepper checklists (BugOutBag, HomePrep, Tik).
-import { create, list, today, addDays } from './crud.mjs';
+import { create, update, list, get, today, addDays, coerce, normalizers, ValidationError } from './crud.mjs';
 import { householdProfile, L_PER_GAL } from './calc.mjs';
+import { collections } from './schema.mjs';
+import { effective, CHOICE_GROUPS } from './choices.mjs';
+
+/**
+ * Built-in starter content uses the built-in dropdown values. When the household renamed or removed one,
+ * use its counterpart (a supply category that counts the same way) or the field's default instead of failing.
+ */
+function fitChoices(collection, data) {
+  const out = { ...data };
+  for (const [k, f] of Object.entries(collections[collection].fields)) {
+    if (f.type !== 'enum' || out[k] == null || f.values.some((v) => v.toLowerCase() === String(out[k]).toLowerCase())) continue;
+    let alt;
+    if (collection === 'inventory' && k === 'category') {
+      const kind = CHOICE_GROUPS.inventory_category.builtinCounts[out[k]];
+      const { counts } = effective('inventory_category');
+      alt = kind && f.values.find((v) => counts[v] === kind);
+    }
+    if (alt) out[k] = alt; else delete out[k];
+  }
+  return out;
+}
 
 const P = (text, priority = 'normal') => ({ text, priority });
 
@@ -317,19 +338,97 @@ const DEVICE_TEMPLATES = [
 
 // ---------- appliers ----------
 
+// ---------- household templates (custom_templates) ----------
+
+const LIST_ITEM_KEYS = ['name', 'qty', 'unit', 'category', 'priority', 'notes'];
+const SCENARIO_KEYS = ['category', 'likelihood', 'impact', 'duration_days', 'strategy', 'triggers'];
+const PHASES = ['prepare', 'trigger', 'during', 'after'];
+const pick = (o, keys) => Object.fromEntries(keys.filter((k) => o[k] != null && o[k] !== '').map((k) => [k, o[k]]));
+
+/** Check and tidy a template's content so applying it later cannot fail. */
+export function normalizeTemplateData(type, data) {
+  if (data == null) return null;
+  if (type === 'list') {
+    const items = (Array.isArray(data) ? data : data.items || []).filter((i) => i && String(i.name || '').trim());
+    const kind = ['kit', 'checklist', 'packing', 'other'].includes(data.kind) ? data.kind : 'kit';
+    return { kind, items: items.map((i) => pick(coerce('list_items', { ...pick(i, LIST_ITEM_KEYS), list_id: 0 }), LIST_ITEM_KEYS)).map((i) => (i.priority === 'normal' ? (({ priority, ...r }) => r)(i) : i)) };
+  }
+  const fields = pick(coerce('scenarios', { name: 'x', ...pick(data, SCENARIO_KEYS) }, { partial: true }), SCENARIO_KEYS);
+  const steps = {};
+  for (const ph of PHASES) {
+    const arr = (data.steps?.[ph] || []).map((st) => (typeof st === 'string' ? { text: st } : st)).filter((st) => st && String(st.text || '').trim());
+    if (arr.length) steps[ph] = arr.map((st) => pick(coerce('scenario_steps', { scenario_id: 0, phase: ph, text: st.text, priority: st.priority }), ['text', 'priority']));
+  }
+  return { ...fields, steps };
+}
+
+normalizers.custom_templates = (row, before) => {
+  const type = row.type || before?.type;
+  if (row.data !== undefined) row.data = row.data == null ? null : JSON.stringify(normalizeTemplateData(type, JSON.parse(row.data)));
+  if (row.base_key) {
+    const known = type === 'scenario' ? SCENARIO_TEMPLATES : LIST_TEMPLATES;
+    if (!known[row.base_key]) throw new ValidationError(`base_key "${row.base_key}" is not a built-in ${type} template. Valid: ${Object.keys(known).join(', ')}`);
+  }
+  return row;
+};
+
+const customRows = (type) => list('custom_templates', { filter: { type } });
+
+function builtinContent(type, key) {
+  if (type === 'scenario') {
+    const t = SCENARIO_TEMPLATES[key];
+    return t && { name: t.name, icon: t.icon, description: t.description, data: { ...pick(t, SCENARIO_KEYS), steps: t.steps } };
+  }
+  const t = LIST_TEMPLATES[key];
+  return t && { name: t.name, icon: t.icon, description: t.description, data: { kind: t.kind, items: t.items } };
+}
+
+/**
+ * Full content of a template: key is a built-in key (the household's replacement wins when there is one)
+ * or "custom:<id>". Returns { key, type, name, icon, description, data, builtin, custom_id, hidden }.
+ */
+export function templateContent(type, key) {
+  if (!['list', 'scenario'].includes(type)) throw new ValidationError('type must be list or scenario');
+  const m = /^custom:(\d+)$/.exec(String(key));
+  if (m) {
+    const r = get('custom_templates', Number(m[1]));
+    if (r.type !== type) throw new ValidationError(`Template ${key} is a ${r.type} template`);
+    if (r.base_key) return templateContent(type, r.base_key);
+    return { key, type, name: r.name, icon: r.icon, description: r.description, data: normalizeTemplateData(type, r.data || {}), builtin: false, custom_id: r.id, hidden: r.hidden };
+  }
+  const b = builtinContent(type, key);
+  if (!b) throw new ValidationError(`Unknown ${type} template "${key}"`);
+  const own = customRows(type).find((r) => r.base_key === key);
+  if (own?.data) return { key, type, name: own.name, icon: own.icon, description: own.description, data: normalizeTemplateData(type, own.data), builtin: true, customized: true, custom_id: own.id, hidden: own.hidden };
+  return { key, type, ...b, builtin: true, customized: false, custom_id: own?.id ?? null, hidden: !!own?.hidden };
+}
+
+/** Every template of a type, built-in ones first, with the household's changes applied. */
+function catalogFor(type, includeHidden) {
+  const builtins = Object.keys(type === 'scenario' ? SCENARIO_TEMPLATES : LIST_TEMPLATES);
+  const own = customRows(type).filter((r) => !r.base_key).map((r) => `custom:${r.id}`);
+  return [...builtins, ...own].map((k) => templateContent(type, k)).filter((t) => includeHidden || !t.hidden).map((t) => {
+    const base = { key: t.key, name: t.name, icon: t.icon, description: t.description, builtin: t.builtin, customized: !!t.customized, custom_id: t.custom_id, hidden: !!t.hidden };
+    return type === 'scenario'
+      ? { ...base, steps: Object.values(t.data.steps || {}).flat().length }
+      : { ...base, kind: t.data.kind, items: t.data.items.length };
+  });
+}
+
 export function applyScenario(key, ctx, overrides = {}) {
-  const t = SCENARIO_TEMPLATES[key];
-  if (!t) throw new Error(`Unknown scenario template "${key}"`);
-  const { steps, ...fields } = t;
-  const s = create('scenarios', { ...fields, ...overrides }, ctx);
-  for (const [phase, arr] of Object.entries(steps)) for (const st of arr) create('scenario_steps', { scenario_id: s.id, phase, ...st }, ctx);
+  const t0 = templateContent('scenario', key);
+  const { steps, ...rest } = t0.data;
+  const t = { name: t0.name, icon: t0.icon, description: t0.description, ...rest, steps: steps || {} };
+  const { steps: _s, ...fields } = t;
+  const s = create('scenarios', fitChoices('scenarios', { ...fields, ...overrides }), ctx);
+  for (const [phase, arr] of Object.entries(t.steps)) for (const st of arr) create('scenario_steps', { scenario_id: s.id, phase, ...st }, ctx);
   return s;
 }
 
 export function applyList(key, ctx, overrides = {}) {
-  const t = LIST_TEMPLATES[key];
-  if (!t) throw new Error(`Unknown list template "${key}"`);
-  const { items, ...fields } = t;
+  const t0 = templateContent('list', key);
+  const { items } = t0.data;
+  const fields = { name: t0.name, icon: t0.icon, description: t0.description, kind: t0.data.kind };
   const l = create('lists', { ...fields, ...overrides }, ctx);
   for (const it of items) create('list_items', { list_id: l.id, ...it }, ctx);
   return l;
@@ -341,7 +440,7 @@ function existingNames(collection, field = 'name') {
 
 export function applyDocuments(ctx) {
   const have = existingNames('documents');
-  return DOCUMENT_TEMPLATES.filter(([n]) => !have.has(n.toLowerCase())).map(([name, category, priority, why]) => create('documents', { name, category, priority, why }, ctx));
+  return DOCUMENT_TEMPLATES.filter(([n]) => !have.has(n.toLowerCase())).map(([name, category, priority, why]) => create('documents', fitChoices('documents', { name, category, priority, why }), ctx));
 }
 
 export function applyTasks(ctx) {
@@ -357,7 +456,7 @@ export function applySkills(ctx) {
 
 export function applyInventory(ctx) {
   const have = existingNames('inventory');
-  return inventoryStarter().filter((i) => !have.has(i.name.toLowerCase())).map((i) => create('inventory', i, ctx));
+  return inventoryStarter().filter((i) => !have.has(i.name.toLowerCase())).map((i) => create('inventory', fitChoices('inventory', i), ctx));
 }
 
 // Typical draws; fridges and freezers are averages over a day (the compressor cycles), not the label rating.
@@ -378,7 +477,7 @@ export function applyLoads(ctx) {
 
 export function applyDevices(ctx) {
   const have = existingNames('power_devices');
-  return DEVICE_TEMPLATES.filter((d) => !have.has(d.name.toLowerCase())).map((d) => create('power_devices', d, ctx));
+  return DEVICE_TEMPLATES.filter((d) => !have.has(d.name.toLowerCase())).map((d) => create('power_devices', fitChoices('power_devices', d), ctx));
 }
 
 export const BUNDLES = {
@@ -390,12 +489,38 @@ export const BUNDLES = {
   loads: { label: 'Things to run from a power station', desc: `${LOAD_TEMPLATES.length} common appliances with typical watts`, apply: applyLoads },
 };
 
-export function templateCatalog() {
+export function templateCatalog({ includeHidden = false } = {}) {
   return {
-    scenarios: Object.entries(SCENARIO_TEMPLATES).map(([key, t]) => ({ key, name: t.name, icon: t.icon, description: t.description, steps: Object.values(t.steps).flat().length })),
-    lists: Object.entries(LIST_TEMPLATES).map(([key, t]) => ({ key, name: t.name, icon: t.icon, kind: t.kind, description: t.description, items: t.items.length })),
+    scenarios: catalogFor('scenario', includeHidden),
+    lists: catalogFor('list', includeHidden),
     bundles: Object.entries(BUNDLES).map(([key, b]) => ({ key, label: b.label, desc: b.desc })),
   };
+}
+
+/**
+ * Create or replace a household template. A built-in key (base_key) is customized in place: the next
+ * "New list" / "Add scenario" uses this content instead. Returns the template as templateContent gives it.
+ */
+export function saveTemplate(t, ctx) {
+  const type = t.type;
+  if (!['list', 'scenario'].includes(type)) throw new ValidationError('type must be list or scenario');
+  // Without content (e.g. only hiding a template) the stored content is left as it is.
+  const hasContent = t.data != null || t.items != null || t.steps != null;
+  const data = hasContent ? normalizeTemplateData(type, t.data || (type === 'list' ? { kind: t.kind, items: t.items } : { ...pick(t, SCENARIO_KEYS), steps: t.steps })) : undefined;
+  const fields = Object.fromEntries(Object.entries({ type, name: t.name, icon: t.icon, description: t.description, data, hidden: t.hidden }).filter(([, v]) => v !== undefined));
+  const ck = /^custom:(\d+)$/.exec(String(t.key || ''));
+  let id = t.id ?? (ck ? Number(ck[1]) : null);
+  const baseKey = t.base_key || (t.key && !String(t.key).startsWith('custom:') ? t.key : null);
+  if (!id && baseKey) id = customRows(type).find((r) => r.base_key === baseKey)?.id ?? null;
+  if (baseKey) {
+    const b = builtinContent(type, baseKey);
+    if (!b) throw new ValidationError(`Unknown built-in ${type} template "${baseKey}"`);
+    if (!id) for (const k of ['name', 'icon', 'description']) if (fields[k] == null) fields[k] = b[k];
+    fields.base_key = baseKey;
+  }
+  if (!id && !baseKey && !hasContent) fields.data = normalizeTemplateData(type, {});
+  const row = id ? update('custom_templates', id, fields, ctx) : create('custom_templates', fields, ctx);
+  return templateContent(type, row.base_key || `custom:${row.id}`);
 }
 
 export function applyTemplate(type, key, ctx, overrides = {}) {

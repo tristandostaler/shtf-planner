@@ -2,6 +2,7 @@ import { getDb } from './db.mjs';
 import { getSettings, list, today, addDays } from './crud.mjs';
 import { filesByDocument } from './vault.mjs';
 import { memberKcal } from './nutrition.mjs';
+import { effective } from './choices.mjs';
 
 /** A document has a digital backup when it is ticked, or when a copy is stored in the vault. */
 export const hasDigitalBackup = (d, inVault = filesByDocument()) => !!d.digital_backup || (inVault[d.id] || 0) > 0;
@@ -71,9 +72,11 @@ export function computeNeeds(days) {
   const inv = list('inventory');
   const now = today();
   const fresh = inv.filter((i) => !isExpired(i, now));
+  const counts = effective('inventory_category').counts;
+  const as = (kind) => (i) => counts[i.category] === kind;
 
-  const waterStock = fresh.filter((i) => i.category === 'Water').reduce((s, i) => s + itemLiters(i), 0);
-  const foodItems = fresh.filter((i) => i.category === 'Food' || i.category === 'Baby');
+  const waterStock = fresh.filter(as('water')).reduce((s, i) => s + itemLiters(i), 0);
+  const foodItems = fresh.filter(as('food'));
   const foodStock = foodItems.reduce((s, i) => s + (i.qty || 0) * (i.calories_per_unit || 0), 0);
   const foodUncounted = foodItems.filter((i) => !i.calories_per_unit && i.qty > 0).length;
 
@@ -86,7 +89,7 @@ export function computeNeeds(days) {
     battNeed[d.battery_type] = (battNeed[d.battery_type] || 0) + Math.max(1, sets) * (d.batteries_per_set || 1) * (d.quantity || 1);
   }
   const battStock = {};
-  for (const i of fresh.filter((i) => i.category === 'Batteries' && i.battery_type)) battStock[i.battery_type] = (battStock[i.battery_type] || 0) + (i.qty || 0);
+  for (const i of fresh.filter((i) => as('batteries')(i) && i.battery_type)) battStock[i.battery_type] = (battStock[i.battery_type] || 0) + (i.qty || 0);
   const batteries = [...new Set([...Object.keys(battNeed), ...Object.keys(battStock)])].sort().map((type) => ({
     type, need: battNeed[type] || 0, have: battStock[type] || 0, short: Math.max(0, (battNeed[type] || 0) - (battStock[type] || 0)),
   }));
@@ -98,7 +101,7 @@ export function computeNeeds(days) {
   const fuelNeed = fuelByLoads
     ? (stored.generatorDailyWh / 1000) * Math.max(0, settings.generator_l_per_kwh ?? 0.5) * days
     : (settings.generator_l_per_hour || 0) * (settings.generator_hours_per_day || 0) * days;
-  const fuelStock = fresh.filter((i) => i.category === 'Fuel').reduce((s, i) => s + itemLiters(i), 0);
+  const fuelStock = fresh.filter(as('fuel')).reduce((s, i) => s + itemLiters(i), 0);
 
   const cash = list('cash_stashes');
   const cashStock = cash.filter((c) => !c.currency || c.currency === settings.currency).reduce((s, c) => s + (c.amount || 0), 0);

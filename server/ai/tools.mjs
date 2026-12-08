@@ -1,13 +1,14 @@
 import { collections, COLLECTION_NAMES, SETTINGS } from '../schema.mjs';
 import * as crud from '../crud.mjs';
 import { readiness, alerts, computeNeeds, shortfalls, scenarioReadiness } from '../calc.mjs';
-import { templateCatalog, applyTemplate } from '../templates.mjs';
+import { templateCatalog, applyTemplate, templateContent, saveTemplate } from '../templates.mjs';
+import { CHOICE_GROUPS, COUNTS, editChoices, setDefaults, effective } from '../choices.mjs';
 import { addShortfallsToShopping } from '../shopping.mjs';
 import { tx, getDb } from '../db.mjs';
 import { fetchPage, webSearch, BlockedError } from '../web.mjs';
 import { filesByDocument } from '../vault.mjs';
 
-export const PAGES = ['dashboard', 'household', 'scenarios', 'scenario', 'supplies', 'lists', 'list', 'documents', 'vault', 'power', 'cash', 'comms', 'tasks', 'skills', 'shopping', 'binder', 'settings', 'history'];
+export const PAGES = ['dashboard', 'household', 'scenarios', 'scenario', 'supplies', 'lists', 'list', 'documents', 'vault', 'power', 'cash', 'comms', 'tasks', 'skills', 'shopping', 'binder', 'settings', 'history', 'customize'];
 
 const collectionEnum = { type: 'string', enum: COLLECTION_NAMES };
 
@@ -52,7 +53,36 @@ export const TOOL_DEFS = [
   }),
   fn('get_shortfalls', 'Everything missing: inventory below target, expired items, water/food/battery/fuel/cash gaps.', { properties: {} }),
   fn('add_shortfalls_to_shopping_list', 'Add all current shortfalls to the shopping list (creates it if needed; skips items already on it).', { properties: {} }),
-  fn('list_templates', 'Show available templates: scenario plans, kit/checklist templates, and bundles (documents to print, maintenance schedule, skills, starter pantry, battery devices).', { properties: {} }),
+  fn('list_templates', 'Show available templates: scenario plans, kit/checklist templates (built-in ones, the household\'s changes to them, and their own), and bundles (documents to print, maintenance schedule, skills, starter pantry, battery devices).', { properties: {} }),
+  fn('get_template', 'Read the full content of a list or scenario template (items / steps) before changing it.', {
+    properties: { type: { type: 'string', enum: ['list', 'scenario'] }, key: { type: 'string', description: 'Key from list_templates (a built-in key or "custom:<id>")' } }, required: ['type', 'key'],
+  }),
+  fn('save_template', 'Create or change a household template for "New list" / "Add scenario". Pass key of a built-in template to customize it in place (the built-in is replaced, and can be reset by deleting the custom_templates row), "custom:<id>" to edit one of theirs, or no key to make a new one. Always send the complete item / step list: it replaces the old one.', {
+    properties: {
+      type: { type: 'string', enum: ['list', 'scenario'] },
+      key: { type: 'string' },
+      name: { type: 'string' }, icon: { type: 'string', description: 'Emoji' }, description: { type: 'string' },
+      hidden: { type: 'boolean', description: 'true = stop offering it' },
+      kind: { type: 'string', enum: ['kit', 'checklist', 'packing', 'other'], description: 'Lists only' },
+      items: { type: 'array', description: 'Lists only', items: { type: 'object', properties: { name: { type: 'string' }, qty: { type: 'number' }, unit: { type: 'string' }, category: { type: 'string' }, priority: { type: 'string', enum: ['critical', 'high', 'normal', 'low'] }, notes: { type: 'string' } }, required: ['name'] } },
+      category: { type: 'string', description: 'Scenarios only' }, likelihood: { type: 'integer' }, impact: { type: 'integer' }, duration_days: { type: 'integer' },
+      strategy: { type: 'string', enum: ['shelter-in-place', 'evacuate', 'either'] }, triggers: { type: 'string' },
+      steps: { type: 'object', description: 'Scenarios only: {"prepare": [{"text", "priority"}], "trigger": [...], "during": [...], "after": [...]}' },
+    },
+    required: ['type', 'name'],
+  }),
+  fn('customize_choices', `Change the household's dropdown values. Groups: ${Object.entries(CHOICE_GROUPS).map(([k, g]) => `${k} (${g.label})`).join(', ')}. Actions: add {value, icon?, counts?}; set {value, icon?, counts?}; rename {value, to} (records follow); remove {value, move_to?} (records using it move to move_to); reorder {values: all values in order}; reset (back to built-in). icon is an emoji (supply and document categories); counts (supply categories only) is what the category feeds in the readiness math: ${COUNTS.join(', ')}, or "" for nothing.`, {
+    properties: {
+      group: { type: 'string', enum: Object.keys(CHOICE_GROUPS) },
+      action: { type: 'string', enum: ['add', 'set', 'rename', 'remove', 'reorder', 'reset'] },
+      value: { type: 'string' }, to: { type: 'string' }, move_to: { type: 'string' }, icon: { type: 'string' },
+      counts: { type: 'string', enum: [...COUNTS, ''] }, values: { type: 'array', items: { type: 'string' } },
+    },
+    required: ['group', 'action'],
+  }),
+  fn('set_default_values', 'Set what new records of a collection start with (pre-filled in the add form and used when a field is left out), e.g. {"location": "Pantry"} for inventory. null clears a default back to the built-in one.', {
+    properties: { collection: collectionEnum, defaults: { type: 'object' } }, required: ['collection', 'defaults'],
+  }),
   fn('apply_template', 'Create records from a template. type=scenario|list|bundle; key from list_templates. overrides can rename (e.g. {"name": "Alex go-bag", "owner": "Alex"}).', {
     properties: { type: { type: 'string', enum: ['scenario', 'list', 'bundle'] }, key: { type: 'string' }, overrides: { type: 'object' } }, required: ['type', 'key'],
   }),
@@ -84,6 +114,11 @@ export function schemaSummary() {
     const c = collections[n];
     const fields = Object.entries(c.fields).map(([k, f]) => {
       let t = f.type === 'enum' ? f.values.join('|') : f.type;
+      if (n === 'inventory' && k === 'category') {
+        const { counts } = effective('inventory_category');
+        const fed = Object.entries(counts).map(([v, c]) => `${v}→${c}`).join(', ');
+        if (fed) t += `; readiness counts ${fed}`;
+      }
       if (f.required) t += ',required';
       return `${k}(${t})`;
     }).join(', ');
@@ -188,6 +223,18 @@ export function runTool(name, args, ctx) {
       const r = tx(() => applyTemplate(args.type, args.key, ctx, args.overrides || {}));
       return { result: { ok: true, ...r, ...(r.list ? { list: { id: r.list.id, name: r.list.name } } : {}), ...(r.scenario ? { scenario: { id: r.scenario.id, name: r.scenario.name } } : {}) }, mutated: ['templates'] };
     }
+    case 'get_template':
+      return { result: templateContent(args.type, args.key) };
+    case 'save_template': {
+      const t = tx(() => saveTemplate(args, ctx));
+      return { result: { ok: true, key: t.key, name: t.name, items: t.data.items?.length, steps: t.data.steps ? Object.values(t.data.steps).flat().length : undefined }, mutated: ['custom_templates'] };
+    }
+    case 'customize_choices': {
+      const { group, ...op } = args;
+      return { result: editChoices(group, op, ctx), mutated: ['settings', ...CHOICE_GROUPS[group].fields.map(([c]) => c)] };
+    }
+    case 'set_default_values':
+      return { result: { defaults: setDefaults(args.collection, args.defaults, ctx) }, mutated: ['settings'] };
     case 'navigate':
       if (!PAGES.includes(args.page)) throw new Error(`Unknown page ${args.page}`);
       return { result: { ok: true }, navigate: { page: args.page, id: args.id ?? null } };

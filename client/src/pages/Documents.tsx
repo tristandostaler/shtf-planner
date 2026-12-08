@@ -5,8 +5,9 @@ import { useRows, updateRow, refresh } from '../lib/store';
 import { api, uid } from '../lib/api';
 import { PageHead, Empty, Bar, Seg, toast, toastError } from '../components/ui';
 import { RecordForm } from '../components/RecordForm';
-import { DOC_EMOJI, groupBy, PRIORITY_ORDER, relDate } from '../lib/format';
+import { groupBy, PRIORITY_ORDER, relDate } from '../lib/format';
 import { askAssistant, usePageContext } from '../App';
+import { choiceIcon } from '../lib/choices';
 import { useVault, uploadFiles } from '../lib/vault';
 import { UploadProgressBar } from './Vault';
 
@@ -95,7 +96,7 @@ export default function Documents() {
           <div className="card flush">
             {[...groups.entries()].map(([g, rows]) => (
               <div key={g}>
-                <div className="group-head">{DOC_EMOJI[g]} {g}<span className="n">{rows.filter(complete).length}/{rows.length} complete</span></div>
+                <div className="group-head">{choiceIcon(null, 'document_category', g)} {g}<span className="n">{rows.filter(complete).length}/{rows.length} complete</span></div>
                 {rows.map((d: any) => (
                   <div key={d.id} className="item-row" style={{ cursor: 'pointer', flexWrap: 'wrap' }} onClick={() => setEdit(d)}>
                     {complete(d) ? <CheckCircle2 size={20} color="var(--green)" /> : <span className={`dot prio-${d.priority}`} style={{ margin: '0 6px' }} />}

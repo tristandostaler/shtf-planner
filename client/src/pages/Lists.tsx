@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
-import { Plus, ListChecks, Pencil, Trash2, Sparkles, Printer, RotateCcw, CalendarCheck, Copy } from 'lucide-react';
+import { Plus, ListChecks, Pencil, Trash2, Sparkles, Printer, RotateCcw, CalendarCheck, Copy, BookmarkPlus, SlidersHorizontal } from 'lucide-react';
+import { TemplateEditor } from './Customize';
 import { useRows, useMeta, createRow, updateRow, deleteRow, refresh, bulk } from '../lib/store';
 import { api, uid } from '../lib/api';
 import { PageHead, Empty, Modal, Bar, Check, InlineEdit, Seg, toast, toastError, confirmDialog, Ring } from '../components/ui';
@@ -30,7 +31,10 @@ export function NewList({ onClose }: { onClose: () => void }) {
   };
   if (blank) return <RecordForm collection="lists" onClose={onClose} fields={LIST_FIELDS} onSaved={(r) => nav(`/lists/${r.id}`)} />;
   return (
-    <Modal title="New list or kit" onClose={onClose} size="wide" footer={<button className="btn" onClick={() => setBlank(true)}><Plus size={16} /> Blank list</button>}>
+    <Modal title="New list or kit" onClose={onClose} size="wide" footer={<>
+      <Link className="btn ghost" style={{ marginRight: 'auto' }} to="/customize#templates" onClick={onClose}><SlidersHorizontal size={16} /> Edit templates</Link>
+      <button className="btn" onClick={() => setBlank(true)}><Plus size={16} /> Blank list</button>
+    </>}>
       {members.length > 0 && (
         <div className="row wrap" style={{ marginBottom: 14 }}>
           <span className="small muted">For:</span>
@@ -41,7 +45,7 @@ export function NewList({ onClose }: { onClose: () => void }) {
         </div>
       )}
       <div className="grid auto-sm" style={{ gap: 10 }}>
-        {meta.templates.lists.map((t: any) => (
+        {meta.templates.lists.filter((t: any) => !t.hidden).map((t: any) => (
           <button key={t.key} className="card link" style={{ textAlign: 'left', boxShadow: 'none', background: 'var(--surface-2)', padding: 14 }} onClick={() => apply(t.key, t.name)}>
             <span style={{ fontSize: 26 }}>{t.icon}</span>
             <div className="strong mt-8">{t.name}</div>
@@ -154,6 +158,7 @@ export function ListDetail() {
   const items = useRows('list_items').filter((i: any) => i.list_id === Number(id));
   const scenarios = useRows('scenarios');
   const [editing, setEditing] = useState(false);
+  const [asTemplate, setAsTemplate] = useState(false);
   usePageContext(list ? `List "${list.name}" (list id ${list.id}, kind ${list.kind}) with ${items.length} items` : 'List');
   if (!list) return <div className="page"><Empty icon="🤷" title="List not found" action={<Link className="btn" to="/lists">Back to lists</Link>} /></div>;
   const done = items.filter((i: any) => i.checked).length;
@@ -186,6 +191,7 @@ export function ListDetail() {
           <button className="btn" onClick={() => askAssistant(`Review my list "${list.name}" (list id ${list.id}). Add anything important that is missing for my household, and remove duplicates.`)}><Sparkles size={16} /> Complete it</button>
           <button className="btn icon" onClick={() => window.print()} aria-label="Print"><Printer size={16} /></button>
           <button className="btn icon" onClick={duplicate} aria-label="Duplicate" title="Duplicate"><Copy size={16} /></button>
+          {list.kind !== 'shopping' && <button className="btn icon" onClick={() => setAsTemplate(true)} aria-label="Save as template" title="Save as template for new lists"><BookmarkPlus size={16} /></button>}
           <button className="btn icon" onClick={() => setEditing(true)} aria-label="Edit"><Pencil size={16} /></button>
           <button className="btn icon danger" onClick={remove} aria-label="Delete"><Trash2 size={16} /></button>
         </>} />
@@ -203,6 +209,10 @@ export function ListDetail() {
       </div>
       <ListBody list={list} />
       {editing && <RecordForm collection="lists" record={list} onClose={() => setEditing(false)} fields={LIST_FIELDS} />}
+      {asTemplate && <TemplateEditor type="list" onClose={() => setAsTemplate(false)} initial={{
+        name: list.name.replace(/ — .*$/, ''), icon: list.icon, description: list.description || '',
+        data: { kind: ['kit', 'checklist', 'packing', 'other'].includes(list.kind) ? list.kind : 'other', items: items.map((i: any) => ({ name: i.name, qty: i.qty, unit: i.unit || undefined, category: i.category || undefined, priority: i.priority, notes: i.notes || undefined })) },
+      }} />}
     </div>
   );
 }

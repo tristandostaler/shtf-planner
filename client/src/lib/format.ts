@@ -71,11 +71,6 @@ export const scoreColor = (x: number | null | undefined) => (x == null ? 'var(--
 export const scoreBar = (x: number | null | undefined) => (x == null ? '' : x >= 0.8 ? 'green' : x >= 0.45 ? '' : 'red');
 
 export const KIND_EMOJI: Record<string, string> = { adult: '🧑', senior: '🧓', teen: '🧑‍🎓', child: '🧒', infant: '👶', dog: '🐕', cat: '🐈', other_pet: '🐾' };
-export const CATEGORY_EMOJI: Record<string, string> = {
-  Water: '💧', Food: '🥫', Medical: '🩹', 'Hygiene & Sanitation': '🧼', Batteries: '🔋', 'Power & Lighting': '🔦', Fuel: '⛽', Cooking: '🔥',
-  'Shelter & Warmth': '⛺', Tools: '🛠️', Communication: '📻', Security: '🛡️', Clothing: '🧥', Pets: '🐾', Baby: '🍼', 'Documents & Money': '💵', Barter: '🤝', Other: '📦',
-};
-export const DOC_EMOJI: Record<string, string> = { Identity: '🪪', Financial: '🏦', Medical: '⚕️', 'Property & Insurance': '🏠', Legal: '⚖️', Contacts: '📇', 'Maps & Routes': '🗺️', 'Reference & Manuals': '📘', 'Family & Pets': '👪' };
 export const PRIORITY_ORDER: Record<string, number> = { critical: 0, high: 1, normal: 2, low: 3 };
 
 export function groupBy<T>(rows: T[], key: (r: T) => string) {

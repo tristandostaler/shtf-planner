@@ -336,3 +336,67 @@ test('medications: quantity on hand gives days of supply, a shortfall and low-su
   crud.remove('members', m.id, c());
   assert.equal(crud.list('medications').filter((x) => x.member_id === m.id).length, 0, 'medications are deleted with the member');
 });
+
+test('custom supply categories: add, count toward food, rename moves records, undo', async () => {
+  const choices = await import('../server/choices.mjs');
+  choices.applyCustomizations();
+  choices.editChoices('inventory_category', { action: 'add', value: 'Freeze-dried', icon: '🧊', counts: 'food' }, ctx());
+  const before = calc.computeNeeds(10).food.haveKcal;
+  const item = crud.create('inventory', { name: 'Mountain House', category: 'Freeze-dried', qty: 2, calories_per_unit: 1000 }, ctx());
+  assert.equal(calc.computeNeeds(10).food.haveKcal, before + 2000);
+
+  const b = crud.newBatch();
+  const r = choices.editChoices('inventory_category', { action: 'rename', value: 'Freeze-dried', to: 'Long-term food' }, { source: 'user', batch: b });
+  assert.equal(r.moved, 1);
+  assert.equal(crud.get('inventory', item.id).category, 'Long-term food');
+  assert.equal(r.counts['Long-term food'], 'food');
+  assert.throws(() => crud.create('inventory', { name: 'x', category: 'Freeze-dried' }, ctx()), crud.ValidationError);
+
+  assert.throws(() => choices.editChoices('inventory_category', { action: 'remove', value: 'Long-term food' }, ctx()), /move_to/);
+  // the failed edit must not leave the schema out of step with the database
+  assert.ok(choices.effective('inventory_category').values.includes('Long-term food'));
+
+  crud.undoBatch(b);
+  assert.equal(crud.get('inventory', item.id).category, 'Freeze-dried');
+  crud.create('inventory', { name: 'y', category: 'Freeze-dried' }, ctx());
+
+  // starter content follows a renamed built-in category to its counterpart
+  choices.editChoices('inventory_category', { action: 'rename', value: 'Water', to: 'Drinking water' }, ctx());
+  const added = templates.applyTemplate('bundle', 'inventory', ctx());
+  assert.ok(added.created > 0);
+  assert.ok(crud.list('inventory', { filter: { category: 'Drinking water' } }).length > 0);
+});
+
+test('field defaults pre-fill new records', async () => {
+  const choices = await import('../server/choices.mjs');
+  choices.setDefaults('inventory', { location: 'Pantry', unit: 'cans' }, ctx());
+  const r = crud.create('inventory', { name: 'Beans', category: 'Food' }, ctx());
+  assert.equal(r.location, 'Pantry');
+  assert.equal(r.unit, 'cans');
+  choices.setDefaults('inventory', { location: null }, ctx());
+  assert.equal(crud.create('inventory', { name: 'Corn', category: 'Food' }, ctx()).location, null);
+  assert.throws(() => choices.setDefaults('list_items', { list_id: 3 }, ctx()), crud.ValidationError);
+});
+
+test('custom templates replace, hide and add to the built-in ones', () => {
+  const c = ctx();
+  const t = templates.saveTemplate({ type: 'list', key: 'car', items: [{ name: 'Snow brush', qty: 1 }, { name: 'Water', qty: 4, unit: 'L', priority: 'high' }] }, c);
+  assert.equal(t.customized, true);
+  assert.equal(t.name, 'Vehicle emergency kit');
+  const l = templates.applyTemplate('list', 'car', ctx()).list;
+  assert.deepEqual(crud.list('list_items', { filter: { list_id: l.id } }).map((i) => i.name), ['Snow brush', 'Water']);
+
+  const own = templates.saveTemplate({ type: 'scenario', name: 'Ice storm', icon: '🧊', steps: { prepare: ['Buy salt', { text: 'Charge power banks', priority: 'high' }] } }, ctx());
+  assert.match(own.key, /^custom:\d+$/);
+  const s = templates.applyTemplate('scenario', own.key, ctx()).scenario;
+  assert.equal(crud.list('scenario_steps', { filter: { scenario_id: s.id } }).length, 2);
+
+  templates.saveTemplate({ type: 'list', key: 'edc', hidden: true }, ctx());
+  assert.ok(!templates.templateCatalog().lists.some((x) => x.key === 'edc'));
+  assert.ok(templates.templateCatalog({ includeHidden: true }).lists.find((x) => x.key === 'edc').hidden);
+  assert.ok(templates.templateCatalog().scenarios.some((x) => x.key === own.key));
+
+  assert.throws(() => crud.create('custom_templates', { type: 'list', name: 'x', base_key: 'nope' }, ctx()), crud.ValidationError);
+  crud.undoBatch(c.batch);
+  assert.equal(templates.templateContent('list', 'car').customized, false);
+});

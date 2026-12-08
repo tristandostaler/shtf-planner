@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
-import { Plus, Siren, Pencil, Trash2, Sparkles, ShieldAlert, ListChecks, Printer, Link2 } from 'lucide-react';
+import { Plus, Siren, Pencil, Trash2, Sparkles, ShieldAlert, ListChecks, Printer, Link2, BookmarkPlus, SlidersHorizontal } from 'lucide-react';
+import { TemplateEditor } from './Customize';
 import { useRows, useDashboard, useMeta, createRow, updateRow, deleteRow, refresh, useSettings } from '../lib/store';
 import { api, uid } from '../lib/api';
 import { PageHead, Empty, Modal, Bar, Check, PrioDot, InlineEdit, Switch, toast, toastError, confirmDialog, Ring } from '../components/ui';
@@ -37,10 +38,13 @@ export function AddScenario({ onClose }: { onClose: () => void }) {
   };
   if (blank) return <RecordForm collection="scenarios" onClose={onClose} onSaved={(r) => nav(`/scenarios/${r.id}`)} fields={['name', 'icon', 'category', 'description', 'likelihood', 'impact', 'duration_days', 'strategy', 'triggers', 'notes']} />;
   return (
-    <Modal title="Add a scenario" onClose={onClose} size="wide" footer={<button className="btn" onClick={() => setBlank(true)}><Plus size={16} /> Start from blank</button>}>
+    <Modal title="Add a scenario" onClose={onClose} size="wide" footer={<>
+      <Link className="btn ghost" style={{ marginRight: 'auto' }} to="/customize#templates" onClick={onClose}><SlidersHorizontal size={16} /> Edit templates</Link>
+      <button className="btn" onClick={() => setBlank(true)}><Plus size={16} /> Start from blank</button>
+    </>}>
       <p className="muted small" style={{ marginBottom: 14 }}>Each template comes with a step-by-step action plan you can edit.</p>
       <div className="grid auto-sm" style={{ gap: 10 }}>
-        {meta.templates.scenarios.map((t: any) => (
+        {meta.templates.scenarios.filter((t: any) => !t.hidden).map((t: any) => (
           <button key={t.key} className="card link" style={{ textAlign: 'left', boxShadow: 'none', background: 'var(--surface-2)', padding: 14 }} onClick={() => apply(t.key)} disabled={existing.has(t.name)}>
             <div className="row"><span style={{ fontSize: 26 }}>{t.icon}</span>{existing.has(t.name) && <span className="badge green" style={{ marginLeft: 'auto' }}>Added</span>}</div>
             <div className="strong mt-8">{t.name}</div>
@@ -155,6 +159,7 @@ export function ScenarioDetail() {
   const dash = useDashboard();
   const settings = useSettings();
   const [editing, setEditing] = useState(false);
+  const [asTemplate, setAsTemplate] = useState(false);
   const [phase, setPhase] = useState<string>('all');
   const steps = useMemo(() => allSteps.filter((x: any) => x.scenario_id === Number(id)), [allSteps, id]);
   usePageContext(s ? `Scenario "${s.name}" (scenario id ${s.id}) with ${steps.length} plan steps` : 'Scenario');
@@ -176,9 +181,17 @@ export function ScenarioDetail() {
         actions={<>
           <button className="btn" onClick={() => askAssistant(`Review my "${s.name}" plan (scenario id ${s.id}). Add any important missing steps for my household and location, and point out what I should do first.`)}><Sparkles size={16} /> Improve plan</button>
           <button className="btn icon" onClick={() => window.print()} aria-label="Print"><Printer size={16} /></button>
+          <button className="btn icon" onClick={() => setAsTemplate(true)} aria-label="Save as template" title="Save as template for new scenarios"><BookmarkPlus size={16} /></button>
           <button className="btn icon" onClick={() => setEditing(true)} aria-label="Edit"><Pencil size={16} /></button>
           <button className="btn icon danger" onClick={remove} aria-label="Delete"><Trash2 size={16} /></button>
         </>} />
+      {asTemplate && <TemplateEditor type="scenario" onClose={() => setAsTemplate(false)} initial={{
+        name: s.name, icon: s.icon, description: s.description || '',
+        data: {
+          category: s.category, likelihood: s.likelihood, impact: s.impact, duration_days: s.duration_days, strategy: s.strategy, triggers: s.triggers || '',
+          steps: Object.fromEntries(PHASES.map((p) => [p.key, steps.filter((x: any) => x.phase === p.key).sort((a: any, b: any) => a.sort - b.sort).map((x: any) => ({ text: x.text, priority: x.priority }))])),
+        },
+      }} />}
 
       <div className={`card row wrap no-print`} style={{ marginBottom: 16, gap: 16, ...(s.active ? { borderColor: 'var(--red)', background: 'var(--red-soft)' } : {}) }}>
         <ShieldAlert color={s.active ? 'var(--red)' : 'var(--muted)'} />
