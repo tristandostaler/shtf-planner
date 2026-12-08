@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.13.2
+
+- **Zoomed-out offline maps keep showing the map**: zoom out past a raster map's first zoom level and the map now shrinks with the view instead of turning into an orange box. You can zoom out down to a view of the whole world. Very large raster maps shrink only a few levels, and vector maps not at all; past that, the orange box still shows where the map is.
+
 ## 1.13.1
 
 - **Zoom out as far as you like on offline maps** again. Below a map file's lowest zoom level, where it has no tiles, the area it covers shows as an orange box. Use *zoom in to see it* to jump back to the map.

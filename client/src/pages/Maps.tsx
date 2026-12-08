@@ -61,18 +61,36 @@ function vectorStyle(m: any): any {
   return { version: 8, sources: { base: { type: 'vector', tiles: [tileUrl(m.id)], minzoom: m.minzoom, maxzoom: m.maxzoom, ...(m.bounds ? { bounds: m.bounds } : {}) } }, layers };
 }
 
+const lon2x = (lon: number, z: number) => Math.floor(((lon + 180) / 360) * 2 ** z);
+const lat2y = (lat: number, z: number) => { const r = (Math.max(-85.05, Math.min(85.05, lat)) * Math.PI) / 180; return Math.floor(((1 - Math.log(Math.tan(r) + 1 / Math.cos(r)) / Math.PI) / 2) * 2 ** z); };
+
 /**
- * Below the archive's lowest zoom level it has no tiles, so the map would be empty. Draw the area it covers
- * there instead, so you can zoom out freely and still see where the map is.
+ * How many zoom levels below its lowest one a raster map can still be drawn, smaller. MapLibre cannot do that
+ * by itself, so the same tiles are drawn as smaller tiles (tileSize 128, 64…) at each level below. Each level
+ * loads every lowest-zoom tile in the map's area, so large areas get fewer levels.
+ */
+function underzoomLevels(m: any): number {
+  const lo = Number(m.minzoom) || 0;
+  if (m === ONLINE || m.format === 'pbf' || lo <= 0 || !m.bounds) return 0;
+  const [w, so, e, n] = m.bounds;
+  const tiles = (lon2x(e, lo) - lon2x(w, lo) + 1) * (lat2y(so, lo) - lat2y(n, lo) + 1);
+  const levels = tiles <= 1024 ? 5 : tiles <= 4096 ? 3 : tiles <= 16384 ? 1 : 0;
+  return Math.min(lo, levels);
+}
+
+/**
+ * Below the zoom levels a map can be drawn at, it would be empty. Draw the area it covers there instead,
+ * so you can zoom out freely and still see where the map is.
  */
 function withCoverage(style: any, m: any): any {
-  if (!m.bounds || !(Number(m.minzoom) > 0)) return style;
+  const below = (Number(m.minzoom) || 0) - underzoomLevels(m);
+  if (!m.bounds || !(below > 0)) return style;
   const [w, so, e, n] = m.bounds;
   style.sources.coverage = { type: 'geojson', data: { type: 'Feature', properties: {}, geometry: { type: 'Polygon', coordinates: [[[w, so], [e, so], [e, n], [w, n], [w, so]]] } } };
   const c = '#d97d06';
   style.layers.push(
-    { id: 'coverage-fill', type: 'fill', source: 'coverage', maxzoom: m.minzoom, paint: { 'fill-color': c, 'fill-opacity': 0.25 } },
-    { id: 'coverage-line', type: 'line', source: 'coverage', maxzoom: m.minzoom, paint: { 'line-color': c, 'line-width': 2 } },
+    { id: 'coverage-fill', type: 'fill', source: 'coverage', maxzoom: below, paint: { 'fill-color': c, 'fill-opacity': 0.25 } },
+    { id: 'coverage-line', type: 'line', source: 'coverage', maxzoom: below, paint: { 'line-color': c, 'line-width': 2 } },
   );
   return style;
 }
@@ -84,11 +102,15 @@ function styleFor(m: any): any {
     layers: [{ id: 'base', type: 'raster', source: 'base' }],
   };
   if (m.format === 'pbf') return withCoverage(vectorStyle(m), m);
-  return withCoverage({
-    version: 8,
-    sources: { base: { type: 'raster', tiles: [tileUrl(m.id)], tileSize: 256, minzoom: m.minzoom, maxzoom: m.maxzoom, ...(m.bounds ? { bounds: m.bounds } : {}), ...(m.attribution ? { attribution: m.attribution } : {}) } },
-    layers: [{ id: 'bg', type: 'background', paint: { 'background-color': document.documentElement.dataset.theme === 'dark' ? '#151a17' : '#ece9e1' } }, { id: 'base', type: 'raster', source: 'base' }],
-  }, m);
+  const extra = { ...(m.bounds ? { bounds: m.bounds } : {}), ...(m.attribution ? { attribution: m.attribution } : {}) };
+  const sources: any = { base: { type: 'raster', tiles: [tileUrl(m.id)], tileSize: 256, minzoom: m.minzoom, maxzoom: m.maxzoom, ...extra } };
+  const layers: any[] = [{ id: 'bg', type: 'background', paint: { 'background-color': document.documentElement.dataset.theme === 'dark' ? '#151a17' : '#ece9e1' } }, { id: 'base', type: 'raster', source: 'base', minzoom: m.minzoom }];
+  // k levels below the lowest zoom: the lowest-zoom tiles again, drawn at 256/2^k pixels (same URLs, so cached).
+  for (let k = 1; k <= underzoomLevels(m); k++) {
+    sources[`under${k}`] = { type: 'raster', tiles: [tileUrl(m.id)], tileSize: 256 / 2 ** k, minzoom: m.minzoom, maxzoom: m.minzoom, ...extra };
+    layers.push({ id: `under${k}`, type: 'raster', source: `under${k}`, minzoom: m.minzoom - k, maxzoom: m.minzoom - k + 1 });
+  }
+  return withCoverage({ version: 8, sources, layers }, m);
 }
 
 function markerEl(icon: string, label: string, cls = '') {
@@ -134,7 +156,8 @@ function TileMap({ source, places, me, focus, onPick, onSelect, onAdd, onMove }:
   useEffect(() => {
     const m = new maplibregl.Map({
       container: box.current!, style: styleFor(source), center: source.center ? [source.center[0], source.center[1]] : [0, 20], zoom: source.center?.[2] ?? 2,
-      maxZoom: 22, attributionControl: { compact: true },
+      // Zoom 0 shows the whole world; MapLibre's default allows -2, where nothing lines up any more.
+      minZoom: 0, maxZoom: 22, attributionControl: { compact: true },
       // Ready sends no Referer anywhere (Referrer-Policy: no-referrer), but OpenStreetMap's tile servers block
       // requests without one. Send just the origin, and only to them.
       transformRequest: (url) => (url.startsWith(OSM_TILES) ? { url, referrerPolicy: 'strict-origin' } : { url }),
@@ -153,7 +176,7 @@ function TileMap({ source, places, me, focus, onPick, onSelect, onAdd, onMove }:
     };
     m.on('click', menu);
     m.on('contextmenu', (e) => { e.preventDefault(); menu(e); });
-    const zoomed = () => setBelow(source !== ONLINE && m.getZoom() < Number(source.minzoom || 0) - 0.01);
+    const zoomed = () => setBelow(source !== ONLINE && m.getZoom() < Number(source.minzoom || 0) - underzoomLevels(source) - 0.01);
     m.on('zoomend', zoomed);
     m.on('load', zoomed);
     if (source !== ONLINE && source.bounds && !focus) m.fitBounds([[source.bounds[0], source.bounds[1]], [source.bounds[2], source.bounds[3]]], { padding: 20, duration: 0, maxZoom: source.maxzoom });
