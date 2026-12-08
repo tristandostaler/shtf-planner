@@ -1,16 +1,27 @@
 import { useVault } from '../lib/vault';
-import { useState } from 'react';
-import { Printer } from 'lucide-react';
+import { useRef, useState } from 'react';
+import { buildSnapshot, deliverSnapshot, SNAPSHOT_KEY } from '../lib/snapshot';
+import { toast, toastError } from '../components/ui';
+import { Printer, Smartphone, Loader2 } from 'lucide-react';
 import { useRows, useSettings, useDashboard } from '../lib/store';
 import { PageHead } from '../components/ui';
 import { fmtVolume, fmtNum, groupBy, todayStr, KIND_EMOJI, ageLabel } from '../lib/format';
 import { usePageContext } from '../App';
+import * as C from '../../../shared/calculators.mjs';
+import { REFERENCE, refHtml } from '../lib/reference';
+import { PHONETIC, type Checkin } from '../lib/radio';
+import { KIND_ICON, logTime } from '../components/CrisisLog';
+
+const mgrs = (lat: any, lon: any) => { try { return lat == null || lon == null ? '' : C.toMgrs({ lat, lon }).mgrs; } catch { return ''; } };
+const ll = (lat: any, lon: any) => (lat == null || lon == null ? '' : `${Number(lat).toFixed(5)}, ${Number(lon).toFixed(5)}`);
+const checkinText = (c: Checkin) => `${c.every === 'day' ? `Daily ${String(c.hour ?? 12).padStart(2, '0')}:${String(c.minute || 0).padStart(2, '0')}` : `Every hour at :${String(c.minute || 0).padStart(2, '0')}`} for ${c.duration_min || 5} min${c.channel ? ` on ${c.channel}` : ''}`;
 
 const SECTIONS = [
   ['household', 'Household & medical'], ['comms', 'Contacts & comms plan'], ['scenarios', 'Scenario action plans'], ['documents', 'Documents checklist'],
-  ['kits', 'Go-bags & kit lists'], ['inventory', 'Supplies inventory'], ['reference', 'Quick reference'],
+  ['kits', 'Go-bags & kit lists'], ['inventory', 'Supplies inventory'], ['radio', 'Radio plan'], ['places', 'Map places'], ['cards', 'Wallet cards'], ['log', 'Crisis log sheet'], ['reference', 'Quick reference'],
 ] as const;
 const PHASE_LABEL: Record<string, string> = { prepare: 'Prepare now', trigger: 'When it hits', during: 'During', after: 'Recovery' };
+const PETS = ['dog', 'cat', 'other_pet'];
 const Box = ({ on }: { on?: boolean }) => <span className={`box ${on ? 'on' : ''}`} />;
 
 export default function Binder() {
@@ -28,20 +39,46 @@ export default function Binder() {
   const items = useRows('list_items');
   const inv = useRows('inventory');
   const dash = useDashboard();
+  const channels = useRows('radio_channels');
+  const waypoints = useRows('waypoints');
+  const log = useRows('crisis_log');
   usePageContext('Print binder builder');
   const n = dash?.readiness.needs;
+  const binderRef = useRef<HTMLDivElement>(null);
+  const [saving, setSaving] = useState(false);
+  const [savedAt, setSavedAt] = useState(() => localStorage.getItem(SNAPSHOT_KEY));
+  const saveOffline = async () => {
+    setSaving(true);
+    const before = on;
+    try {
+      setOn(Object.fromEntries(SECTIONS.map(([k]) => [k, true])));
+      await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+      const now = new Date();
+      const html = buildSnapshot(binderRef.current!, { household: s.household_name || 'Household', savedAt: now });
+      const name = `${(s.household_name || 'ready').replace(/[^\w-]+/g, '-').replace(/^-|-$/g, '').toLowerCase() || 'ready'}-plan-${todayStr()}.html`;
+      const how = await deliverSnapshot(html, name);
+      if (how !== 'cancelled') {
+        localStorage.setItem(SNAPSHOT_KEY, now.toISOString());
+        setSavedAt(now.toISOString());
+        toast(how === 'shared' ? 'Offline copy shared' : `Saved ${name}`);
+      }
+    } catch (e) { toastError(e); } finally { setOn(before); setSaving(false); }
+  };
 
   return (
     <div className="page">
       <div className="no-print">
         <PageHead eyebrow={<><Printer size={14} /> Tools</>} title="Print binder" sub="A paper copy of your whole plan for when screens are dark. Print it, put it in a sheet-protector binder, keep one in each go-bag."
-          actions={<button className="btn primary" onClick={() => window.print()}><Printer size={16} /> Print / save PDF</button>} />
+          actions={<div className="row wrap" style={{ gap: 8 }}>
+            <button className="btn" onClick={saveOffline} disabled={saving} title="One HTML file with the whole plan that opens on a phone without the Ready server">{saving ? <Loader2 size={16} className="spin" /> : <Smartphone size={16} />} Offline copy for phones</button>
+            <button className="btn primary" onClick={() => window.print()}><Printer size={16} /> Print / save PDF</button></div>} />
+        <p className="small muted" style={{ marginTop: -6, marginBottom: 12 }}><b>Offline copy</b> saves the whole plan as one file that opens in any browser with no server or internet. Keep it in Files (iPhone) or Downloads (Android) on every phone, and save a new one after big changes.{savedAt ? ` Last saved on this device ${new Date(savedAt).toLocaleDateString()}.` : ''} It holds your household's personal and medical details, so only keep it on your own devices.</p>
         <div className="chips" style={{ marginBottom: 16 }}>
           {SECTIONS.map(([k, l]) => <button key={k} className={`chip ${on[k] ? 'on' : ''}`} onClick={() => setOn({ ...on, [k]: !on[k] })}>{l}</button>)}
         </div>
       </div>
 
-      <div className="card binder" style={{ padding: 'clamp(16px, 4vw, 40px)' }}>
+      <div ref={binderRef} className="card binder" style={{ padding: 'clamp(16px, 4vw, 40px)' }}>
         <div className="binder-section">
           <div className="row" style={{ alignItems: 'flex-start' }}>
             <div className="grow">
@@ -75,8 +112,8 @@ export default function Binder() {
               <tbody>{contacts.map((c: any) => <tr key={c.id}><td>{c.is_ice ? '★ ' : ''}{c.name}</td><td>{c.role}{c.relation ? ` (${c.relation})` : ''}</td><td>{c.phone}</td><td>{[c.alt_phone, c.radio].filter(Boolean).join(' · ')}</td><td>{[c.address, c.email].filter(Boolean).join(' · ')}</td></tr>)}
                 {Array.from({ length: Math.max(0, 4 - contacts.length) }).map((_, i) => <tr key={`b${i}`}><td>&nbsp;</td><td /><td /><td /><td /></tr>)}</tbody></table>
             <h3>Meeting points</h3>
-            <table><thead><tr><th>Name</th><th>Type</th><th>Address</th><th>Route</th></tr></thead>
-              <tbody>{points.map((m: any) => <tr key={m.id}><td>{m.name}</td><td>{m.kind}</td><td>{m.address}</td><td>{m.route}</td></tr>)}</tbody></table>
+            <table><thead><tr><th>Name</th><th>Type</th><th>Address</th><th>Grid (MGRS)</th><th>Route</th></tr></thead>
+              <tbody>{points.map((m: any) => <tr key={m.id}><td>{m.name}</td><td>{m.kind}</td><td>{m.address}</td><td>{mgrs(m.lat, m.lon)}</td><td>{m.route}</td></tr>)}</tbody></table>
           </div>
         )}
 
@@ -123,23 +160,96 @@ export default function Binder() {
           </div>
         )}
 
+        {on.radio && (channels.length > 0 || (Array.isArray(s.checkins) && s.checkins.length > 0)) && (
+          <div className="binder-section">
+            <h2>Radio plan</h2>
+            {Array.isArray(s.checkins) && s.checkins.length > 0 && <><h3>Check-in times</h3><ul className="small">{s.checkins.map((c: Checkin, i: number) => <li key={i}>{checkinText(c)}</li>)}</ul></>}
+            {channels.length > 0 && <><h3>Channels</h3>
+              <table><thead><tr><th>#</th><th>Name</th><th>MHz</th><th>Offset</th><th>Tone</th><th>Mode</th><th>Service</th><th>Use</th></tr></thead>
+                <tbody>{channels.map((c: any, i: number) => <tr key={c.id}><td>{i + 1}</td><td>{c.name}</td><td>{Number(c.mhz).toFixed(4)}</td><td>{c.duplex === '+' || c.duplex === '-' ? `${c.duplex}${c.offset_mhz}` : c.duplex === 'off' ? 'RX only' : c.duplex === 'split' ? `TX ${c.offset_mhz}` : ''}</td><td>{c.tone_mode === 'DTCS' ? `DCS ${c.dtcs}` : c.tone_mode ? c.tone : ''}</td><td>{c.mode}</td><td>{c.service}</td><td>{c.purpose || c.notes}</td></tr>)}</tbody></table></>}
+            <h3>Phonetic alphabet</h3>
+            <p className="small" style={{ columns: 4 }}>{PHONETIC.slice(0, 26).map(([k, v]) => <span key={k} style={{ display: 'block' }}><b>{k}</b> {v}</span>)}</p>
+            <p className="small">Distress: <b>MAYDAY</b> ×3 (life in danger), <b>PAN-PAN</b> ×3 (urgent). Listen first; give who, where, what, what you need; end with “out”.</p>
+          </div>
+        )}
+
+        {on.places && (waypoints.length > 0 || points.some((m: any) => m.lat != null) || s.home_lat != null) && (
+          <div className="binder-section">
+            <h2>Map places</h2>
+            <p className="small muted">Coordinates as latitude, longitude (WGS84) and MGRS grid. Read MGRS over the radio letter by letter.{s.magnetic_declination != null ? ` Magnetic declination here: ${s.magnetic_declination}° (${Number(s.magnetic_declination) >= 0 ? 'east' : 'west'}).` : ''}</p>
+            <table><thead><tr><th>Place</th><th>Type</th><th>Lat, lon</th><th>MGRS</th><th>Notes</th></tr></thead>
+              <tbody>
+                {s.home_lat != null && s.home_lon != null && <tr><td>Home</td><td>home</td><td>{ll(s.home_lat, s.home_lon)}</td><td>{mgrs(s.home_lat, s.home_lon)}</td><td>{s.location}</td></tr>}
+                {points.filter((m: any) => m.lat != null && m.lon != null).map((m: any) => <tr key={m.id}><td>{m.name}</td><td>meeting point</td><td>{ll(m.lat, m.lon)}</td><td>{mgrs(m.lat, m.lon)}</td><td>{m.address}</td></tr>)}
+                {waypoints.map((w: any) => <tr key={w.id}><td>{w.name}</td><td>{w.kind}</td><td>{ll(w.lat, w.lon)}</td><td>{mgrs(w.lat, w.lon)}</td><td>{w.notes}</td></tr>)}
+              </tbody></table>
+          </div>
+        )}
+
+        {on.cards && members.some((m: any) => !PETS.includes(m.kind)) && (
+          <div className="binder-section">
+            <h2>Wallet cards</h2>
+            <p className="small muted">Cut out each card along the dashed line, fold it in the middle and laminate it or keep it in a wallet or backpack pocket. Credit-card size.</p>
+            <div className="wallet-grid">
+              {members.filter((m: any) => !PETS.includes(m.kind)).map((m: any) => <WalletCard key={m.id} m={m} meds={meds.filter((x: any) => x.member_id === m.id)} contacts={contacts} points={points} channels={channels} s={s} />)}
+            </div>
+          </div>
+        )}
+
+        {on.log && (
+          <div className="binder-section">
+            <h2>Crisis log</h2>
+            <p className="small muted">Write down times, decisions, who checked in and where, radio messages, damage and supplies used.</p>
+            <table><thead><tr><th style={{ width: 90 }}>Time</th><th style={{ width: 90 }}>Who</th><th>What happened</th><th style={{ width: 110 }}>Where / channel</th></tr></thead>
+              <tbody>
+                {log.slice().reverse().map((r: any) => <tr key={r.id}><td>{logTime(r.at)}</td><td>{r.who}</td><td>{KIND_ICON[r.kind]} {r.text}</td><td>{[r.place, r.channel].filter(Boolean).join(' · ')}</td></tr>)}
+                {Array.from({ length: Math.max(12, 24 - log.length) }).map((_, i) => <tr key={`b${i}`} style={{ height: 26 }}><td /><td /><td /><td /></tr>)}
+              </tbody></table>
+          </div>
+        )}
+
         {on.reference && (
           <div className="binder-section small">
             <h2>Quick reference</h2>
-            <h3>Water</h3>
-            <p>Need ~4 L (1 gal) per person per day; double in heat. <b>Boil</b> clear water 1 minute (3 minutes above 2,000 m). <b>Bleach</b> (unscented, 6–8%): 2 drops per liter / 8 drops per gallon, wait 30 min; double if cloudy. Water heater and toilet tank (not bowl) hold usable water.</p>
-            <h3>Food safety without power</h3>
-            <p>Fridge stays cold ~4 h closed; full freezer ~48 h (half-full 24 h). Discard perishables above 4 °C / 40 °F for over 2 hours. Eat fridge → freezer → pantry.</p>
-            <h3>Carbon monoxide</h3>
-            <p>Never run generators, grills or camp stoves indoors or in garages. Generators 6 m (20 ft) from openings. Headache, dizziness, nausea → get to fresh air, call for help.</p>
-            <h3>Bleeding control</h3>
-            <p>Call for help. Firm direct pressure with gauze. Life-threatening limb bleeding: tourniquet 5–8 cm (2–3 in) above the wound, tighten until bleeding stops, note the time.</p>
-            <h3>Shutoffs</h3>
-            <p>Gas: quarter-turn so the valve is perpendicular to the pipe — only if you smell gas; the utility must restore it. Water main: ____________ · Electrical panel: ____________</p>
-            <h3>Radio</h3>
-            <p>NOAA weather: 162.400–162.550 MHz. GMRS/FRS family channel: ______ · Check-in times: ______</p>
+            <p className="small">Water main: ____________ · Gas meter: ____________ · Electrical panel: ____________</p>
+            <div style={{ columns: 2, columnGap: 24 }}>
+              {REFERENCE.map((r) => <div key={r.key} style={{ breakInside: 'avoid', marginBottom: 10 }}><h3>{r.icon} {r.title}</h3><div className="md" dangerouslySetInnerHTML={{ __html: refHtml(r.body) }} /></div>)}
+            </div>
           </div>
         )}
+      </div>
+    </div>
+  );
+}
+
+function WalletCard({ m, meds, contacts, points, channels, s }: { m: any; meds: any[]; contacts: any[]; points: any[]; channels: any[]; s: any }) {
+  const ice = contacts.filter((c: any) => c.is_ice).concat(contacts.filter((c: any) => !c.is_ice)).slice(0, 3);
+  const ch = channels.find((c: any) => /family|check/i.test(`${c.purpose || ''} ${c.name}`)) || channels.find((c: any) => c.service !== 'NOAA') || null;
+  const checkins: Checkin[] = Array.isArray(s.checkins) ? s.checkins : [];
+  const times = checkins.slice(0, 2).map((c) => (c.every === 'day' ? `daily ${String(c.hour ?? 12).padStart(2, '0')}:${String(c.minute || 0).padStart(2, '0')}` : `every hour at :${String(c.minute || 0).padStart(2, '0')}`)).join(', ');
+  const med = [m.blood_type && `Blood ${m.blood_type}`, m.allergies && `Allergies: ${m.allergies}`, m.medical].filter(Boolean).join(' · ');
+  const medList = meds.map((x: any) => `${x.name}${x.dose ? ` ${x.dose}` : ''}`).join(', ') || m.medications;
+  return (
+    <div className="wallet-card">
+      <div className="face">
+        <div className="wc-title">EMERGENCY CARD · {s.household_name}</div>
+        <div className="wc-name">{m.name}</div>
+        {m.birth_date && <div>Born {m.birth_date}</div>}
+        {med && <div><b>Medical:</b> {med}</div>}
+        {medList && <div><b>Takes:</b> {medList}</div>}
+        <div className="wc-sub">If found or hurt, call:</div>
+        {ice.length ? ice.map((c: any) => <div key={c.id}>{c.is_ice ? '★ ' : ''}{c.name}{c.relation ? ` (${c.relation})` : ''}: <b>{c.phone || c.alt_phone || '__________'}</b></div>) : <div>__________________ : __________</div>}
+        <div>Emergency: <b>911 / 112</b></div>
+      </div>
+      <div className="face">
+        <div className="wc-title">IF WE GET SEPARATED</div>
+        {points.slice(0, 3).map((p: any, i: number) => <div key={p.id}><b>{i + 1}. {p.name}</b>{p.address ? `, ${p.address}` : ''}{p.lat != null && p.lon != null ? <span className="wc-grid"> {mgrs(p.lat, p.lon)}</span> : null}</div>)}
+        {points.length === 0 && <div>Meet at: __________________</div>}
+        <div className="wc-sub">Radio</div>
+        <div>{ch ? <><b>{ch.name}</b> {Number(ch.mhz).toFixed(4)} MHz{ch.tone_mode === 'DTCS' ? ` DCS ${ch.dtcs}` : ch.tone ? ` tone ${ch.tone}` : ''}</> : 'Channel: ______'}{times ? ` · ${times}` : ''}</div>
+        <div className="wc-sub">Plan</div>
+        <div>{[s.pace_primary, s.pace_alternate, s.pace_contingency].filter(Boolean).join(' → ')}</div>
+        <div className="wc-foot">Text, don't call: texts get through when lines are busy.</div>
       </div>
     </div>
   );

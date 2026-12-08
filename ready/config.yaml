@@ -1,6 +1,6 @@
 # Home Assistant app (formerly "add-on") definition for Ready.
 name: Ready – Preparedness Planner
-version: "1.10.0"
+version: "1.11.0"
 slug: ready_planner
 description: Plan for emergencies — scenarios, supplies, go-bags, documents, batteries and cash — with a DeepSeek AI assistant.
 arch:
@@ -24,6 +24,9 @@ map:
 
 # SQLite: stop the app for the moment a backup is taken so the copy is consistent.
 backup: cold
+
+# Read linked sensors (power-station charge, freezer temperature, grid power) from Home Assistant.
+homeassistant_api: true
 
 # Optional direct access (e.g. http://homeassistant.local:8787) — only served when a passcode is set.
 ports:

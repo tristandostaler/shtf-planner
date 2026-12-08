@@ -8,17 +8,21 @@ A self-hosted planner for getting a household ready for anything from a weekend 
 |---|---|
 | **Dashboard** | Overall readiness score, per-area scores, days of water/food covered, alerts (expired, expiring, overdue, kits due for inspection), top shortfalls |
 | **Household** | People and pets; age comes from the date of birth, and daily calories from weight, age and species (Schofield for people, 70 × kg^0.75 for dogs and cats); water follows climate; each member has a medication list with quantity on hand, days of supply and expiry |
-| **Scenarios** | 13 templates (power outage, winter storm, hurricane, earthquake, wildfire, flood, pandemic, economic, civil unrest, nuclear, grid-down, house fire, heatwave), each with Prepare / When it hits / During / Recovery steps, a risk matrix, and **Crisis mode** to pin an active plan to the dashboard |
+| **Scenarios** | 13 templates (power outage, winter storm, hurricane, earthquake, wildfire, flood, pandemic, economic, civil unrest, nuclear, grid-down, house fire, heatwave), each with Prepare / When it hits / During / Recovery steps, a risk matrix, and **Crisis mode** to pin an active plan to the dashboard with a crisis clock (time since it started, next radio check-in, days of water and food, sunset) and a **crisis log** (notes, decisions, one-tap family check-ins, radio traffic) |
 | **Supplies** | Inventory with quantities, targets, calories, liters, battery types, locations and expiry dates. **Scan photo**: snap your shelves or gear and the assistant identifies the items (counts, expiry dates it can read), updates your inventory and suggests what's missing |
 | **Lists & kits** | Go-bags, car kits, first aid, EDC, pet, baby and more, per person; "Inspected today", duplicate, uncheck all |
 | **Documents** | 34 recommended documents to print, keep in the go-bag and back up digitally |
 | **Document vault** | Encrypted copies of your documents, readable only with a vault password. A file can be linked to several checklist documents (one combined print-out can cover many), and each one counts as backed up digitally. Optional **Google Drive sync** copies one or more shared folders into the vault on a schedule for an offline backup |
 | **Power & batteries** | Power stations and home batteries (EcoFlow, Jackery, Bluetti, Anker SOLIX presets) with the appliances you would run (pick each from a list, run from battery or generator): days of stored power for essentials and for everything, solar recharge per day, overload warnings and recharge reminders. Batteries needed per type from your devices and target days; generator fuel |
 | **Cash** | Stashes and a cash goal |
-| **Comms** | PACE plan, contacts (ICE, radio), meeting points |
+| **Comms & radio** | PACE plan, contacts (ICE, radio), meeting points with coordinates, a radio channel plan with standard FRS/GMRS, MURS, NOAA, CB and ham channels and **CHIRP** CSV import/export, a check-in schedule, and a cheat sheet (phonetic alphabet, Morse player, prowords) |
+| **Offline maps** | MBTiles and PMTiles served by Ready itself, map PDFs with GeoPDF georeferencing and your GPS position, waypoints, meeting points and home on the map. Viewed areas are cached for offline use |
+| **Field tools** | Offline calculators: water treatment, units, power/wire/solar sizing, rationing, rainwater, heat index and wind chill, sun and moon, UTM/MGRS coordinates and bearings, vehicle range, and an **antenna builder** (dipole, ground plane, J-pole, end-fed) with build directions. Reference cards for first aid, water, CO, utilities, signaling, knots and navigation |
+| **Home Assistant sensors** | Live power-station charge, freezer/fridge/tank alerts, a barometer that warns when pressure falls fast, and a grid-power sensor that can turn on crisis mode during an outage |
+| **Official alerts** | Optional weather and emergency alerts for the home location from the US National Weather Service or Environment Canada |
 | **Tasks & skills** | Recurring maintenance (rotate water, test the generator…) that reschedules itself; skill levels against targets |
 | **Shopping** | Generated from shortfalls in one tap |
-| **Print binder** | A printable paper copy of the whole plan with a quick-reference page |
+| **Print binder** | A printable paper copy of the whole plan: radio plan, map places with MGRS grid references, wallet cards for each person, a crisis log sheet and the reference cards. **Offline copy for phones** saves it as one HTML file that opens with no server |
 | **Activity & undo** | Every change, by you or by the assistant, can be undone; a whole assistant turn undoes as one step |
 | **Customize** | Your own supply categories (and what each counts toward: water, food, fuel, batteries), battery types, document and scenario categories and other dropdowns; defaults that pre-fill new records; editable kit and scenario templates, plus **Save as template**. **Suggest** in every form lets the assistant fill in the empty fields |
 
@@ -81,6 +85,15 @@ npm test             # server tests (throwaway database)
 | `APP_PASSCODE` | — | Require a passcode before anything is shown. **Set this whenever `HOST` is not loopback** |
 | `DATA_DIR` | `./data` | Where the database lives |
 | `DEEPSEEK_PLATFORM_ORIGIN` / `DEEPSEEK_API_ORIGIN` | DeepSeek's | Override for testing (see the mock below) |
+| `MAPS_MAX_FILE_MB` | `16384` | Largest offline map file accepted (stored in `DATA_DIR/maps`) |
+| `HA_POLL_SECONDS` | `60` | How often linked Home Assistant sensors are read |
+| `HA_SYNC` | on | Set to `0` to stop reading Home Assistant sensors |
+| `ALERTS_POLL_MINUTES` | `10` | How often official alerts are checked (when turned on in Settings) |
+| `ALERTS_SYNC` | on | Set to `0` to never check official alerts |
+
+### Offline maps
+
+Add maps on **Offline maps**: MBTiles or PMTiles (raster or vector tiles; vector maps are drawn with a simple built-in style and no labels, since fonts aren't available offline), or a PDF map. Georeferenced PDFs (ISO 32000 GeoPDF, as published by USGS and USFS) show your position. Map files are kept in `DATA_DIR/maps`, not in the database, and are not part of the JSON export. Your position needs a secure connection (https, or `localhost`), as browsers only give location to secure pages.
 
 ### Use it from your phone
 

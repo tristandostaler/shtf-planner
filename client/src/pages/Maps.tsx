@@ -1,0 +1,366 @@
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
+import * as maplibregl from 'maplibre-gl';
+import 'maplibre-gl/dist/maplibre-gl.css';
+// MapLibre loads its worker from a separate file; let Vite bundle it and hand over the URL.
+import workerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?worker&url';
+maplibregl.setWorkerUrl(workerUrl);
+import { Map as MapIcon, Upload, Trash2, LocateFixed, Plus, Home, ZoomIn, ZoomOut, Globe, FileText, Layers, X, Crosshair } from 'lucide-react';
+import * as C from '../../../shared/calculators.mjs';
+import { BASE } from '../lib/api';
+import { useMaps, useRows, useSettings, saveSettings, loadMaps } from '../lib/store';
+import { PageHead, Empty, toast, toastError, confirmDialog, InlineEdit, Bar } from '../components/ui';
+import { RecordForm } from '../components/RecordForm';
+import { fmtNum } from '../lib/format';
+import { usePageContext } from '../App';
+import { useGps } from './Tools';
+import { api } from '../lib/api';
+
+const WP_ICON: Record<string, string> = { water: '💧', cache: '📦', shelter: '⛺', medical: '⛑️', fuel: '⛽', food: '🍞', hazard: '⚠️', checkpoint: '🚩', other: '📍' };
+const MP_ICON: Record<string, string> = { home: '🏠', neighborhood: '🌳', town: '🏛️', 'out-of-area': '🛣️', 'evacuation-destination': '🏕️' };
+const ONLINE = 'online';
+
+type Place = { key: string; name: string; lat: number; lon: number; icon: string; collection?: string; row?: any };
+const tileUrl = (id: number) => `${location.origin}${BASE}/api/maps/${id}/tiles/{z}/{x}/{y}`;
+const sizeLabel = (b: number) => (b > 1024 ** 3 ? `${fmtNum(b / 1024 ** 3, 1)} GB` : `${fmtNum(b / 1024 ** 2, 1)} MB`);
+
+function classify(id: string) {
+  const s = id.toLowerCase();
+  if (/water|ocean|lake|river|sea/.test(s)) return 'water';
+  if (/landuse|landcover|park|wood|forest|grass|nature|vegetation/.test(s)) return 'land';
+  if (/building/.test(s)) return 'building';
+  if (/road|transport|street|highway|rail|path/.test(s)) return 'road';
+  if (/boundar|admin/.test(s)) return 'boundary';
+  if (/place|poi|label|name|housenumber|mountain_peak/.test(s)) return 'point';
+  return 'other';
+}
+
+/** A readable generic style for vector tiles (no fonts are available offline, so no text labels). */
+function vectorStyle(m: any): any {
+  const dark = document.documentElement.dataset.theme === 'dark';
+  const col: Record<string, string> = dark
+    ? { bg: '#1b211d', water: '#24435a', land: '#22331f', building: '#3a3f3b', road: '#8a8f86', boundary: '#9b7fc1', point: '#f5a524', other: '#4b544d' }
+    : { bg: '#f1efe8', water: '#a9cbe3', land: '#d6e6c8', building: '#d8d3c8', road: '#ffffff', boundary: '#8e6fb8', point: '#d97d06', other: '#c9c4b6' };
+  const layers: any[] = [{ id: 'bg', type: 'background', paint: { 'background-color': col.bg } }];
+  const poly = ['match', ['geometry-type'], ['Polygon', 'MultiPolygon'], true, false];
+  const line = ['match', ['geometry-type'], ['LineString', 'MultiLineString'], true, false];
+  const pt = ['match', ['geometry-type'], ['Point', 'MultiPoint'], true, false];
+  const vl = (m.vector_layers || []).map((l: any) => l.id);
+  const order = ['land', 'other', 'water', 'building', 'boundary', 'road', 'point'];
+  for (const kind of order) for (const id of vl.filter((x: string) => classify(x) === kind)) {
+    const c = col[kind];
+    if (kind !== 'road' && kind !== 'boundary' && kind !== 'point') layers.push({ id: `${id}-fill`, type: 'fill', source: 'base', 'source-layer': id, filter: poly, paint: { 'fill-color': c, 'fill-opacity': kind === 'other' ? 0.35 : 0.9 } });
+    layers.push({ id: `${id}-line`, type: 'line', source: 'base', 'source-layer': id, filter: line, paint: kind === 'boundary'
+      ? { 'line-color': c, 'line-width': 1.2, 'line-dasharray': [3, 2] }
+      : { 'line-color': kind === 'water' ? col.water : kind === 'road' ? (dark ? '#9aa095' : '#b5aa90') : c, 'line-width': kind === 'road' ? ['interpolate', ['linear'], ['zoom'], 8, 0.5, 16, 5] : 1 } });
+    if (kind === 'road' && !dark) layers.splice(layers.length - 1, 0, { id: `${id}-casing`, type: 'line', source: 'base', 'source-layer': id, filter: line, paint: { 'line-color': '#c9bfa6', 'line-width': ['interpolate', ['linear'], ['zoom'], 8, 1, 16, 7] } });
+    if (kind === 'point') layers.push({ id: `${id}-pt`, type: 'circle', source: 'base', 'source-layer': id, filter: pt, minzoom: 12, paint: { 'circle-radius': 2.5, 'circle-color': c } });
+  }
+  return { version: 8, sources: { base: { type: 'vector', tiles: [tileUrl(m.id)], minzoom: m.minzoom, maxzoom: m.maxzoom, ...(m.bounds ? { bounds: m.bounds } : {}) } }, layers };
+}
+
+function styleFor(m: any): any {
+  if (m === ONLINE) return {
+    version: 8,
+    sources: { base: { type: 'raster', tiles: ['https://tile.openstreetmap.org/{z}/{x}/{y}.png'], tileSize: 256, maxzoom: 19, attribution: '© OpenStreetMap contributors' } },
+    layers: [{ id: 'base', type: 'raster', source: 'base' }],
+  };
+  if (m.format === 'pbf') return vectorStyle(m);
+  return {
+    version: 8,
+    sources: { base: { type: 'raster', tiles: [tileUrl(m.id)], tileSize: 256, minzoom: m.minzoom, maxzoom: m.maxzoom, ...(m.bounds ? { bounds: m.bounds } : {}), ...(m.attribution ? { attribution: m.attribution } : {}) } },
+    layers: [{ id: 'bg', type: 'background', paint: { 'background-color': document.documentElement.dataset.theme === 'dark' ? '#151a17' : '#ece9e1' } }, { id: 'base', type: 'raster', source: 'base' }],
+  };
+}
+
+function markerEl(icon: string, label: string, cls = '') {
+  const el = document.createElement('div');
+  el.className = `map-marker ${cls}`;
+  const i = document.createElement('span'); i.textContent = icon;
+  const l = document.createElement('b'); l.textContent = label;
+  el.append(i, l);
+  return el;
+}
+
+function TileMap({ source, places, me, focus, onPick, onSelect }: { source: any; places: Place[]; me: any; focus: { lat: number; lon: number; z?: number } | null; onPick: (p: { lat: number; lon: number }) => void; onSelect: (p: Place) => void }) {
+  const box = useRef<HTMLDivElement>(null);
+  const map = useRef<maplibregl.Map | null>(null);
+  const marks = useRef<maplibregl.Marker[]>([]);
+  const meMark = useRef<maplibregl.Marker | null>(null);
+  const pick = useRef(onPick); pick.current = onPick;
+  useEffect(() => {
+    const m = new maplibregl.Map({ container: box.current!, style: styleFor(source), center: source.center ? [source.center[0], source.center[1]] : [0, 20], zoom: source.center?.[2] ?? 2, maxZoom: 22, attributionControl: { compact: true } });
+    m.addControl(new maplibregl.NavigationControl({ visualizePitch: false }), 'top-right');
+    m.addControl(new maplibregl.ScaleControl({ unit: (window as any).__units === 'imperial' ? 'imperial' : 'metric' }), 'bottom-left');
+    m.on('click', (e) => pick.current({ lat: e.lngLat.lat, lon: e.lngLat.lng }));
+    if (source !== ONLINE && source.bounds && !focus) m.fitBounds([[source.bounds[0], source.bounds[1]], [source.bounds[2], source.bounds[3]]], { padding: 20, duration: 0, maxZoom: source.maxzoom });
+    map.current = m;
+    return () => { m.remove(); map.current = null; };
+  }, [source]);
+  useEffect(() => {
+    const m = map.current; if (!m) return;
+    marks.current.forEach((x) => x.remove());
+    marks.current = places.map((p) => {
+      const el = markerEl(p.icon, p.name);
+      el.addEventListener('click', (e) => { e.stopPropagation(); onSelect(p); });
+      return new maplibregl.Marker({ element: el, anchor: 'bottom' }).setLngLat([p.lon, p.lat]).addTo(m);
+    });
+  }, [places, source]);
+  useEffect(() => {
+    const m = map.current; if (!m) return;
+    if (!me) { meMark.current?.remove(); meMark.current = null; return; }
+    if (!meMark.current) { const el = document.createElement('div'); el.className = 'map-me'; meMark.current = new maplibregl.Marker({ element: el }).setLngLat([me.lon, me.lat]).addTo(m); }
+    else meMark.current.setLngLat([me.lon, me.lat]);
+  }, [me, source]);
+  useEffect(() => { if (focus && map.current) map.current.jumpTo({ center: [focus.lon, focus.lat], zoom: Math.max(map.current.getZoom(), focus.z ?? 13) }); }, [focus, source]);
+  return <div ref={box} className="map-box" />;
+}
+
+/** A map PDF rendered with pdf.js. GeoPDFs place markers and your GPS position on the page. */
+function PdfMap({ m, places, me, onPick }: { m: any; places: Place[]; me: any; onPick: (p: { lat: number; lon: number } | null) => void }) {
+  const wrap = useRef<HTMLDivElement>(null);
+  const canvas = useRef<HTMLCanvasElement>(null);
+  const [zoom, setZoom] = useState(1);
+  const [vp, setVp] = useState<any>(null);
+  const [err, setErr] = useState('');
+  const [loaded, setLoaded] = useState(0);
+  const doc = useRef<any>(null);
+  const g = m.georef;
+  useEffect(() => {
+    let dead = false;
+    (async () => {
+      try {
+        const pdfjs = await import('pdfjs-dist');
+        const worker = (await import('pdfjs-dist/build/pdf.worker.min.mjs?url')).default;
+        pdfjs.GlobalWorkerOptions.workerSrc = worker;
+        doc.current = await pdfjs.getDocument({ url: `${BASE}/api/maps/${m.id}/file`, withCredentials: true }).promise;
+        if (!dead) setLoaded((n) => n + 1);
+      } catch (e: any) { if (!dead) setErr(e.message || 'Could not open the PDF'); }
+    })();
+    return () => { dead = true; doc.current?.destroy?.(); };
+  }, [m.id]);
+  const render = async (z: number) => {
+    if (!doc.current || !wrap.current || !canvas.current) return;
+    const page = await doc.current.getPage(1);
+    const base = page.getViewport({ scale: 1 });
+    const fit = (wrap.current.clientWidth - 2) / base.width;
+    const dpr = Math.min(2, window.devicePixelRatio || 1);
+    let scale = fit * z;
+    const maxPx = 8192;
+    if (base.width * scale * dpr > maxPx) scale = maxPx / dpr / base.width;
+    const v = page.getViewport({ scale });
+    const hi = page.getViewport({ scale: scale * dpr });
+    const c = canvas.current;
+    c.width = Math.floor(hi.width); c.height = Math.floor(hi.height);
+    c.style.width = `${Math.floor(v.width)}px`; c.style.height = `${Math.floor(v.height)}px`;
+    await page.render({ canvasContext: c.getContext('2d'), viewport: hi, canvas: c }).promise;
+    setVp(v);
+  };
+  useEffect(() => { render(zoom); }, [zoom, loaded]);
+  const toPx = (lat: number, lon: number) => {
+    if (!g || !vp) return null;
+    const [a, b, c] = g.affine.x, [d, e, f] = g.affine.y;
+    const [px, py] = vp.convertToViewportPoint(a * lon + b * lat + c, d * lon + e * lat + f);
+    return { x: px, y: py };
+  };
+  const inside = (lat: number, lon: number) => g && lon >= g.bounds[0] - 0.02 && lon <= g.bounds[2] + 0.02 && lat >= g.bounds[1] - 0.02 && lat <= g.bounds[3] + 0.02;
+  const click = (e: React.MouseEvent) => {
+    if (!g || !vp) return;
+    const rect = canvas.current!.getBoundingClientRect();
+    const [x, y] = vp.convertToPdfPoint(e.clientX - rect.left, e.clientY - rect.top);
+    const [a, b, c] = g.affine.x, [d, ee, f] = g.affine.y;
+    const det = a * ee - b * d;
+    if (!det) return;
+    const lon = (ee * (x - c) - b * (y - f)) / det, lat = (a * (y - f) - d * (x - c)) / det;
+    onPick({ lat, lon });
+  };
+  const mePx = me && inside(me.lat, me.lon) ? toPx(me.lat, me.lon) : null;
+  const meNear = () => { if (mePx && wrap.current) wrap.current.scrollTo({ left: mePx.x - wrap.current.clientWidth / 2, top: mePx.y - wrap.current.clientHeight / 2, behavior: 'smooth' }); };
+  return (
+    <div className="col" style={{ gap: 8 }}>
+      <div className="row wrap" style={{ gap: 6 }}>
+        <button className="btn sm" onClick={() => setZoom((z) => Math.max(0.5, z / 1.5))} aria-label="Zoom out"><ZoomOut size={15} /></button>
+        <button className="btn sm" onClick={() => setZoom((z) => Math.min(8, z * 1.5))} aria-label="Zoom in"><ZoomIn size={15} /></button>
+        <span className="small muted">{Math.round(zoom * 100)} %</span>
+        <span className="spacer" />
+        {g ? <span className="badge green"><Crosshair size={12} /> Georeferenced</span> : <span className="badge">Not georeferenced: no GPS position</span>}
+        {mePx && <button className="btn sm" onClick={meNear}><LocateFixed size={14} /> Find me</button>}
+        {me && g && !inside(me.lat, me.lon) && <span className="small muted">You are outside this map</span>}
+      </div>
+      {err && <div className="small" style={{ color: 'var(--red)' }}>{err}</div>}
+      <div ref={wrap} className="pdf-map" onClick={click}>
+        <div style={{ position: 'relative', width: vp ? Math.floor(vp.width) : '100%' }}>
+          <canvas ref={canvas} />
+          {g && vp && places.filter((p) => inside(p.lat, p.lon)).map((p) => { const q = toPx(p.lat, p.lon)!; return <div key={p.key} className="map-marker pdf" style={{ left: q.x, top: q.y }}><span>{p.icon}</span><b>{p.name}</b></div>; })}
+          {mePx && <div className="map-me pdf" style={{ left: mePx.x, top: mePx.y }} />}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function uploadMap(file: File, onProgress: (p: number) => void) {
+  return new Promise<any>((resolve, reject) => {
+    const x = new XMLHttpRequest();
+    x.open('POST', `${BASE}/api/maps`);
+    x.setRequestHeader('x-file-name', encodeURIComponent(file.name));
+    x.setRequestHeader('content-type', 'application/octet-stream');
+    x.upload.onprogress = (e) => e.lengthComputable && onProgress(e.loaded / e.total);
+    x.onload = () => { let d: any = null; try { d = JSON.parse(x.responseText); } catch {} x.status < 300 ? resolve(d) : reject(new Error(d?.error || `Upload failed (${x.status})`)); };
+    x.onerror = () => reject(new Error('Upload failed: connection lost'));
+    x.send(file);
+  });
+}
+
+export default function MapsPage() {
+  const maps = useMaps();
+  const s = useSettings();
+  const points = useRows('meeting_points');
+  const wps = useRows('waypoints');
+  const [sp] = useSearchParams();
+  const gps = useGps();
+  const [sel, setSel] = useState<any>(null);
+  const [online, setOnline] = useState(false);
+  const [progress, setProgress] = useState<number | null>(null);
+  const [picked, setPicked] = useState<{ lat: number; lon: number } | null>(null);
+  const [selected, setSelected] = useState<Place | null>(null);
+  const [me, setMe] = useState<any>(null);
+  const [follow, setFollow] = useState(false);
+  const [edit, setEdit] = useState<any>(null);
+  const [focus, setFocus] = useState<any>(null);
+  const fileRef = useRef<HTMLInputElement>(null);
+  usePageContext(`Offline maps page (${maps.length} maps, ${wps.length} waypoints${sel ? `, viewing "${sel === ONLINE ? 'online map' : sel.name}"` : ''})`);
+  (window as any).__units = s.units;
+
+  useEffect(() => {
+    const lat = Number(sp.get('lat')), lon = Number(sp.get('lon'));
+    if (sp.get('lat') && Number.isFinite(lat) && Number.isFinite(lon)) { setFocus({ lat, lon, z: 14 }); setPicked({ lat, lon }); }
+  }, [sp]);
+  useEffect(() => {
+    if (sel && sel !== ONLINE && !maps.some((m: any) => m.id === sel.id)) setSel(null);
+    if (!sel && maps.length) {
+      const tile = maps.filter((m: any) => m.kind !== 'pdf');
+      const lat = Number(sp.get('lat')), lon = Number(sp.get('lon'));
+      const covering = sp.get('lat') ? tile.find((m: any) => m.bounds && lon >= m.bounds[0] && lon <= m.bounds[2] && lat >= m.bounds[1] && lat <= m.bounds[3]) : null;
+      setSel(covering || tile[0] || maps[0]);
+    }
+  }, [maps]);
+  useEffect(() => {
+    if (!follow) return;
+    if (!('geolocation' in navigator) || !window.isSecureContext) { toastError(new Error('Location needs a secure connection (https or localhost).')); setFollow(false); return; }
+    const id = navigator.geolocation.watchPosition((p) => setMe({ lat: p.coords.latitude, lon: p.coords.longitude, acc: p.coords.accuracy }), (e) => { toastError(new Error(e.code === 1 ? 'Location permission was denied' : 'No GPS position yet')); }, { enableHighAccuracy: true, maximumAge: 5000, timeout: 30000 });
+    return () => navigator.geolocation.clearWatch(id);
+  }, [follow]);
+
+  const places: Place[] = useMemo(() => [
+    ...(s.home_lat != null ? [{ key: 'home', name: 'Home', lat: s.home_lat, lon: s.home_lon, icon: '🏠' }] : []),
+    ...points.filter((p: any) => p.lat != null && p.lon != null).map((p: any) => ({ key: `mp${p.id}`, name: p.name, lat: p.lat, lon: p.lon, icon: MP_ICON[p.kind] || '📍', collection: 'meeting_points', row: p })),
+    ...wps.map((w: any) => ({ key: `wp${w.id}`, name: w.name, lat: w.lat, lon: w.lon, icon: WP_ICON[w.kind] || '📍', collection: 'waypoints', row: w })),
+  ], [points, wps, s.home_lat, s.home_lon]);
+
+  const onFiles = async (files: FileList | null) => {
+    const f = files?.[0];
+    if (!f) return;
+    setProgress(0);
+    try {
+      const m = await uploadMap(f, setProgress);
+      await loadMaps();
+      setSel(m);
+      toast(m.kind === 'pdf' ? (m.georef ? `Added "${m.name}" (georeferenced: your position shows on it)` : `Added "${m.name}" (not georeferenced: no GPS position on it)`) : `Added "${m.name}"`);
+    } catch (e) { toastError(e); } finally { setProgress(null); if (fileRef.current) fileRef.current.value = ''; }
+  };
+  const remove = async (m: any) => {
+    if (!(await confirmDialog(`Delete the map "${m.name}"?`, { danger: true, ok: 'Delete', detail: `The ${sizeLabel(m.size)} file is removed from the server. This cannot be undone.` }))) return;
+    try { await api(`/maps/${m.id}`, { method: 'DELETE' }); await loadMaps(); toast('Map deleted'); } catch (e) { toastError(e); }
+  };
+  const view = online ? ONLINE : sel;
+  const pt = picked || (selected ? { lat: selected.lat, lon: selected.lon } : null);
+  const ptMgrs = pt ? (() => { try { return C.toMgrs(pt).mgrs; } catch { return null; } })() : null;
+  const fromHome = pt && s.home_lat != null ? C.distanceBearing({ lat1: s.home_lat, lon1: s.home_lon, lat2: pt.lat, lon2: pt.lon }) : null;
+  const imp = s.units === 'imperial';
+
+  return (
+    <div className="page">
+      <PageHead eyebrow={<><MapIcon size={14} /> Plan</>} title="Offline maps" sub="Your own maps, served by Ready so they work without internet: MBTiles or PMTiles tile sets and map PDFs. Meeting points and waypoints show on them, and so does your GPS position."
+        actions={<>
+          <button className={`btn ${follow ? 'primary' : ''}`} onClick={() => setFollow(!follow)}><LocateFixed size={16} /> {follow ? (me ? `±${Math.round(me.acc)} m` : 'Locating…') : 'Show my position'}</button>
+          <button className="btn primary" onClick={() => fileRef.current?.click()} disabled={progress != null}><Upload size={16} /> Add map</button>
+          <input ref={fileRef} type="file" accept=".mbtiles,.pmtiles,.pdf,application/pdf" hidden onChange={(e) => onFiles(e.target.files)} />
+        </>} />
+      {progress != null && <div className="card tight" style={{ marginBottom: 16 }}><div className="small">Uploading… {Math.round(progress * 100)} %{progress >= 1 ? ' — checking the file' : ''}</div><Bar value={progress} /></div>}
+
+      <div className="maps-layout">
+        <div className="col" style={{ gap: 16, minWidth: 0 }}>
+          {view ? (view === ONLINE || view.kind !== 'pdf'
+            ? <TileMap source={view} places={places} me={me} focus={focus} onPick={(p) => { setPicked(p); setSelected(null); }} onSelect={(p) => { setSelected(p); setPicked(null); }} />
+            : <PdfMap m={view} places={places} me={me} onPick={(p) => { setPicked(p); setSelected(null); }} />)
+            : <div className="card"><Empty icon="🗺️" title="No offline maps yet" text="Add an .mbtiles or .pmtiles tile set or a map PDF (GeoPDFs from USGS, Avenza or QGIS show your position). See “Where to get maps” for free sources." action={<div className="row wrap"><button className="btn primary" onClick={() => fileRef.current?.click()}><Upload size={16} /> Add map</button><button className="btn" onClick={() => setOnline(true)}><Globe size={16} /> Use the online map for now</button></div>} /></div>}
+        </div>
+
+        <div className="col" style={{ gap: 16, minWidth: 0 }}>
+          {pt && (
+            <div className="card col" style={{ gap: 8 }}>
+              <div className="row"><h3 className="grow">{selected ? <>{selected.icon} {selected.name}</> : 'Picked point'}</h3><button className="icon-btn" aria-label="Close" onClick={() => { setPicked(null); setSelected(null); }}><X size={16} /></button></div>
+              <div className="small num">{pt.lat.toFixed(6)}, {pt.lon.toFixed(6)}</div>
+              {ptMgrs && <div className="small num">MGRS {ptMgrs}</div>}
+              {fromHome && <div className="small muted">{imp ? `${fmtNum(fromHome.miles, 2)} mi` : `${fmtNum(fromHome.km, 2)} km`} from home, bearing {fromHome.bearing_true}° true{s.magnetic_declination != null ? ` (${C.magneticBearing({ bearing: fromHome.bearing_true, declination: s.magnetic_declination }).result}° magnetic)` : ''}</div>}
+              <div className="row wrap" style={{ gap: 6 }}>
+                {selected?.row ? <button className="btn sm" onClick={() => setEdit({ c: selected.collection, r: selected.row })}>Edit</button> : <>
+                  <button className="btn sm primary" onClick={() => setEdit({ c: 'waypoints', r: { lat: Number(pt.lat.toFixed(6)), lon: Number(pt.lon.toFixed(6)) } })}><Plus size={14} /> Waypoint here</button>
+                  <button className="btn sm" onClick={() => setEdit({ c: 'meeting_points', r: { lat: Number(pt.lat.toFixed(6)), lon: Number(pt.lon.toFixed(6)) } })}>Meeting point here</button>
+                  <button className="btn sm ghost" onClick={() => saveSettings({ home_lat: Number(pt.lat.toFixed(6)), home_lon: Number(pt.lon.toFixed(6)) }).then(({ batch }) => toast('Home set', { batch })).catch(toastError)}><Home size={14} /> Set home</button>
+                </>}
+              </div>
+            </div>
+          )}
+
+          <div className="card flush">
+            <div className="card-head" style={{ padding: '16px 16px 4px' }}><h2><Layers size={17} style={{ verticalAlign: -3 }} /> Maps</h2></div>
+            <div className="rows">
+              {maps.map((m: any) => (
+                <div key={m.id} className={`item-row ${!online && sel?.id === m.id ? 'active' : ''}`} style={{ cursor: 'pointer', ...(!online && sel?.id === m.id ? { background: 'var(--accent-soft)' } : {}) }} onClick={() => { setSel(m); setOnline(false); setFocus(null); }}>
+                  <div className="icon-tile" style={{ width: 34, height: 34 }}>{m.kind === 'pdf' ? <FileText size={16} /> : <MapIcon size={16} />}</div>
+                  <div className="grow" style={{ minWidth: 0 }}>
+                    <div className="title ellipsis" onClick={(e) => e.stopPropagation()}><InlineEdit value={m.name} onSave={(v) => api(`/maps/${m.id}`, { method: 'PATCH', body: { name: v } }).then(loadMaps).catch(toastError)} /></div>
+                    <div className="meta"><span>{m.kind === 'pdf' ? (m.georef ? 'GeoPDF' : 'PDF') : `${m.kind} · ${m.format === 'pbf' ? 'vector' : m.format}`}</span>{m.kind !== 'pdf' && <span>zoom {m.minzoom}–{m.maxzoom}</span>}<span>{sizeLabel(m.size)}</span></div>
+                  </div>
+                  <button className="icon-btn" aria-label={`Delete ${m.name}`} onClick={(e) => { e.stopPropagation(); remove(m); }}><Trash2 size={15} /></button>
+                </div>
+              ))}
+              <div className={`item-row`} style={{ cursor: 'pointer', ...(online ? { background: 'var(--accent-soft)' } : {}) }} onClick={() => setOnline(!online)}>
+                <div className="icon-tile" style={{ width: 34, height: 34 }}><Globe size={16} /></div>
+                <div className="grow"><div className="title">Online map (OpenStreetMap)</div><div className="meta"><span>Needs internet; shows OpenStreetMap the area you look at</span></div></div>
+              </div>
+            </div>
+          </div>
+
+          <div className="card flush">
+            <div className="card-head" style={{ padding: '16px 16px 4px' }}><h2>Places</h2><button className="btn sm" onClick={() => setEdit({ c: 'waypoints', r: {} })}><Plus size={14} /> Waypoint</button></div>
+            {places.length === 0 ? <p className="small muted" style={{ padding: '4px 16px 16px' }}>Tap the map to add a waypoint (water source, cache, shelter…) or give your meeting points coordinates.</p> : (
+              <div className="rows">{places.map((p) => (
+                <div key={p.key} className="item-row" style={{ cursor: 'pointer' }} onClick={() => { setSelected(p); setPicked(null); setFocus({ lat: p.lat, lon: p.lon, z: 14 }); }}>
+                  <span style={{ fontSize: 20 }}>{p.icon}</span>
+                  <div className="grow"><div className="title">{p.name}</div><div className="meta num"><span>{(() => { try { return C.toMgrs({ ...p, digits: 4 }).mgrs; } catch { return `${p.lat.toFixed(4)}, ${p.lon.toFixed(4)}`; } })()}</span></div></div>
+                </div>
+              ))}</div>
+            )}
+            {points.some((p: any) => p.lat == null) && <p className="tiny muted" style={{ padding: '4px 16px 14px' }}>{points.filter((p: any) => p.lat == null).length} meeting point(s) have no coordinates yet: open one on the map and use “Meeting point here”, or edit it on the Comms page.</p>}
+          </div>
+
+          <details className="card small">
+            <summary className="strong" style={{ cursor: 'pointer' }}>Where to get maps</summary>
+            <div className="col mt-8" style={{ gap: 8 }}>
+              <div><b>Topographic map PDFs (US):</b> USGS US Topo and historical maps are free GeoPDFs from the USGS National Map / TopoView. Many park, forest and county evacuation maps are PDFs too.</div>
+              <div><b>PMTiles extracts:</b> the Protomaps project offers a free daily OpenStreetMap build; the <code>pmtiles extract</code> command cuts out just your region (vector tiles).</div>
+              <div><b>MBTiles:</b> QGIS (Processing → “Generate XYZ tiles (MBTiles)”) turns any map layer into a raster tile set; MOBAC and similar tools also export .mbtiles. Respect each tile provider's terms.</div>
+              <div><b>Your own scans:</b> georeference a scanned paper map in QGIS and export it as a GeoPDF or MBTiles.</div>
+              <div className="muted">Vector tiles are drawn with a simple built-in style and no text labels (there are no fonts offline). Raster tiles and PDFs keep their own labels. Maps are stored in Ready's data folder ({maps.length ? sizeLabel(maps.reduce((t: number, m: any) => t + m.size, 0)) : '0 MB'} now) and are not in the JSON backup; under Home Assistant they are part of its backups, so mind their size.</div>
+              <div className="muted">Your position needs a secure connection (https or localhost) and location permission; it stays on your device.</div>
+            </div>
+          </details>
+        </div>
+      </div>
+      {edit && <RecordForm collection={edit.c} record={edit.r.id ? edit.r : undefined} defaults={edit.r.id ? {} : edit.r} onClose={() => setEdit(null)} onSaved={() => { setPicked(null); }} />}
+    </div>
+  );
+}

@@ -1,15 +1,26 @@
 // App-shell cache so the planner opens instantly (and the last-loaded data stays readable) when offline.
-const CACHE = 'ready-shell-v1';
+// Offline-map tiles and map PDFs go in their own cache-first store: map ids are never reused, so a cached
+// tile can't belong to a different map, and viewed areas keep working with the server unreachable.
+const CACHE = 'ready-shell-v2';
+const TILES = 'ready-tiles-v1';
+const MAP_RE = /\/api\/maps\/\d+\/(tiles|file)(\/|$)/;
 self.addEventListener('install', (e) => {
   e.waitUntil(caches.open(CACHE).then((c) => c.addAll(['/', '/icon.svg', '/manifest.webmanifest'])).then(() => self.skipWaiting()));
 });
 self.addEventListener('activate', (e) => {
-  e.waitUntil(caches.keys().then((keys) => Promise.all(keys.filter((k) => k !== CACHE).map((k) => caches.delete(k)))).then(() => self.clients.claim()));
+  e.waitUntil(caches.keys().then((keys) => Promise.all(keys.filter((k) => k !== CACHE && k !== TILES).map((k) => caches.delete(k)))).then(() => self.clients.claim()));
 });
 self.addEventListener('fetch', (e) => {
   const url = new URL(e.request.url);
   if (e.request.method !== 'GET' || url.origin !== location.origin) return;
   if (url.pathname.startsWith('/api/events') || url.pathname.startsWith('/oauth')) return;
+  if (MAP_RE.test(url.pathname) && !e.request.headers.has('range')) {
+    e.respondWith(caches.open(TILES).then((c) => c.match(e.request).then((hit) => hit || fetch(e.request).then((r) => {
+      if (r.status === 200) c.put(e.request, r.clone()).catch(() => {});
+      return r;
+    }))));
+    return;
+  }
   if (url.pathname.startsWith('/api/')) {
     // Network first; fall back to the last good response for read-only data.
     e.respondWith(fetch(e.request).then((r) => {

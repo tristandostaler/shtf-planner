@@ -10,9 +10,11 @@ type State = {
   settings: Record<string, any>;
   data: Record<string, Row[]>;
   dashboard: any;
+  maps: any[];
+  ha: any;
 };
 
-let state: State = { loaded: false, offline: false, meta: null, settings: {}, data: {}, dashboard: null };
+let state: State = { loaded: false, offline: false, meta: null, settings: {}, data: {}, dashboard: null, maps: [], ha: null };
 const listeners = new Set<() => void>();
 const set = (patch: Partial<State>) => { state = { ...state, ...patch }; listeners.forEach((l) => l()); };
 const subscribe = (l: () => void) => { listeners.add(l); return () => listeners.delete(l); };
@@ -25,6 +27,10 @@ export const useRows = (name: string) => useStore((s) => s.data[name] || EMPTY);
 export const useSettings = () => useStore((s) => s.settings);
 export const useDashboard = () => useStore((s) => s.dashboard);
 export const useMeta = () => useStore((s) => s.meta);
+export const useMaps = () => useStore((s) => s.maps);
+export const useHa = () => useStore((s) => s.ha);
+export async function loadMaps() { try { set({ maps: await api('/maps') }); } catch {} }
+export async function loadHa() { try { set({ ha: await api('/ha') }); } catch {} }
 const EMPTY: Row[] = [];
 
 export async function bootstrap() {
@@ -33,6 +39,8 @@ export async function bootstrap() {
     set({ meta, settings: boot.settings, data: boot.data, loaded: true, offline: false });
     refreshDashboard();
     loadVault();
+    loadMaps();
+    loadHa();
   } catch (e: any) {
     if (e.status === 503) set({ offline: true });
     throw e;
@@ -54,10 +62,13 @@ export async function refreshMeta() {
 
 export async function refresh(names: string[]) {
   const wanted = names.includes('templates') ? Object.keys(state.data) : names;
+  if (names.includes('settings')) loadHa();
   if (names.some((n) => ['settings', 'custom_templates', 'templates'].includes(n))) refreshMeta();
   await Promise.all(wanted.map(async (n) => {
     if (n === 'settings') { set({ settings: await api('/settings') }); return; }
     if (n === 'vault') { await loadVault(); return; }
+    if (n === 'maps') { await loadMaps(); return; }
+    if (n === 'ha') { await loadHa(); return; }
     if (!(n in state.data)) return;
     const rows = await api(`/c/${n}`);
     set({ data: { ...state.data, [n]: rows } });

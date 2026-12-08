@@ -7,10 +7,15 @@ import { addShortfallsToShopping } from '../shopping.mjs';
 import { tx, getDb } from '../db.mjs';
 import { fetchPage, webSearch, BlockedError } from '../web.mjs';
 import { filesByDocument } from '../vault.mjs';
+import { CALCULATORS, runCalculator, UNITS, ANTENNA_TYPES } from '../../shared/calculators.mjs';
+import { liveSummary } from '../ha.mjs';
+import { listMaps } from '../maps.mjs';
 
-export const PAGES = ['dashboard', 'household', 'scenarios', 'scenario', 'supplies', 'lists', 'list', 'documents', 'vault', 'power', 'cash', 'comms', 'tasks', 'skills', 'shopping', 'binder', 'settings', 'history', 'customize'];
+export const PAGES = ['dashboard', 'household', 'scenarios', 'scenario', 'supplies', 'lists', 'list', 'documents', 'vault', 'power', 'cash', 'comms', 'tasks', 'skills', 'shopping', 'binder', 'settings', 'history', 'customize', 'tools', 'maps'];
 
 const collectionEnum = { type: 'string', enum: COLLECTION_NAMES };
+// Settings the assistant does not change: the theme is the user's, ha_links is set up on the Settings page.
+const NOT_AI_SETTINGS = ['onboarded', 'theme', 'ha_links'];
 
 const fn = (name, description, parameters) => ({ type: 'function', function: { name, description, parameters: { type: 'object', additionalProperties: false, ...parameters } } });
 
@@ -46,7 +51,7 @@ export const TOOL_DEFS = [
   }),
   fn('get_settings', 'Read household settings (units, currency, target days, cash target, PACE comms plan, generator...).', { properties: {} }),
   fn('update_settings', 'Change one or more household settings.', {
-    properties: { changes: { type: 'object', description: `Keys: ${Object.keys(SETTINGS).filter((k) => !['onboarded', 'theme'].includes(k)).join(', ')}` } }, required: ['changes'],
+    properties: { changes: { type: 'object', description: `Keys: ${Object.keys(SETTINGS).filter((k) => !NOT_AI_SETTINGS.includes(k)).join(', ')}` } }, required: ['changes'],
   }),
   fn('calculate_needs', 'Compute water, food (calories), batteries per type, fuel and cash needed for N days for this household, compared with stock on hand.', {
     properties: { days: { type: 'integer', description: 'Defaults to the household target_days' } },
@@ -88,6 +93,18 @@ export const TOOL_DEFS = [
   }),
   fn('read_attached_document', 'Read the text of a document the user attached earlier in this chat (use the id shown in the conversation). Long documents are returned in pieces: pass offset to continue.', {
     properties: { id: { type: 'integer' }, offset: { type: 'integer', description: 'Character offset to start from (default 0)' } }, required: ['id'],
+  }),
+  fn('calculate', `Exact calculators (use these instead of doing the math yourself). name and params:
+- convert {category, value, from, to}: categories ${Object.entries(UNITS).map(([k, c]) => `${k} (${Object.keys(c.units).join(', ')})`).join('; ')}
+- water_treatment {liters, concentration (bleach %, default 6), cloudy}; boil_time {altitude_m}
+- voltage_drop {volts, amps, length_m (one way), awg or mm2, max_drop_pct}; energy {volts, wh | ah}; runtime {wh, load_w, usable_pct}; inverter_size {running_w, surge_w}; solar_sizing {capacity_wh, sun_hours, share_pct | daily_use_wh}
+- ration {have_kcal, kcal_per_day, ration_pct, have_water_l, water_l_per_day, people}; rainwater {area_m2, rain_mm, efficiency}
+- heat_index {temp_c, humidity}; wind_chill {temp_c, wind_kmh}; sun_times {lat, lon, date}; moon_phase {date}
+- to_utm {lat, lon}; from_utm {zone, hemisphere, easting, northing}; to_mgrs {lat, lon}; from_mgrs {mgrs}; parse_lat_lon {text}; distance_bearing {lat1, lon1, lat2, lon2}; magnetic_bearing {bearing, declination (east +), from: true|magnetic}
+- antenna {mhz, type: ${Object.keys(ANTENNA_TYPES).join('|')}, k (0.95 wire), vf (J-pole stub)}: element lengths, build steps and safety
+- vehicle_range {tank_l, fuel_pct, l_per_100km, extra_l, reserve_pct}
+- radio_channels {service}: US reference channels (FRS/GMRS, GMRS repeater, MURS, NOAA weather, CB, Marine VHF, Amateur calling)`, {
+    properties: { name: { type: 'string', enum: Object.keys(CALCULATORS) }, params: { type: 'object' } }, required: ['name'],
   }),
   fn('navigate', 'Open a page in the app for the user (e.g. after creating something, show it).', {
     properties: { page: { type: 'string', enum: PAGES }, id: { type: 'integer', description: 'Record id for page=list or page=scenario' } }, required: ['page'],
@@ -150,6 +167,8 @@ function compactOverview() {
     scenarios: scenarioReadiness(),
     counts,
     settings: crud.getSettings(),
+    live_sensors: liveSummary(),
+    offline_maps: listMaps().map((m) => ({ name: m.name, kind: m.kind, georeferenced: m.kind === 'pdf' ? !!m.georef : true })),
   };
 }
 
@@ -206,6 +225,8 @@ export function runTool(name, args, ctx) {
     case 'get_settings':
       return { result: crud.getSettings() };
     case 'update_settings': {
+      const blocked = Object.keys(args.changes || {}).filter((k) => NOT_AI_SETTINGS.includes(k));
+      if (blocked.length) throw new Error(`These settings are changed by the user on the Settings page, not by the assistant: ${blocked.join(', ')}`);
       const s = crud.setSettings(args.changes, ctx);
       return { result: { ok: true, settings: s }, mutated: ['settings'] };
     }
@@ -235,6 +256,8 @@ export function runTool(name, args, ctx) {
     }
     case 'set_default_values':
       return { result: { defaults: setDefaults(args.collection, args.defaults, ctx) }, mutated: ['settings'] };
+    case 'calculate':
+      return { result: runCalculator(args.name, args.params || {}) };
     case 'navigate':
       if (!PAGES.includes(args.page)) throw new Error(`Unknown page ${args.page}`);
       return { result: { ok: true }, navigate: { page: args.page, id: args.id ?? null } };

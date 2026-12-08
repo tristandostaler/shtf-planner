@@ -22,6 +22,7 @@ WORKDIR /app
 COPY --from=build /src/package.json /src/package-lock.json ./
 RUN npm ci --omit=dev --no-audit --no-fund && npm cache clean --force
 COPY --from=build /src/server ./server
+COPY --from=build /src/shared ./shared
 COPY --from=build /src/dist ./dist
 COPY --from=build /src/ready/ha-start.mjs ./ha-start.mjs
 

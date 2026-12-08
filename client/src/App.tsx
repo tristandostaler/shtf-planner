@@ -1,8 +1,8 @@
-import { useEffect, useState, useSyncExternalStore } from 'react';
+import { lazy, Suspense, useEffect, useState, useSyncExternalStore } from 'react';
 import { BrowserRouter, NavLink, Route, Routes, useLocation, useNavigate, Link } from 'react-router-dom';
 import {
   LayoutDashboard, Users, Siren, Package, ListChecks, FileText, BatteryCharging, Banknote, Radio, CalendarCheck,
-  GraduationCap, ShoppingCart, Printer, History, Settings as SettingsIcon, Sparkles, Menu, WifiOff, Lock, Vault as VaultIcon, SlidersHorizontal,
+  GraduationCap, ShoppingCart, Printer, History, Settings as SettingsIcon, Sparkles, Menu, WifiOff, Lock, Vault as VaultIcon, SlidersHorizontal, Map as MapIcon, Calculator,
 } from 'lucide-react';
 import { bootstrap, connectLive, useStore, useDashboard } from './lib/store';
 import { api, setUnauthorizedHandler, BASE } from './lib/api';
@@ -27,13 +27,17 @@ import HistoryPage from './pages/History';
 import More from './pages/More';
 import Customize from './pages/Customize';
 import Onboarding from './pages/Onboarding';
+import ToolsPage from './pages/Tools';
+// The map viewer (MapLibre) is large: load it only when the Maps page opens.
+const MapsPage = lazy(() => import('./pages/Maps'));
 
 export const NAV = [
   { group: 'Overview', items: [{ to: '/', label: 'Dashboard', icon: LayoutDashboard, end: true }] },
   { group: 'Plan', items: [
     { to: '/scenarios', label: 'Scenarios', icon: Siren },
     { to: '/household', label: 'Household', icon: Users },
-    { to: '/comms', label: 'Comms & contacts', icon: Radio },
+    { to: '/comms', label: 'Comms & radio', icon: Radio },
+    { to: '/maps', label: 'Offline maps', icon: MapIcon },
   ] },
   { group: 'Stock', items: [
     { to: '/supplies', label: 'Supplies', icon: Package },
@@ -49,6 +53,7 @@ export const NAV = [
     { to: '/skills', label: 'Skills', icon: GraduationCap },
   ] },
   { group: 'Tools', items: [
+    { to: '/tools', label: 'Field tools', icon: Calculator },
     { to: '/binder', label: 'Print binder', icon: Printer },
     { to: '/customize', label: 'Customize', icon: SlidersHorizontal },
     { to: '/history', label: 'Activity & undo', icon: History },
@@ -81,7 +86,7 @@ export const ROUTE_FOR: Record<string, (id?: number | null) => string> = {
   dashboard: () => '/', household: () => '/household', scenarios: () => '/scenarios', scenario: (id) => (id ? `/scenarios/${id}` : '/scenarios'),
   supplies: () => '/supplies', lists: () => '/lists', list: (id) => (id ? `/lists/${id}` : '/lists'), documents: () => '/documents', vault: () => '/vault', power: () => '/power',
   cash: () => '/cash', comms: () => '/comms', tasks: () => '/tasks', skills: () => '/skills', shopping: () => '/shopping', binder: () => '/binder',
-  settings: () => '/settings', history: () => '/history', customize: () => '/customize',
+  settings: () => '/settings', history: () => '/history', customize: () => '/customize', tools: () => '/tools', maps: () => '/maps',
 };
 
 function useTheme() {
@@ -183,6 +188,8 @@ function Shell() {
           <Route path="/history" element={<HistoryPage />} />
           <Route path="/settings" element={<SettingsPage />} />
           <Route path="/customize" element={<Customize />} />
+          <Route path="/tools" element={<ToolsPage />} />
+          <Route path="/maps" element={<Suspense fallback={<div className="page"><div className="card muted">Loading maps…</div></div>}><MapsPage /></Suspense>} />
           <Route path="/more" element={<More />} />
           <Route path="*" element={<Dashboard />} />
         </Routes>

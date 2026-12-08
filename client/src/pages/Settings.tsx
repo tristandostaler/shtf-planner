@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
-import { Settings as SettingsIcon, LogOut, KeyRound, ExternalLink, Download, Upload, RotateCcw, Wallet, Sparkles, Loader2, ShieldCheck, Trash2, Target, Home, Zap, Radio, SlidersHorizontal } from 'lucide-react';
-import { useSettings, saveSettings, bootstrap } from '../lib/store';
+import { Settings as SettingsIcon, LogOut, KeyRound, ExternalLink, Download, Upload, RotateCcw, Wallet, Sparkles, Loader2, ShieldCheck, Trash2, Target, Home, Zap, Radio, SlidersHorizontal, MapPin, Crosshair, Plug, Plus, RefreshCw } from 'lucide-react';
+import { useSettings, saveSettings, bootstrap, useHa, useRows, loadHa } from '../lib/store';
+import { useGps } from './Tools';
+import * as C from '../../../shared/calculators.mjs';
 import { api } from '../lib/api';
 import { PageHead, Seg, Switch, toast, toastError, confirmDialog } from '../components/ui';
 import { usePageContext } from '../App';
@@ -265,6 +267,9 @@ export default function SettingsPage() {
           <p className="small muted">Contacts and meeting points are on the <Link to="/comms" style={{ color: 'var(--accent)' }}>Comms</Link> page.</p>
         </div>
 
+        <HomeLocationCard />
+        <HomeAssistantCard />
+
         <DeepSeekCard />
 
         <div className="card col" style={{ gap: 14 }}>
@@ -298,6 +303,154 @@ export default function SettingsPage() {
           <b style={{ color: 'var(--text)' }}>Ready</b> — self-hosted preparedness planner. Open it on your phone over your home network by starting the server with <code>HOST=0.0.0.0 APP_PASSCODE=…</code>. Keyboard: <code>Ctrl/⌘ + J</code> toggles the assistant.
         </div>
       </div>
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------- home location
+
+const numOrNull = (v: string) => (v.trim() === '' || !Number.isFinite(Number(v)) ? null : Number(v));
+
+function HomeLocationCard() {
+  const s = useSettings();
+  const gps = useGps();
+  const [lat, setLat] = useState(s.home_lat ?? '');
+  const [lon, setLon] = useState(s.home_lon ?? '');
+  const [dec, setDec] = useState(s.magnetic_declination ?? '');
+  useEffect(() => { setLat(s.home_lat ?? ''); setLon(s.home_lon ?? ''); setDec(s.magnetic_declination ?? ''); }, [s.home_lat, s.home_lon, s.magnetic_declination]);
+  const save = async (patch: any, label: string) => {
+    try { const { batch } = await saveSettings(patch); toast(`${label} saved`, { batch }); } catch (e) { toastError(e); }
+  };
+  const commitLL = () => {
+    const a = numOrNull(String(lat)), b = numOrNull(String(lon));
+    if ((a != null && Math.abs(a) > 90) || (b != null && Math.abs(b) > 180)) return toastError(new Error('Latitude is −90 to 90 and longitude −180 to 180'));
+    if (a === (s.home_lat ?? null) && b === (s.home_lon ?? null)) return;
+    save({ home_lat: a, home_lon: b }, 'Home location');
+  };
+  let grid = '';
+  try { if (s.home_lat != null && s.home_lon != null) grid = C.toMgrs({ lat: s.home_lat, lon: s.home_lon }).mgrs; } catch { /* ignore */ }
+  return (
+    <div className="card col" style={{ gap: 14 }} id="location">
+      <h2><MapPin size={18} style={{ verticalAlign: -3 }} /> Home location</h2>
+      <p className="small muted">Used for sunrise and sunset, distances and bearings to meeting points, and to center the offline maps. It stays on this server.</p>
+      <div className="form-grid">
+        <div className="field"><label htmlFor="s-home-lat">Latitude</label><input id="s-home-lat" className="input" inputMode="decimal" value={lat} placeholder="45.50170" onChange={(e) => setLat(e.target.value)} onBlur={commitLL} onKeyDown={(e) => e.key === 'Enter' && (e.target as HTMLInputElement).blur()} /></div>
+        <div className="field"><label htmlFor="s-home-lon">Longitude</label><input id="s-home-lon" className="input" inputMode="decimal" value={lon} placeholder="-73.56730" onChange={(e) => setLon(e.target.value)} onBlur={commitLL} onKeyDown={(e) => e.key === 'Enter' && (e.target as HTMLInputElement).blur()} /><span className="hint">West and south are negative.</span></div>
+        <div className="field"><label htmlFor="s-decl">Magnetic declination</label>
+          <div className="row" style={{ gap: 6 }}><input id="s-decl" className="input" inputMode="decimal" value={dec} placeholder="-14.2" onChange={(e) => setDec(e.target.value)}
+            onBlur={() => { const d = numOrNull(String(dec)); if (d != null && Math.abs(d) > 90) return toastError(new Error('Declination is between −90° and 90°')); if (d !== (s.magnetic_declination ?? null)) save({ magnetic_declination: d }, 'Declination'); }}
+            onKeyDown={(e) => e.key === 'Enter' && (e.target as HTMLInputElement).blur()} /><span className="muted small">°</span></div>
+          <span className="hint">East positive, west negative. It is printed on topographic maps, or look it up at ngdc.noaa.gov/geomag.</span></div>
+      </div>
+      <div className="row wrap" style={{ gap: 8 }}>
+        <button className="btn sm" disabled={gps.busy} onClick={async () => { try { const p = await gps.get(); await save({ home_lat: Math.round(p.lat * 1e5) / 1e5, home_lon: Math.round(p.lon * 1e5) / 1e5 }, 'Home location'); } catch (e) { toastError(e); } }}>
+          {gps.busy ? <Loader2 size={14} className="spin" /> : <Crosshair size={14} />} Use my location</button>
+        {grid && <span className="small muted">MGRS: <b>{grid}</b></span>}
+        {s.home_lat != null && <Link className="btn sm ghost" to={`/maps?lat=${s.home_lat}&lon=${s.home_lon}`}>Show on map</Link>}
+      </div>
+      <div className="field" id="alerts">
+        <label htmlFor="s-official">Official weather and emergency alerts</label>
+        <select id="s-official" className="select" value={s.official_alerts || 'off'} onChange={(e) => save({ official_alerts: e.target.value }, 'Official alerts')}>
+          <option value="off">Off</option><option value="us">United States: National Weather Service</option><option value="ca">Canada: Environment Canada</option>
+        </select>
+        <span className="hint">Checked every 10 minutes while the server is online, and shown on the dashboard and in Field tools → Weather & alerts. Your home location, rounded to about 1 km, is sent to that service.{s.official_alerts && s.official_alerts !== 'off' && s.home_lat == null ? ' Set your home location above first.' : ''}</span>
+      </div>
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------- Home Assistant
+
+type HaLink = { id?: string; entity_id: string; kind: string; label?: string | null; drop?: number; station_id?: number | null; min?: number | null; max?: number | null; outage_states?: string; scenario_id?: number | null; after_min?: number; reading?: any };
+
+function HomeAssistantCard() {
+  const st = useHa();
+  const stations = useRows('power_stations');
+  const scenarios = useRows('scenarios');
+  const [url, setUrl] = useState('');
+  const [token, setToken] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [ents, setEnts] = useState<any[] | null>(null);
+  const [draft, setDraft] = useState<HaLink[] | null>(null);
+  const links: HaLink[] = st?.links || [];
+  const list = draft ?? links;
+  const kinds: Record<string, string> = st?.kinds || {};
+  const strip = (l: HaLink) => { const { reading, outage_since, restored_at, ...rest } = l as any; return rest; };
+  const dirty = draft != null && JSON.stringify(draft.map(strip)) !== JSON.stringify(links.map(strip));
+
+  useEffect(() => {
+    if (!st?.available || ents) return;
+    api('/ha/entities').then(setEnts).catch(() => setEnts([]));
+  }, [st?.available]);
+
+  if (!st) return null;
+  const run = async (f: () => Promise<any>) => { setBusy(true); try { await f(); } catch (e) { toastError(e); } finally { setBusy(false); } };
+  const upd = (i: number, ch: Partial<HaLink>) => setDraft(list.map((l, j) => (j === i ? { ...l, ...ch } : l)));
+  const entName = (id: string) => ents?.find((e) => e.entity_id === id);
+  const fmtReading = (r: any) => (!r ? 'not read yet' : r.ok === false ? r.error || r.state : `${r.value != null ? Math.round(r.value * 10) / 10 : r.state}${r.unit ? ` ${r.unit}` : ''}${r.trend ? ` (${r.trend.change > 0 ? '+' : ''}${r.trend.change} hPa in ${r.trend.hours} h)` : ''}`);
+
+  return (
+    <div className="card col" style={{ gap: 14 }} id="home-assistant">
+      <div className="row"><h2 className="grow"><Plug size={18} style={{ verticalAlign: -3 }} /> Home Assistant sensors</h2>
+        {st.available && <span className={`badge ${st.error ? 'red' : 'green'}`}>{st.error ? 'Error' : 'Connected'}</span>}</div>
+      <p className="small muted">Link sensors to your plan: power-station charge updates itself, freezer and tank readings raise alerts when out of range, and a grid-power sensor can turn on crisis mode during an outage.</p>
+
+      {!st.available && (st.inside_ha
+        ? <p className="small">Ready runs inside Home Assistant but has no API access. Update the app, then restart it.</p>
+        : <div className="col" style={{ gap: 10 }}>
+          <div className="form-grid">
+            <div className="field"><label htmlFor="ha-url">Home Assistant address</label><input id="ha-url" className="input" value={url} onChange={(e) => setUrl(e.target.value)} placeholder="http://homeassistant.local:8123" /></div>
+            <div className="field"><label htmlFor="ha-token">Long-lived access token</label><input id="ha-token" className="input" type="password" autoComplete="off" value={token} onChange={(e) => setToken(e.target.value)} /><span className="hint">In Home Assistant: your profile → Security → Long-lived access tokens → Create token.</span></div>
+          </div>
+          <div><button className="btn primary sm" disabled={busy || !url || !token} onClick={() => run(async () => { await api('/ha/connection', { method: 'PUT', body: { url: url.trim(), token: token.trim() } }); setToken(''); await loadHa(); toast('Connected to Home Assistant'); })}>Connect</button></div>
+        </div>)}
+
+      {st.available && <>
+        <div className="row wrap small muted" style={{ gap: 10 }}>
+          {st.mode === 'direct' && <span>{st.url}</span>}
+          <span>{st.last_poll ? `Last read ${new Date(st.last_poll).toLocaleTimeString()}` : 'Not read yet'}</span>
+          {st.error && <span style={{ color: 'var(--red)' }}>{st.error}</span>}
+          <span className="grow" />
+          <button className="btn sm ghost" disabled={busy} onClick={() => run(async () => { await api('/ha/poll', { body: {} }); await loadHa(); })}><RefreshCw size={14} /> Read now</button>
+          {st.mode === 'direct' && <button className="btn sm ghost" disabled={busy} onClick={() => run(async () => { if (!(await confirmDialog('Disconnect Home Assistant?', { detail: 'The token is deleted from this server. Your sensor links are kept.', ok: 'Disconnect' }))) return; await api('/ha/connection', { method: 'DELETE' }); setEnts(null); await loadHa(); })}>Disconnect</button>}
+        </div>
+
+        <datalist id="ha-ents">{(ents || []).map((e) => <option key={e.entity_id} value={e.entity_id}>{e.name}{e.unit ? ` (${e.unit})` : ''}</option>)}</datalist>
+        {list.length === 0 && <p className="small muted">No sensors linked yet.</p>}
+        {list.map((l, i) => {
+          const e = entName(l.entity_id);
+          return (
+            <div key={l.id || i} className="card tight col" style={{ gap: 8, background: 'var(--surface-2)', boxShadow: 'none' }}>
+              <div className="row wrap" style={{ gap: 8, alignItems: 'flex-end' }}>
+                <div className="field grow" style={{ minWidth: 200 }}><label>Entity</label><input className="input" list="ha-ents" value={l.entity_id} onChange={(ev) => upd(i, { entity_id: ev.target.value.trim() })} placeholder="sensor.freezer_temperature" /></div>
+                <div className="field"><label>Use as</label><select className="select" value={l.kind} onChange={(ev) => upd(i, { kind: ev.target.value })}>{Object.entries(kinds).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select></div>
+                <div className="field"><label>Label</label><input className="input" value={l.label || ''} onChange={(ev) => upd(i, { label: ev.target.value })} placeholder={e?.name || 'optional'} style={{ width: 160 }} /></div>
+                <button className="icon-btn" aria-label="Remove link" onClick={() => setDraft(list.filter((_, j) => j !== i))}><Trash2 size={15} /></button>
+              </div>
+              <div className="row wrap" style={{ gap: 8, alignItems: 'flex-end' }}>
+                {l.kind === 'station_charge' && <div className="field"><label>Power station</label><select className="select" value={l.station_id ?? ''} onChange={(ev) => upd(i, { station_id: Number(ev.target.value) || null })}><option value="">Choose…</option>{stations.map((x: any) => <option key={x.id} value={x.id}>{x.name}</option>)}</select></div>}
+                {['temperature', 'level', 'other'].includes(l.kind) && <>
+                  <div className="field"><label>Alert below</label><input className="input" inputMode="decimal" value={l.min ?? ''} onChange={(ev) => upd(i, { min: numOrNull(ev.target.value) })} style={{ width: 100 }} /></div>
+                  <div className="field"><label>Alert above</label><input className="input" inputMode="decimal" value={l.max ?? ''} onChange={(ev) => upd(i, { max: numOrNull(ev.target.value) })} style={{ width: 100 }} placeholder={l.kind === 'temperature' ? 'e.g. -12' : ''} /></div>
+                </>}
+                {l.kind === 'pressure' && <div className="field"><label>Alert when it falls by</label><div className="row" style={{ gap: 6 }}><input className="input" inputMode="decimal" value={l.drop ?? 4} onChange={(ev) => upd(i, { drop: numOrNull(ev.target.value) ?? undefined })} style={{ width: 70 }} /><span className="small muted">hPa in 3 h</span></div></div>}
+                {l.kind === 'grid' && <>
+                  <div className="field"><label>Outage states</label><input className="input" value={l.outage_states ?? 'off, unavailable'} onChange={(ev) => upd(i, { outage_states: ev.target.value })} style={{ width: 160 }} /></div>
+                  <div className="field"><label>Turn on crisis mode</label><select className="select" value={l.scenario_id ?? ''} onChange={(ev) => upd(i, { scenario_id: Number(ev.target.value) || null })}><option value="">No, alert only</option>{scenarios.map((x: any) => <option key={x.id} value={x.id}>{x.icon} {x.name}</option>)}</select></div>
+                  <div className="field"><label>after</label><div className="row" style={{ gap: 6 }}><input className="input" inputMode="numeric" value={l.after_min ?? 5} onChange={(ev) => upd(i, { after_min: Number(ev.target.value) || 0 })} style={{ width: 70 }} /><span className="small muted">min</span></div></div>
+                </>}
+                <span className="grow" />
+                <span className="small">Now: <b>{fmtReading(l.reading)}</b></span>
+              </div>
+            </div>
+          );
+        })}
+        <div className="row wrap" style={{ gap: 8 }}>
+          <button className="btn sm" onClick={() => setDraft([...list, { entity_id: '', kind: 'temperature' }])}><Plus size={14} /> Link a sensor</button>
+          {dirty && <button className="btn sm primary" disabled={busy} onClick={() => run(async () => { const r = await api('/ha/links', { method: 'PUT', body: { links: list.map(strip) } }); setDraft(null); await loadHa(); toast('Sensor links saved', { batch: r.batch }); api('/ha/poll', { body: {} }).then(loadHa).catch(() => {}); })}>Save links</button>}
+          {dirty && <button className="btn sm ghost" onClick={() => setDraft(null)}>Cancel</button>}
+        </div>
+      </>}
     </div>
   );
 }

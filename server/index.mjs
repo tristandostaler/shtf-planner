@@ -13,6 +13,10 @@ import * as ds from './deepseek/auth.mjs';
 import { runTurn, chatMessagesForClient, storeImages, storeDocuments, suggestFields } from './ai/agent.mjs';
 import * as vault from './vault.mjs';
 import * as gdrive from './gdrive.mjs';
+import * as maps from './maps.mjs';
+import * as ha from './ha.mjs';
+import * as officialAlerts from './official-alerts.mjs';
+import { exportChirp, importChirp } from './chirp.mjs';
 
 const PORT = Number(process.env.PORT || 8787);
 const HOST = process.env.HOST || '127.0.0.1';
@@ -38,7 +42,7 @@ const app = express();
 app.disable('x-powered-by');
 // Vault uploads are streamed (below), so their bodies must not be parsed here, even when the file is JSON.
 const jsonBody = express.json({ limit: '20mb' });
-app.use((req, res, next) => (req.method === 'POST' && req.path === '/api/vault/files' ? next() : jsonBody(req, res, next)));
+app.use((req, res, next) => (req.method === 'POST' && (req.path === '/api/vault/files' || req.path === '/api/maps') ? next() : jsonBody(req, res, next)));
 app.use((req, res, next) => {
   if (viaIngress(req) && normIp(req.socket.remoteAddress) !== INGRESS_PROXY_IP) return res.status(403).type('text').send('Forbidden');
   res.setHeader('X-Content-Type-Options', 'nosniff');
@@ -269,6 +273,52 @@ app.post('/api/vault/drive/folders', wrap((req) => gdrive.addFolder(req.body?.fo
 app.delete('/api/vault/drive/folders/:id', wrap((req) => gdrive.removeFolder(req.params.id)));
 app.post('/api/vault/drive/sync', wrap(async () => ({ result: await gdrive.syncNow(), drive: gdrive.status() })));
 
+// ---------------- offline maps ----------------
+// Upload: the body is the raw file (streamed to disk); name in x-file-name (URI-encoded).
+app.get('/api/maps', wrap(() => maps.listMaps()));
+app.post('/api/maps', wrap(async (req) => {
+  let name = 'map';
+  try { name = decodeURIComponent(req.get('x-file-name') || 'map'); } catch {}
+  try {
+    maps.kindFor(name);
+    return await maps.saveUpload(req, { name, declared: Number(req.get('content-length') || 0) });
+  } catch (e) { req.resume(); throw e; }
+}));
+app.patch('/api/maps/:id', wrap((req) => maps.renameMap(req.params.id, req.body?.name)));
+app.delete('/api/maps/:id', wrap((req) => maps.deleteMap(req.params.id)));
+app.get('/api/maps/:id/tiles/:z/:x/:y', wrap((req, res) => {
+  const t = maps.readTile(req.params.id, req.params.z, req.params.x, String(req.params.y).replace(/\.\w+$/, ''));
+  res.setHeader('Cache-Control', 'private, max-age=604800');
+  if (!t) { res.status(204).end(); return; }
+  res.setHeader('Content-Type', t.type);
+  if (t.encoding) res.setHeader('Content-Encoding', t.encoding);
+  res.end(t.body);
+}));
+app.get('/api/maps/:id/file', wrap((req, res) => {
+  const { path, row } = maps.mapFilePath(req.params.id);
+  if (row.kind !== 'pdf') throw Object.assign(new Error('Only PDF maps can be opened as a file'), { status: 400 });
+  res.setHeader('Content-Security-Policy', "sandbox; default-src 'none'");
+  return new Promise((resolve, reject) => res.sendFile(path, { headers: { 'Content-Type': 'application/pdf', 'Cache-Control': 'private, max-age=86400' } }, (e) => (e && !res.headersSent ? reject(e) : resolve())));
+}));
+
+// ---------------- radio (CHIRP) ----------------
+app.get('/api/radio/chirp.csv', wrap((req, res) => {
+  res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+  res.setHeader('Content-Disposition', `attachment; filename="ready-channels-${crud.today()}.csv"`);
+  res.send(exportChirp());
+}));
+app.post('/api/radio/chirp', wrap((req) => importChirp(String(req.body?.csv || ''), { replace: !!req.body?.replace }, userCtx(req))));
+
+// ---------------- Home Assistant sensors ----------------
+app.get('/api/ha', wrap(() => ha.status()));
+app.get('/api/ha/entities', wrap(() => ha.entities()));
+app.put('/api/ha/connection', wrap((req) => ha.connect(req.body || {})));
+app.delete('/api/ha/connection', wrap(() => ha.disconnect()));
+app.put('/api/ha/links', wrap((req) => { const ctx = userCtx(req); return { links: ha.saveLinks(req.body?.links, ctx), batch: ctx.batch }; }));
+app.get('/api/official-alerts', wrap(() => officialAlerts.status()));
+app.post('/api/official-alerts/refresh', wrap(async () => { await officialAlerts.refresh(); return officialAlerts.status(); }));
+app.post('/api/ha/poll', wrap(async () => { await ha.poll(); return ha.status(); }));
+
 // ---------------- live sync (SSE) ----------------
 app.get('/api/events', (req, res) => {
   res.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-cache, no-transform', Connection: 'keep-alive', 'X-Accel-Buffering': 'no' });
@@ -396,4 +446,6 @@ if (process.env.DIRECT_ACCESS === '0') {
   if (!loop && !PASSCODE) console.warn('  ⚠  Listening on the network without APP_PASSCODE. Anyone on your network can read your plan and use your DeepSeek credits.\n');
 }));
 if (process.env.GDRIVE_SYNC !== '0') gdrive.startScheduler();
+if (process.env.HA_SYNC !== '0') ha.startPolling();
+if (process.env.ALERTS_SYNC !== '0') officialAlerts.startPolling();
 if (process.env.DEEPSEEK_PLATFORM_ORIGIN) console.log(`  DeepSeek platform: ${ds.config.platformOrigin} · API: ${ds.config.apiOrigin}\n`);

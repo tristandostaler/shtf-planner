@@ -6,6 +6,37 @@ import { Ring, Bar, toast, toastError } from '../components/ui';
 import { AREAS } from '../lib/areas';
 import { fmtVolume, fmtNum, fmtMoney, pct, scoreColor, scoreBar } from '../lib/format';
 import { askAssistant, usePageContext } from '../App';
+import { useEffect, useState } from 'react';
+import * as C from '../../../shared/calculators.mjs';
+import { NextCheckin } from './Comms';
+import { CrisisLog } from '../components/CrisisLog';
+
+function elapsed(from: string | null | undefined, now: Date) {
+  if (!from) return null;
+  const ms = now.getTime() - new Date(from.includes('T') ? from : `${from.replace(' ', 'T')}Z`).getTime();
+  if (!Number.isFinite(ms) || ms < 0) return null;
+  const m = Math.floor(ms / 60000), d = Math.floor(m / 1440), h = Math.floor((m % 1440) / 60);
+  return d ? `${d} d ${h} h` : h ? `${h} h ${m % 60} min` : `${m} min`;
+}
+
+function CrisisClock({ since, water, food }: { since?: string; water?: number; food?: number }) {
+  const s = useSettings();
+  const [now, setNow] = useState(() => new Date());
+  useEffect(() => { const t = setInterval(() => setNow(new Date()), 30000); return () => clearInterval(t); }, []);
+  let sun: any = null;
+  if (s.home_lat != null && s.home_lon != null) { try { sun = C.sunTimes({ lat: s.home_lat, lon: s.home_lon }); } catch { /* ignore */ } }
+  const t = (iso?: string) => (iso ? new Date(iso).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : '—');
+  const left = (days?: number) => (days == null ? '—' : `${fmtNum(days)} days`);
+  return (
+    <div className="crisis-clock" onClick={(e) => e.preventDefault()}>
+      <div className="cell"><div className="tiny muted">Since it started</div><div className="v">{elapsed(since, now) || '—'}</div></div>
+      <div className="cell"><div className="tiny muted">Next check-in</div><div className="v"><NextCheckin compact /> {!(Array.isArray(s.checkins) && s.checkins.length) && '—'}</div></div>
+      <div className="cell"><div className="tiny muted">Water on hand</div><div className="v">{left(water)}</div></div>
+      <div className="cell"><div className="tiny muted">Food on hand</div><div className="v">{left(food)}</div></div>
+      {sun?.sunset && <div className="cell"><div className="tiny muted">Sunset today</div><div className="v">{t(sun.sunset)}</div></div>}
+    </div>
+  );
+}
 
 function greeting() {
   const h = new Date().getHours();
@@ -52,10 +83,14 @@ export default function Dashboard() {
       {active.map((a: any) => (
         <Link key={a.id} to={`/scenarios/${a.id}`} className="card tight row" style={{ marginBottom: 16, borderColor: 'var(--red)', background: 'var(--red-soft)' }}>
           <ShieldAlert color="var(--red)" />
-          <div className="grow"><div className="strong">Crisis mode: {a.name}</div><div className="small muted">Open the action plan — “Trigger” and “During” steps first.</div></div>
+          <div className="grow col" style={{ gap: 8 }}>
+            <div><div className="strong">Crisis mode: {a.name}</div><div className="small muted">Open the action plan — “Trigger” and “During” steps first.</div></div>
+            <CrisisClock since={a.activated_at} water={n.water?.daysCovered} food={n.food?.daysCovered} />
+          </div>
           <ChevronRight size={18} />
         </Link>
       ))}
+      {active.length > 0 && <div style={{ marginBottom: 16 }}><CrisisLog scenarioId={active[0].id} limit={5} /></div>}
 
       <div className="card hero">
         <Ring value={r.overall} size={148} stroke={12} color={scoreColor(r.overall)}>
@@ -151,7 +186,7 @@ export default function Dashboard() {
             {alerts.length === 0 ? <p className="muted small">Nothing urgent. Nice.</p> : (
               <div className="col" style={{ gap: 2, maxHeight: 340, overflowY: 'auto' }}>
                 {alerts.slice(0, 30).map((a: any, i: number) => (
-                  <Link key={i} className="alert-row" to={a.collection === 'inventory' ? '/supplies?expiring=1' : a.collection === 'tasks' ? '/tasks' : a.collection === 'lists' ? `/lists/${a.id}` : a.collection === 'power_stations' ? '/power' : `/scenarios/${a.id}`}>
+                  <Link key={i} className="alert-row" to={a.to ? a.to : a.collection === 'inventory' ? '/supplies?expiring=1' : a.collection === 'tasks' ? '/tasks' : a.collection === 'lists' ? `/lists/${a.id}` : a.collection === 'power_stations' ? '/power' : `/scenarios/${a.id}`}>
                     {a.level === 'danger' ? <AlertTriangle size={16} color="var(--red)" /> : a.level === 'warn' ? <Clock size={16} color="var(--yellow)" /> : <Info size={16} color="var(--blue)" />}
                     <span className="small grow">{a.text}</span>
                   </Link>

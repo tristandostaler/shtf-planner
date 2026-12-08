@@ -6,6 +6,7 @@ import { useRows, useDashboard, useMeta, createRow, updateRow, deleteRow, refres
 import { api, uid } from '../lib/api';
 import { PageHead, Empty, Modal, Bar, Check, PrioDot, InlineEdit, Switch, toast, toastError, confirmDialog, Ring } from '../components/ui';
 import { RecordForm } from '../components/RecordForm';
+import { CrisisLog } from '../components/CrisisLog';
 import { pct, scoreColor, scoreBar, fmtNum } from '../lib/format';
 import { askAssistant, usePageContext } from '../App';
 
@@ -153,6 +154,7 @@ export { QuickAdd };
 export function ScenarioDetail() {
   const { id } = useParams();
   const nav = useNavigate();
+  const logCount = useRows('crisis_log').filter((r: any) => r.scenario_id === Number(id)).length;
   const s = useRows('scenarios').find((x: any) => x.id === Number(id));
   const allSteps = useRows('scenario_steps');
   const lists = useRows('lists');
@@ -235,6 +237,7 @@ export function ScenarioDetail() {
         </div>
 
         <div className="col" style={{ gap: 16 }}>
+          {(s.active || logCount > 0) && <CrisisLog scenarioId={s.id} />}
           <div className="card">
             <div className="card-head"><h3>Kits & lists for this</h3><ListChecks size={16} className="muted" /></div>
             {linked.length === 0 && <p className="small muted">Link the go-bags or checklists you’d use.</p>}

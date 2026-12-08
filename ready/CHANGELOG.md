@@ -1,5 +1,22 @@
 # Changelog
 
+## 1.11.0
+
+- **Field tools** (menu → Tools): calculators that work without internet. Water treatment (bleach drops and boil time), unit converter, power and wire sizing (runtime, inverter, voltage drop, solar), rationing what-if, rainwater collection, heat index and wind chill, sunrise, sunset and moon phase, coordinates (latitude/longitude, UTM and MGRS, distance and bearing, true and magnetic bearings) and a bug-out **range check** for your vehicles. The assistant uses the same calculators.
+- **Antenna builder** (Field tools → Antenna): enter a frequency or pick a band (GMRS, 2 m, 70 cm, MURS, NOAA, CB, HF) and get the cut lengths for a dipole, quarter-wave ground plane, J-pole or end-fed half-wave, in metric or feet and inches, with a diagram, a parts list, step-by-step build and tuning directions, and safety notes.
+- **Offline maps** (menu → Plan → Offline maps): add **MBTiles** or **PMTiles** files, or a **map PDF**. Georeferenced PDFs (ISO GeoPDF, as USGS and USFS publish them) show your GPS position on the page. Add waypoints (water, caches, shelter, hazards), see meeting points and home on the map, and pick coordinates by clicking. Areas you have viewed keep working when the server can't be reached. *Where to get maps* on the page lists free sources.
+- **Comms & radio**: a **radio channel plan** with standard FRS/GMRS, MURS, NOAA weather, CB, marine and ham calling channels, **CHIRP** CSV import and export to program your radios, a **check-in schedule** (hourly or daily windows) with the next check-in shown, and a radio cheat sheet: phonetic alphabet, Morse code (play it as sound or flash the screen), prowords and how to make a call. Meeting points now take latitude and longitude.
+- **Crisis clock**: when a scenario is in crisis mode, the dashboard shows how long it has been going, the next radio check-in, days of water and food on hand, and today's sunset.
+- **Reference cards** (Field tools → Reference): water, food safety, carbon monoxide, bleeding, CPR, cold and heat illness, sanitation, shutting off utilities, signaling, knots and navigation. They print in the binder, which now also has your radio plan and a list of map places with MGRS grid references.
+- **Home Assistant sensors** (Settings → Home Assistant sensors): link a power-station battery sensor to keep its charge up to date, get alerts when a freezer, fridge or tank reading is out of range, and let a grid-power sensor turn on crisis mode after an outage of a few minutes. Inside Home Assistant it connects by itself; a standalone install uses a long-lived access token.
+- **Home location** (Settings): set it or use your phone's location for sun times, distances and bearings, and your magnetic declination for compass bearings.
+- **Offline copy for phones** (Print binder → *Offline copy for phones*): saves the whole plan as one file that opens in any browser with no server and no internet. Keep it on every phone in case the Ready server is down too.
+- **Crisis log**: during crisis mode, log what happens from the dashboard or the scenario page: notes, decisions, radio traffic, supplies used, damage. One tap logs that a family member checked in, and each button shows how long ago they last did. The assistant can log entries for you, and the binder has a printed log sheet.
+- **Wallet cards** (Print binder): a credit-card-size card for each person, to cut out and fold. One side has their medical details and who to call; the other has the meeting points with grid references, the family radio channel and check-in times.
+- **Official weather alerts** (Settings → Home location): turn on alerts from the US National Weather Service or Environment Canada for your home. Active warnings show on the dashboard, and the full text is in Field tools → Weather & alerts. Only your home location, rounded to about 1 km, is sent.
+- **Barometer** (Settings → Home Assistant sensors → *Air pressure*): link a pressure sensor and Ready warns when the pressure falls fast (4 hPa in 3 hours by default), a sign of a storm coming even when the internet is down.
+- Home Assistant alerts on the dashboard now open the sensor settings.
+
 ## 1.10.0
 
 - **Make the app your own** with the new **Customize** page (in the menu under Tools, and linked from Settings and the Supplies page). Every change can be undone.

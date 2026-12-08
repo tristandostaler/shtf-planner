@@ -25,6 +25,9 @@ const ORDER = {
   power_stations: 'name COLLATE NOCASE',
   power_loads: 'essential DESC, watts * hours_per_day * quantity DESC, name COLLATE NOCASE',
   cash_stashes: 'id',
+  waypoints: 'kind, name COLLATE NOCASE',
+  vehicles: 'name COLLATE NOCASE',
+  crisis_log: 'at DESC, id DESC',
 };
 
 /** Local calendar date (honours the TZ environment variable), not UTC. */
@@ -124,6 +127,8 @@ function emit(collectionsTouched, source, batch) {
 }
 
 function log(ctx, collection, record_id, op, before, after) {
+  // Readings pushed by a sensor (Home Assistant) are not user changes: keep them out of the activity log.
+  if (ctx.nolog) return;
   getDb().prepare('INSERT INTO changelog(batch, source, collection, record_id, op, before, after, summary) VALUES (?,?,?,?,?,?,?,?)')
     .run(ctx.batch, ctx.source, collection, record_id, op, before ? JSON.stringify(before) : null, after ? JSON.stringify(after) : null,
       describe(collection, op, after || before));
@@ -188,6 +193,8 @@ export function create(name, data, ctx = { source: 'user', batch: newBatch() }) 
   return tx(() => {
     let row = coerce(name, data);
     if (normalizers[name]) row = normalizers[name](row, null);
+    if (name === 'scenarios' && row.active && !row.activated_at) row.activated_at = new Date().toISOString();
+    if (name === 'crisis_log' && !row.at) row.at = new Date().toISOString();
     checkParent(name, row);
     if (collections[name].fields.sort) row.sort = nextSort(name, row);
     if (data.id != null && ctx.restore) row.id = Number(data.id);
@@ -205,6 +212,8 @@ export function update(name, id, changes, ctx = { source: 'user', batch: newBatc
     const before = get(name, id);
     let patch = coerce(name, changes, { partial: true });
     if (normalizers[name]) patch = normalizers[name](patch, before);
+    // Crisis mode: remember when it was turned on, for the crisis clock.
+    if (name === 'scenarios' && patch.active === 1 && !before.active && !patch.activated_at) patch.activated_at = new Date().toISOString();
     // Recurring tasks: completing one reschedules it instead of closing it.
     if (name === 'tasks' && patch.done === 1 && !before.done) {
       const interval = patch.interval_days ?? before.interval_days;

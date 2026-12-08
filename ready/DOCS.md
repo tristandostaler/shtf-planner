@@ -37,6 +37,31 @@ The **Customize** page (menu → Tools) lets you change the app's dropdown value
 
 On **Power & batteries**, add your power stations or home batteries (EcoFlow, Jackery, Bluetti, Anker SOLIX and others; pick a model or enter its capacity) and the appliances you would run during an outage, choosing each one from a list and whether it runs from a battery or from the generator (generator appliances size your fuel). Ready works out how many days the stored power lasts, how much solar panels add back each day, and reminds you to keep the stations charged. The specs it fills in are approximate, so check them against your unit's label.
 
+## Offline maps
+
+Add MBTiles or PMTiles files, or a map PDF, on **Offline maps** (menu → Plan). Map files are stored in the app's config folder under `maps/`, so Home Assistant backups include them; large map files make backups larger. They are not in the JSON export. Your GPS position works when Ready is opened over https (for example through Home Assistant with SSL, or the Home Assistant mobile app).
+
+## Field tools and radio
+
+**Field tools** (menu → Tools) has offline calculators (water treatment, units, power and solar, rationing, coordinates and MGRS, sun and moon, vehicle range), an antenna builder with directions, and reference cards. **Comms & radio** keeps your channel plan, imports and exports CHIRP CSV files for programming radios, and holds a check-in schedule. Check the licensing rules for your country before you transmit: in the US, GMRS and amateur radio need a license.
+
+## Home Assistant sensors
+
+On **Settings → Home Assistant sensors**, link sensors to the plan. Ready reads them through Home Assistant's API (the app asks for API access, so there is nothing to set up) about once a minute:
+
+- **Power station charge** (a battery % sensor) keeps that station's charge up to date.
+- **Temperature** or **level** sensors (freezer, fridge, water tank, propane) raise an alert on the dashboard when they go outside the range you set.
+- **Air pressure** (a barometer) warns when the pressure falls fast, a sign that a storm is coming. Ready reads the last 3 hours from Home Assistant's history, so the trend is there right after a restart.
+- **Grid power** (an on/off or voltage sensor) alerts you to an outage and can turn on crisis mode for a scenario after the number of minutes you choose. Pick a sensor that keeps working during an outage (on a UPS or battery).
+
+## When the server is down
+
+Ready runs on your Home Assistant, so it is unreachable when Home Assistant is off or the home network is down. On **Print binder**, use **Offline copy for phones** to save the whole plan as one file that opens in any browser without Ready. Keep it on every phone, and save a new copy after big changes. It contains your household's personal and medical details.
+
+## Official alerts
+
+In **Settings → Home location**, choose the US National Weather Service or Environment Canada to get official weather and emergency alerts for your home every 10 minutes. Ready sends only your home location, rounded to about 1 km, to that service.
+
 ## Document vault and Google Drive
 
 Open **Document vault** in the sidebar and choose a vault password (separate from Home Assistant). Add scans or photos

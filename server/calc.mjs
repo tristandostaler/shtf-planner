@@ -3,6 +3,8 @@ import { getSettings, list, today, addDays } from './crud.mjs';
 import { filesByDocument } from './vault.mjs';
 import { memberKcal } from './nutrition.mjs';
 import { effective } from './choices.mjs';
+import { haAlerts } from './ha.mjs';
+import { officialAlerts } from './official-alerts.mjs';
 
 /** A document has a digital backup when it is ticked, or when a copy is stored in the vault. */
 export const hasDigitalBackup = (d, inVault = filesByDocument()) => !!d.digital_backup || (inVault[d.id] || 0) > 0;
@@ -290,6 +292,8 @@ export function alerts() {
     if ((s.charge_percent ?? 100) < 50) out.push({ level: 'warn', type: 'station-low', collection: 'power_stations', id: s.id, text: `${s.name} is at ${s.charge_percent}%: charge it while you have power` });
     else if (due && due <= now) out.push({ level: 'info', type: 'station-charge', collection: 'power_stations', id: s.id, text: `Top up ${s.name} (${s.last_charged ? `last charged ${s.last_charged}` : 'no charge date recorded'})` });
   }
+  out.push(...officialAlerts());
+  out.push(...haAlerts());
   const active = list('scenarios').filter((s) => s.active);
   for (const s of active) out.unshift({ level: 'danger', type: 'active', collection: 'scenarios', id: s.id, text: `ACTIVE: ${s.name}` });
   return out;
