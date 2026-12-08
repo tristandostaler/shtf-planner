@@ -42,7 +42,8 @@ const app = express();
 app.disable('x-powered-by');
 // Vault uploads are streamed (below), so their bodies must not be parsed here, even when the file is JSON.
 const jsonBody = express.json({ limit: '20mb' });
-app.use((req, res, next) => (req.method === 'POST' && (req.path === '/api/vault/files' || req.path === '/api/maps') ? next() : jsonBody(req, res, next)));
+const rawBody = (req) => (req.method === 'POST' && (req.path === '/api/vault/files' || req.path === '/api/maps')) || (req.method === 'PUT' && req.path.startsWith('/api/maps/uploads/'));
+app.use((req, res, next) => (rawBody(req) ? next() : jsonBody(req, res, next)));
 app.use((req, res, next) => {
   if (viaIngress(req) && normIp(req.socket.remoteAddress) !== INGRESS_PROXY_IP) return res.status(403).type('text').send('Forbidden');
   res.setHeader('X-Content-Type-Options', 'nosniff');
@@ -284,6 +285,15 @@ app.post('/api/maps', wrap(async (req) => {
     return await maps.saveUpload(req, { name, declared: Number(req.get('content-length') || 0) });
   } catch (e) { req.resume(); throw e; }
 }));
+// Chunked upload, for large files behind proxies that limit request size: POST {name, size} opens it,
+// PUT /:id?offset=N with a raw piece appends (offset = bytes received so far), POST /:id/finish adds the map.
+app.post('/api/maps/uploads', wrap((req) => maps.startUpload({ name: req.body?.name, size: req.body?.size })));
+app.get('/api/maps/uploads/:id', wrap((req) => maps.uploadStatus(req.params.id)));
+app.put('/api/maps/uploads/:id', wrap(async (req) => {
+  try { return await maps.writeChunk(req.params.id, req.query.offset, req, { declared: Number(req.get('content-length') || 0) }); } catch (e) { req.resume(); throw e; }
+}));
+app.post('/api/maps/uploads/:id/finish', wrap((req) => maps.finishUpload(req.params.id)));
+app.delete('/api/maps/uploads/:id', wrap((req) => maps.abortUpload(req.params.id)));
 app.patch('/api/maps/:id', wrap((req) => maps.renameMap(req.params.id, req.body?.name)));
 app.delete('/api/maps/:id', wrap((req) => maps.deleteMap(req.params.id)));
 app.get('/api/maps/:id/tiles/:z/:x/:y', wrap((req, res) => {

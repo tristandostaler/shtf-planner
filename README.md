@@ -93,7 +93,7 @@ npm test             # server tests (throwaway database)
 
 ### Offline maps
 
-Add maps on **Offline maps**: MBTiles or PMTiles (raster or vector tiles; vector maps are drawn with a simple built-in style and no labels, since fonts aren't available offline), or a PDF map. Georeferenced PDFs (ISO 32000 GeoPDF, as published by USGS and USFS) show your position. Map files are kept in `DATA_DIR/maps`, not in the database, and are not part of the JSON export. Your position needs a secure connection (https, or `localhost`), as browsers only give location to secure pages.
+Add maps on **Offline maps**: MBTiles or PMTiles (raster or vector tiles; vector maps are drawn with a simple built-in style and no labels, since fonts aren't available offline), or a PDF map. Georeferenced PDFs (ISO 32000 GeoPDF, as published by USGS and USFS) show your position. Map files are kept in `DATA_DIR/maps`, not in the database, and are not part of the JSON export. Uploads are sent in 8 MB pieces (smaller if a proxy refuses them), so a reverse proxy's request size limit doesn't get in the way. The map can be shown fullscreen and resized. Your position needs a secure connection (https, or `localhost`), as browsers only give location to secure pages.
 
 ### Use it from your phone
 

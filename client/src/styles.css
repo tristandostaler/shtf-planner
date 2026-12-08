@@ -485,8 +485,18 @@ p { margin: 0; }
 /* ---------- offline maps ---------- */
 .maps-layout { display: grid; grid-template-columns: minmax(0, 1fr) 340px; gap: 16px; align-items: start; }
 @media (max-width: 1100px) { .maps-layout { grid-template-columns: 1fr; } }
-.map-box { height: min(72vh, 760px); min-height: 360px; border-radius: var(--r-lg); overflow: hidden; border: 1px solid var(--border); background: var(--surface-2); }
-.pdf-map { max-height: min(76vh, 820px); overflow: auto; border-radius: var(--r-lg); border: 1px solid var(--border); background: var(--surface-2); cursor: crosshair; }
+.map-box { height: var(--map-h, min(72vh, 760px)); min-height: 240px; border-radius: var(--r-lg); overflow: hidden; border: 1px solid var(--border); background: var(--surface-2); }
+.pdf-map { max-height: var(--map-h, min(76vh, 820px)); overflow: auto; border-radius: var(--r-lg); border: 1px solid var(--border); background: var(--surface-2); cursor: crosshair; }
+.map-frame { position: relative; display: flex; flex-direction: column; min-width: 0; }
+.map-full-btn { position: absolute; top: 10px; left: 10px; z-index: 5; box-shadow: 0 1px 4px rgba(0,0,0,.25); }
+.map-frame:has(.pdf-map) .map-full-btn { top: auto; bottom: 10px; left: auto; right: 14px; }
+.map-resize { display: flex; justify-content: center; align-items: center; height: 16px; margin-top: 2px; color: var(--muted); cursor: ns-resize; touch-action: none; user-select: none; border-radius: 6px; }
+.map-resize:hover { color: var(--text); background: var(--surface-2); }
+.map-frame.full { position: fixed; inset: 0; z-index: 1000; background: var(--bg); padding: 0; }
+.map-frame.full .map-box { flex: 1; height: auto; border-radius: 0; border: 0; }
+.map-frame.full > .col { flex: 1; min-height: 0; padding: 10px; }
+.map-frame.full .pdf-map { flex: 1; max-height: none; }
+body.map-full-open { overflow: hidden; }
 .pdf-map canvas { display: block; }
 .map-marker { display: flex; flex-direction: column; align-items: center; cursor: pointer; pointer-events: auto; }
 .map-marker span { font-size: 22px; line-height: 1; filter: drop-shadow(0 1px 1px rgba(0,0,0,.45)); }

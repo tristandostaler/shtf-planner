@@ -39,7 +39,7 @@ On **Power & batteries**, add your power stations or home batteries (EcoFlow, Ja
 
 ## Offline maps
 
-Add MBTiles or PMTiles files, or a map PDF, on **Offline maps** (menu → Plan). Map files are stored in the app's config folder under `maps/`, so Home Assistant backups include them; large map files make backups larger. They are not in the JSON export. Your GPS position works when Ready is opened over https (for example through Home Assistant with SSL, or the Home Assistant mobile app).
+Add MBTiles or PMTiles files, or a map PDF, on **Offline maps** (menu → Plan). Map files are stored in the app's config folder under `maps/`, so Home Assistant backups include them; large map files make backups larger. They are not in the JSON export. Large files are uploaded in pieces, so the ingress proxy's request size limit doesn't apply. Use the button in the map's corner to view it fullscreen, and the handle under it to change its height. Your GPS position works when Ready is opened over https (for example through Home Assistant with SSL, or the Home Assistant mobile app).
 
 ## Field tools and radio
 

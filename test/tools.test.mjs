@@ -90,6 +90,33 @@ function makeMbtiles(path) {
 
 const upload = (buf, name) => maps.saveUpload(Readable.from([buf]), { name, declared: buf.length });
 
+test('Maps: chunked upload, offset checks, rollback of a bad piece, zoom range from tiles', async () => {
+  const file = join(process.env.DATA_DIR, 'chunked.mbtiles');
+  makeMbtiles(file);
+  { const db = new DatabaseSync(file); db.prepare('INSERT INTO metadata VALUES (?, ?)').run('maxzoom', '18'); db.close(); }
+  const { readFileSync } = await import('node:fs');
+  const buf = readFileSync(file);
+  const { id } = maps.startUpload({ name: 'Chunked.mbtiles', size: buf.length });
+  const cut = Math.floor(buf.length / 3);
+  assert.equal((await maps.writeChunk(id, 0, Readable.from([buf.subarray(0, cut)]))).received, cut);
+  await assert.rejects(maps.writeChunk(id, 0, Readable.from([buf.subarray(0, cut)])), /Expected the piece at byte/);
+  // A piece cut short is rolled back, and the same piece can be sent again
+  await assert.rejects(maps.writeChunk(id, cut, Readable.from([buf.subarray(cut, cut + 10)]), { declared: 20 }), /cut off/);
+  assert.equal(maps.uploadStatus(id).received, cut);
+  assert.throws(() => maps.finishUpload(id), /incomplete/);
+  assert.equal((await maps.writeChunk(id, cut, Readable.from([buf.subarray(cut)]))).received, buf.length);
+  const m = maps.finishUpload(id);
+  assert.equal(m.kind, 'mbtiles');
+  assert.deepEqual([m.minzoom, m.maxzoom], [0, 1], 'metadata maxzoom beyond the tiles is clamped');
+  assert.ok(maps.readTile(m.id, 1, 1, 0).body.equals(PNG));
+  assert.throws(() => maps.uploadStatus(id), /no longer open/);
+  const a = maps.startUpload({ name: 'x.pmtiles', size: 10 });
+  maps.abortUpload(a.id);
+  assert.throws(() => maps.uploadStatus(a.id), /no longer open/);
+  assert.throws(() => maps.startUpload({ name: 'x.txt', size: 10 }), /mbtiles, .pmtiles or .pdf/);
+  maps.deleteMap(m.id);
+});
+
 test('MBTiles: upload, metadata, XYZ tiles from TMS rows, delete', async () => {
   const file = join(process.env.DATA_DIR, 'src.mbtiles');
   makeMbtiles(file);

@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.12.0
+
+- **Fullscreen maps** (Offline maps): the button in the map's top-left corner fills the screen with the map; press it again or Esc to go back. Drag the handle under the map to make it taller or shorter (double-click the handle to reset). Ready remembers the height on each device.
+- **Large map files upload reliably**: maps are now sent in small pieces, so big MBTiles and PMTiles files no longer fail partway with *413 Content Too Large* behind Home Assistant or a reverse proxy. If the connection drops for a moment, the upload carries on where it stopped.
+- **Online map fixed**: OpenStreetMap had started showing *Access blocked* tiles because Ready sent no referrer with tile requests. Requests to OpenStreetMap's tile servers now include Ready's address (only its origin, and only for those requests).
+- **Maps no longer go blank when you zoom**: you can't zoom out past the lowest zoom level in the map file, and if a file's details list more zoom levels than it holds tiles for, Ready uses the levels it actually holds. Zooming in past the most detailed level enlarges the last tiles.
+
 ## 1.11.0
 
 - **Field tools** (menu → Tools): calculators that work without internet. Water treatment (bleach drops and boil time), unit converter, power and wire sizing (runtime, inverter, voltage drop, solar), rationing what-if, rainwater collection, heat index and wind chill, sunrise, sunset and moon phase, coordinates (latitude/longitude, UTM and MGRS, distance and bearing, true and magnetic bearings) and a bug-out **range check** for your vehicles. The assistant uses the same calculators.

@@ -5,7 +5,7 @@ import 'maplibre-gl/dist/maplibre-gl.css';
 // MapLibre loads its worker from a separate file; let Vite bundle it and hand over the URL.
 import workerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?worker&url';
 maplibregl.setWorkerUrl(workerUrl);
-import { Map as MapIcon, Upload, Trash2, LocateFixed, Plus, Home, ZoomIn, ZoomOut, Globe, FileText, Layers, X, Crosshair } from 'lucide-react';
+import { Map as MapIcon, Upload, Trash2, LocateFixed, Plus, Home, ZoomIn, ZoomOut, Globe, FileText, Layers, X, Crosshair, Maximize2, Minimize2, GripHorizontal } from 'lucide-react';
 import * as C from '../../../shared/calculators.mjs';
 import { BASE } from '../lib/api';
 import { useMaps, useRows, useSettings, saveSettings, loadMaps } from '../lib/store';
@@ -19,6 +19,8 @@ import { api } from '../lib/api';
 const WP_ICON: Record<string, string> = { water: '💧', cache: '📦', shelter: '⛺', medical: '⛑️', fuel: '⛽', food: '🍞', hazard: '⚠️', checkpoint: '🚩', other: '📍' };
 const MP_ICON: Record<string, string> = { home: '🏠', neighborhood: '🌳', town: '🏛️', 'out-of-area': '🛣️', 'evacuation-destination': '🏕️' };
 const ONLINE = 'online';
+const OSM_TILES = 'https://tile.openstreetmap.org/';
+const HEIGHT_KEY = 'ready.map-height';
 
 type Place = { key: string; name: string; lat: number; lon: number; icon: string; collection?: string; row?: any };
 const tileUrl = (id: number) => `${location.origin}${BASE}/api/maps/${id}/tiles/{z}/{x}/{y}`;
@@ -62,7 +64,7 @@ function vectorStyle(m: any): any {
 function styleFor(m: any): any {
   if (m === ONLINE) return {
     version: 8,
-    sources: { base: { type: 'raster', tiles: ['https://tile.openstreetmap.org/{z}/{x}/{y}.png'], tileSize: 256, maxzoom: 19, attribution: '© OpenStreetMap contributors' } },
+    sources: { base: { type: 'raster', tiles: [`${OSM_TILES}{z}/{x}/{y}.png`], tileSize: 256, maxzoom: 19, attribution: '© OpenStreetMap contributors' } },
     layers: [{ id: 'base', type: 'raster', source: 'base' }],
   };
   if (m.format === 'pbf') return vectorStyle(m);
@@ -89,7 +91,14 @@ function TileMap({ source, places, me, focus, onPick, onSelect }: { source: any;
   const meMark = useRef<maplibregl.Marker | null>(null);
   const pick = useRef(onPick); pick.current = onPick;
   useEffect(() => {
-    const m = new maplibregl.Map({ container: box.current!, style: styleFor(source), center: source.center ? [source.center[0], source.center[1]] : [0, 20], zoom: source.center?.[2] ?? 2, maxZoom: 22, attributionControl: { compact: true } });
+    const m = new maplibregl.Map({
+      container: box.current!, style: styleFor(source), center: source.center ? [source.center[0], source.center[1]] : [0, 20], zoom: source.center?.[2] ?? 2,
+      // Below the archive's lowest zoom level there are no tiles at all, so the map would go blank: stop there.
+      minZoom: source === ONLINE ? 0 : Math.max(0, Number(source.minzoom) || 0), maxZoom: 22, attributionControl: { compact: true },
+      // Ready sends no Referer anywhere (Referrer-Policy: no-referrer), but OpenStreetMap's tile servers block
+      // requests without one. Send just the origin, and only to them.
+      transformRequest: (url) => (url.startsWith(OSM_TILES) ? { url, referrerPolicy: 'strict-origin' } : { url }),
+    });
     m.addControl(new maplibregl.NavigationControl({ visualizePitch: false }), 'top-right');
     m.addControl(new maplibregl.ScaleControl({ unit: (window as any).__units === 'imperial' ? 'imperial' : 'metric' }), 'bottom-left');
     m.on('click', (e) => pick.current({ lat: e.lngLat.lat, lon: e.lngLat.lng }));
@@ -199,17 +208,92 @@ function PdfMap({ m, places, me, onPick }: { m: any; places: Place[]; me: any; o
   );
 }
 
-function uploadMap(file: File, onProgress: (p: number) => void) {
+/** Sends one piece; resolves with the server's reply, rejects with { status } (0 when the connection failed). */
+function putPiece(id: string, offset: number, blob: Blob, onProgress: (n: number) => void) {
   return new Promise<any>((resolve, reject) => {
     const x = new XMLHttpRequest();
-    x.open('POST', `${BASE}/api/maps`);
-    x.setRequestHeader('x-file-name', encodeURIComponent(file.name));
+    x.open('PUT', `${BASE}/api/maps/uploads/${id}?offset=${offset}`);
     x.setRequestHeader('content-type', 'application/octet-stream');
-    x.upload.onprogress = (e) => e.lengthComputable && onProgress(e.loaded / e.total);
-    x.onload = () => { let d: any = null; try { d = JSON.parse(x.responseText); } catch {} x.status < 300 ? resolve(d) : reject(new Error(d?.error || `Upload failed (${x.status})`)); };
-    x.onerror = () => reject(new Error('Upload failed: connection lost'));
-    x.send(file);
+    x.upload.onprogress = (e) => onProgress(e.loaded);
+    x.onload = () => { let d: any = null; try { d = JSON.parse(x.responseText); } catch {} x.status < 300 ? resolve(d) : reject(Object.assign(new Error(d?.error || `Upload failed (${x.status})`), { status: x.status })); };
+    x.onerror = () => reject(Object.assign(new Error('Upload failed: connection lost'), { status: 0 }));
+    x.send(blob);
   });
+}
+
+/**
+ * Uploads a map in pieces, so proxies in front of Ready (Home Assistant ingress, nginx, Cloudflare…) that refuse
+ * large requests with "413 Content Too Large" never see one. A refused piece is retried smaller; a dropped
+ * connection resumes from what the server has.
+ */
+async function uploadMap(file: File, onProgress: (p: number) => void) {
+  const { id } = await api('/maps/uploads', { method: 'POST', body: { name: file.name, size: file.size } });
+  let chunk = 8 * 1024 * 1024, offset = 0, failures = 0;
+  try {
+    while (offset < file.size) {
+      const piece = file.slice(offset, Math.min(file.size, offset + chunk));
+      try {
+        const r = await putPiece(id, offset, piece, (n) => onProgress((offset + n) / file.size));
+        offset = r.received; failures = 0;
+      } catch (e: any) {
+        if (e.status === 413 && chunk > 256 * 1024) { chunk = Math.floor(chunk / 4); continue; }
+        if (e.status && e.status !== 409 && e.status < 500) throw e;
+        if (++failures > 5) throw e;
+        await new Promise((r) => setTimeout(r, 1000 * failures));
+        offset = (await api(`/maps/uploads/${id}`)).received;
+      }
+    }
+    onProgress(1);
+    return await api(`/maps/uploads/${id}/finish`, { method: 'POST' });
+  } catch (e) {
+    api(`/maps/uploads/${id}`, { method: 'DELETE' }).catch(() => {});
+    throw e;
+  }
+}
+
+/** Holds a map: fullscreen button, and a handle below it to drag its height (remembered on this device). */
+function MapFrame({ children }: { children: React.ReactNode }) {
+  const ref = useRef<HTMLDivElement>(null);
+  const [full, setFull] = useState(false);
+  const [height, setHeight] = useState<number | null>(() => Number(localStorage.getItem(HEIGHT_KEY)) || null);
+  const exit = () => { if (document.fullscreenElement) document.exitFullscreen().catch(() => {}); setFull(false); };
+  const enter = () => {
+    setFull(true);
+    // Real fullscreen where the browser allows it; otherwise (e.g. inside the Home Assistant frame) the map fills the window.
+    ref.current?.requestFullscreen?.().catch(() => {});
+  };
+  useEffect(() => {
+    const on = () => { if (!document.fullscreenElement) setFull(false); };
+    document.addEventListener('fullscreenchange', on);
+    return () => document.removeEventListener('fullscreenchange', on);
+  }, []);
+  useEffect(() => {
+    if (!full) return;
+    const key = (e: KeyboardEvent) => { if (e.key === 'Escape') exit(); };
+    window.addEventListener('keydown', key);
+    document.body.classList.add('map-full-open');
+    return () => { window.removeEventListener('keydown', key); document.body.classList.remove('map-full-open'); };
+  }, [full]);
+  const drag = (e: React.PointerEvent) => {
+    e.preventDefault();
+    const box = ref.current?.querySelector('.map-box, .pdf-map') as HTMLElement | null;
+    if (!box) return;
+    const y0 = e.clientY, h0 = box.getBoundingClientRect().height;
+    let h = h0;
+    const move = (ev: PointerEvent) => { h = Math.round(Math.max(240, Math.min(window.innerHeight * 2, h0 + ev.clientY - y0))); setHeight(h); };
+    const up = () => { window.removeEventListener('pointermove', move); window.removeEventListener('pointerup', up); localStorage.setItem(HEIGHT_KEY, String(h)); };
+    window.addEventListener('pointermove', move);
+    window.addEventListener('pointerup', up);
+  };
+  return (
+    <div ref={ref} className={`map-frame ${full ? 'full' : ''}`} style={height && !full ? ({ '--map-h': `${height}px` } as any) : undefined}>
+      <button className="btn sm map-full-btn" onClick={full ? exit : enter} title={full ? 'Exit fullscreen (Esc)' : 'Fullscreen'} aria-label={full ? 'Exit fullscreen' : 'Fullscreen'}>
+        {full ? <Minimize2 size={15} /> : <Maximize2 size={15} />}
+      </button>
+      {children}
+      {!full && <div className="map-resize" onPointerDown={drag} onDoubleClick={() => { setHeight(null); localStorage.removeItem(HEIGHT_KEY); }} title="Drag to resize; double-click to reset" role="separator" aria-orientation="horizontal" aria-label="Resize map"><GripHorizontal size={16} /></div>}
+    </div>
+  );
 }
 
 export default function MapsPage() {
@@ -291,9 +375,9 @@ export default function MapsPage() {
 
       <div className="maps-layout">
         <div className="col" style={{ gap: 16, minWidth: 0 }}>
-          {view ? (view === ONLINE || view.kind !== 'pdf'
+          {view ? <MapFrame>{view === ONLINE || view.kind !== 'pdf'
             ? <TileMap source={view} places={places} me={me} focus={focus} onPick={(p) => { setPicked(p); setSelected(null); }} onSelect={(p) => { setSelected(p); setPicked(null); }} />
-            : <PdfMap m={view} places={places} me={me} onPick={(p) => { setPicked(p); setSelected(null); }} />)
+            : <PdfMap m={view} places={places} me={me} onPick={(p) => { setPicked(p); setSelected(null); }} />}</MapFrame>
             : <div className="card"><Empty icon="🗺️" title="No offline maps yet" text="Add an .mbtiles or .pmtiles tile set or a map PDF (GeoPDFs from USGS, Avenza or QGIS show your position). See “Where to get maps” for free sources." action={<div className="row wrap"><button className="btn primary" onClick={() => fileRef.current?.click()}><Upload size={16} /> Add map</button><button className="btn" onClick={() => setOnline(true)}><Globe size={16} /> Use the online map for now</button></div>} /></div>}
         </div>
 

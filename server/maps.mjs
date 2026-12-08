@@ -2,7 +2,9 @@
 // Files live in DATA_DIR/maps/<id>.<ext>; their details in the map_files table. Tiles are served from the
 // archive itself: an .mbtiles file is a SQLite database (node:sqlite), a .pmtiles file is read by byte range.
 import { DatabaseSync } from 'node:sqlite';
-import { mkdirSync, openSync, readSync, closeSync, fstatSync, createWriteStream, renameSync, rmSync, statfsSync, readFileSync, existsSync } from 'node:fs';
+import { mkdirSync, openSync, readSync, closeSync, fstatSync, createWriteStream, renameSync, rmSync, statfsSync, readFileSync, existsSync, writeFileSync, truncateSync, readdirSync, statSync } from 'node:fs';
+import { once } from 'node:events';
+import { randomBytes } from 'node:crypto';
 import { join } from 'node:path';
 import { gunzipSync, inflateSync, brotliDecompressSync, constants as zc } from 'node:zlib';
 import * as zlib from 'node:zlib';
@@ -72,12 +74,32 @@ export function kindFor(name) {
   return k;
 }
 
-/** Streams an upload to disk, then checks it and reads its details. Returns the new map. */
+function checkDeclared(declared) {
+  if (declared > MAX_MAP_BYTES) throw err(`Maps up to ${Math.round(MAX_MAP_BYTES / 1024 ** 3)} GB are accepted (MAPS_MAX_FILE_MB)`, 413);
+  if (declared && declared + 200 * 1024 * 1024 > freeBytes()) throw err('Not enough free disk space for that map', 507);
+}
+
+/** Checks a complete file at tmp, records it and moves it into place. Removes tmp on failure. */
+function finalize(tmp, name, kind, size) {
+  try {
+    const meta = inspect(tmp, kind);
+    const info = getDb().prepare('INSERT INTO map_files(name, kind, size, meta) VALUES (?,?,?,?)')
+      .run(String(name).replace(/\.(mbtiles|pmtiles|pdf)$/i, '').slice(0, 200) || 'Map', kind, size, JSON.stringify(meta));
+    const row = getMap(Number(info.lastInsertRowid));
+    renameSync(tmp, fileOf(row));
+    changed();
+    return out(row);
+  } catch (e) {
+    rmSync(tmp, { force: true });
+    throw e;
+  }
+}
+
+/** Streams an upload to disk in one request, then checks it and reads its details. Returns the new map. */
 export async function saveUpload(stream, { name, declared = 0 }) {
   table();
   const kind = kindFor(name);
-  if (declared > MAX_MAP_BYTES) throw err(`Maps up to ${Math.round(MAX_MAP_BYTES / 1024 ** 3)} GB are accepted (MAPS_MAX_FILE_MB)`, 413);
-  if (declared && declared + 200 * 1024 * 1024 > freeBytes()) throw err('Not enough free disk space for that map', 507);
+  checkDeclared(declared);
   mkdirSync(MAPS_DIR, { recursive: true });
   const tmp = join(MAPS_DIR, `upload-${process.pid}-${Date.now()}-${Math.random().toString(36).slice(2)}.part`);
   let size = 0;
@@ -95,17 +117,105 @@ export async function saveUpload(stream, { name, declared = 0 }) {
       w.on('error', reject);
     });
     if (declared && size !== declared) throw err('The upload was cut off. Try again.');
-    const meta = inspect(tmp, kind);
-    const info = getDb().prepare('INSERT INTO map_files(name, kind, size, meta) VALUES (?,?,?,?)')
-      .run(String(name).replace(/\.(mbtiles|pmtiles|pdf)$/i, '').slice(0, 200) || 'Map', kind, size, JSON.stringify(meta));
-    const row = getMap(Number(info.lastInsertRowid));
-    renameSync(tmp, fileOf(row));
-    changed();
-    return out(row);
   } catch (e) {
     rmSync(tmp, { force: true });
     throw e;
   }
+  return finalize(tmp, name, kind, size);
+}
+
+// ---------------------------------------------------------------- chunked uploads
+// Large maps are sent in pieces, so a proxy in front of Ready (Home Assistant ingress, nginx, Cloudflare…)
+// never sees one huge request body: those often refuse anything over ~100 MB with "413 Content Too Large".
+
+export const MAX_CHUNK_BYTES = 64 * 1024 * 1024;
+const STALE_MS = 6 * 60 * 60 * 1000;
+const uploads = new Map(); // id -> { tmp, name, kind, size, received, touched, busy }
+
+function dropStale() {
+  const now = Date.now();
+  for (const [id, u] of uploads) if (!u.busy && now - u.touched > STALE_MS) { rmSync(u.tmp, { force: true }); uploads.delete(id); }
+  // Pieces left behind by a restart
+  try {
+    const live = new Set([...uploads.values()].map((u) => u.tmp));
+    for (const f of readdirSync(MAPS_DIR)) {
+      if (!f.endsWith('.part')) continue;
+      const p = join(MAPS_DIR, f);
+      try { if (!live.has(p) && now - statSync(p).mtimeMs > STALE_MS) rmSync(p, { force: true }); } catch {}
+    }
+  } catch {}
+}
+
+function upload(id) {
+  const u = uploads.get(String(id));
+  if (!u) throw err('That upload is no longer open. Start it again.', 404);
+  return u;
+}
+
+/** Opens a chunked upload of a file of `size` bytes. Returns { id, received, chunk }. */
+export function startUpload({ name, size }) {
+  table();
+  const kind = kindFor(name);
+  const declared = Number(size);
+  if (!Number.isInteger(declared) || declared <= 0) throw err('Give the file size in bytes');
+  checkDeclared(declared);
+  mkdirSync(MAPS_DIR, { recursive: true });
+  dropStale();
+  const id = randomBytes(12).toString('hex');
+  const tmp = join(MAPS_DIR, `upload-${id}.part`);
+  writeFileSync(tmp, '', { mode: 0o600 });
+  uploads.set(id, { tmp, name: String(name), kind, size: declared, received: 0, touched: Date.now(), busy: false });
+  return { id, received: 0, size: declared };
+}
+
+export function uploadStatus(id) {
+  const u = upload(id);
+  return { id: String(id), received: u.received, size: u.size };
+}
+
+/** Appends one piece. offset must equal the bytes received so far; a failed piece is rolled back. */
+export async function writeChunk(id, offset, stream, { declared = 0 } = {}) {
+  const u = upload(id);
+  if (u.busy) throw err('A piece of this upload is still arriving', 409);
+  if (Number(offset) !== u.received) throw err(`Expected the piece at byte ${u.received}`, 409);
+  if (declared > MAX_CHUNK_BYTES) throw err('That piece is too large', 413);
+  u.busy = true;
+  const w = createWriteStream(u.tmp, { flags: 'a' });
+  let n = 0;
+  try {
+    for await (const c of stream) {
+      n += c.length;
+      if (n > MAX_CHUNK_BYTES) throw err('That piece is too large', 413);
+      if (u.received + n > u.size) throw err('More data than the file size given', 400);
+      if (!w.write(c)) await once(w, 'drain');
+    }
+    if (declared && n !== declared) throw err('The piece was cut off. Try again.');
+    await new Promise((resolve, reject) => w.end((e) => (e ? reject(e) : resolve())));
+    u.received += n;
+    return { id: String(id), received: u.received, size: u.size };
+  } catch (e) {
+    await new Promise((r) => { if (w.closed) r(); else { w.once('close', r); w.destroy(); } });
+    try { truncateSync(u.tmp, u.received); } catch {}
+    throw e;
+  } finally {
+    u.busy = false;
+    u.touched = Date.now();
+  }
+}
+
+/** Checks the complete file and adds it as a map. */
+export function finishUpload(id) {
+  const u = upload(id);
+  if (u.busy) throw err('A piece of this upload is still arriving', 409);
+  if (u.received !== u.size) throw err(`The upload is incomplete (${u.received} of ${u.size} bytes)`);
+  uploads.delete(String(id));
+  return finalize(u.tmp, u.name, u.kind, u.size);
+}
+
+export function abortUpload(id) {
+  const u = uploads.get(String(id));
+  if (u) { uploads.delete(String(id)); if (!u.busy) rmSync(u.tmp, { force: true }); }
+  return { ok: true };
 }
 
 function inspect(path, kind) {
@@ -167,8 +277,10 @@ function mbtilesMeta(path) {
     let format = m.format;
     if (!format) format = sniff(Buffer.from(db.prepare('SELECT tile_data FROM tiles LIMIT 1').get().tile_data));
     if (format === 'jpeg') format = 'jpg';
-    const minzoom = Number.isFinite(Number(m.minzoom)) && m.minzoom !== undefined ? Number(m.minzoom) : z.lo;
-    const maxzoom = Number.isFinite(Number(m.maxzoom)) && m.maxzoom !== undefined ? Number(m.maxzoom) : z.hi;
+    // The zoom levels that really hold tiles win over metadata: a range wider than the file leaves the map blank there.
+    const num = (v) => (v !== undefined && v !== null && v !== '' && Number.isFinite(Number(v)) ? Number(v) : null);
+    let minzoom = Math.max(num(m.minzoom) ?? z.lo, z.lo), maxzoom = Math.min(num(m.maxzoom) ?? z.hi, z.hi);
+    if (minzoom > maxzoom) { minzoom = z.lo; maxzoom = z.hi; }
     let bounds = m.bounds ? m.bounds.split(',').map(Number) : null;
     if (!bounds || bounds.length !== 4 || bounds.some((v) => !Number.isFinite(v))) {
       const b = db.prepare('SELECT MIN(tile_column) x0, MAX(tile_column) x1, MIN(tile_row) r0, MAX(tile_row) r1 FROM tiles WHERE zoom_level = ?').get(z.lo);
