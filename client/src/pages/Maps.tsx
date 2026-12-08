@@ -5,7 +5,7 @@ import 'maplibre-gl/dist/maplibre-gl.css';
 // MapLibre loads its worker from a separate file; let Vite bundle it and hand over the URL.
 import workerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?worker&url';
 maplibregl.setWorkerUrl(workerUrl);
-import { Map as MapIcon, Upload, Trash2, LocateFixed, Plus, Home, ZoomIn, ZoomOut, Globe, FileText, Layers, X, Crosshair, Maximize2, Minimize2, GripHorizontal } from 'lucide-react';
+import { Map as MapIcon, Upload, Trash2, LocateFixed, Plus, Home, ZoomIn, ZoomOut, Globe, FileText, Layers, X, Crosshair, Maximize2, Minimize2, GripHorizontal, GripVertical } from 'lucide-react';
 import * as C from '../../../shared/calculators.mjs';
 import { BASE } from '../lib/api';
 import { useMaps, useRows, useSettings, saveSettings, loadMaps, updateRow } from '../lib/store';
@@ -21,6 +21,7 @@ const MP_ICON: Record<string, string> = { home: '🏠', neighborhood: '🌳', to
 const ONLINE = 'online';
 const OSM_TILES = 'https://tile.openstreetmap.org/';
 const HEIGHT_KEY = 'ready.map-height';
+const WIDTH_KEY = 'ready.map-width';
 
 type Place = { key: string; name: string; lat: number; lon: number; icon: string; collection?: string; row?: any };
 const tileUrl = (id: number) => `${location.origin}${BASE}/api/maps/${id}/tiles/{z}/{x}/{y}`;
@@ -343,11 +344,21 @@ async function uploadMap(file: File, onProgress: (p: number) => void) {
   }
 }
 
-/** Holds a map: fullscreen button, and a handle below it to drag its height (remembered on this device). */
+/**
+ * Holds a map: fullscreen button, and handles to drag its height (below), its width (right) or both (corner).
+ * Sizes are remembered on this device. The width is that of the map column; the side column takes the rest.
+ */
 function MapFrame({ children }: { children: React.ReactNode }) {
   const ref = useRef<HTMLDivElement>(null);
   const [full, setFull] = useState(false);
   const [height, setHeight] = useState<number | null>(() => Number(localStorage.getItem(HEIGHT_KEY)) || null);
+  const [width, setWidth] = useState<number | null>(() => Number(localStorage.getItem(WIDTH_KEY)) || null);
+  useEffect(() => {
+    const layout = ref.current?.closest('.maps-layout') as HTMLElement | null;
+    if (!layout) return;
+    layout.classList.toggle('sized', !!width);
+    if (width) layout.style.setProperty('--map-w', `${width}px`); else layout.style.removeProperty('--map-w');
+  }, [width]);
   const exit = () => { if (document.fullscreenElement) document.exitFullscreen().catch(() => {}); setFull(false); };
   const enter = () => {
     setFull(true);
@@ -366,24 +377,43 @@ function MapFrame({ children }: { children: React.ReactNode }) {
     document.body.classList.add('map-full-open');
     return () => { window.removeEventListener('keydown', key); document.body.classList.remove('map-full-open'); };
   }, [full]);
-  const drag = (e: React.PointerEvent) => {
+  const drag = (dir: 'x' | 'y' | 'xy') => (e: React.PointerEvent) => {
     e.preventDefault();
-    const box = ref.current?.querySelector('.map-box, .pdf-map') as HTMLElement | null;
-    if (!box) return;
-    const y0 = e.clientY, h0 = box.getBoundingClientRect().height;
-    let h = h0;
-    const move = (ev: PointerEvent) => { h = Math.round(Math.max(240, Math.min(window.innerHeight * 2, h0 + ev.clientY - y0))); setHeight(h); };
-    const up = () => { window.removeEventListener('pointermove', move); window.removeEventListener('pointerup', up); localStorage.setItem(HEIGHT_KEY, String(h)); };
+    const frame = ref.current, box = frame?.querySelector('.map-box, .pdf-map') as HTMLElement | null;
+    const layout = frame?.closest('.maps-layout') as HTMLElement | null;
+    if (!frame || !box || !layout) return;
+    const x0 = e.clientX, y0 = e.clientY, h0 = box.getBoundingClientRect().height, w0 = frame.getBoundingClientRect().width;
+    // Two columns: leave the side column at least 260 px. One column: up to the full width.
+    const twoCols = getComputedStyle(layout).gridTemplateColumns.trim().split(/\s+/).length > 1;
+    const maxW = twoCols ? layout.clientWidth - 260 - 16 : layout.clientWidth;
+    let h = h0, w = w0;
+    const move = (ev: PointerEvent) => {
+      if (dir !== 'x') { h = Math.round(Math.max(240, Math.min(window.innerHeight * 2, h0 + ev.clientY - y0))); setHeight(h); }
+      if (dir !== 'y') { w = Math.round(Math.max(320, Math.min(maxW, w0 + ev.clientX - x0))); setWidth(w); }
+    };
+    const up = () => {
+      window.removeEventListener('pointermove', move); window.removeEventListener('pointerup', up);
+      if (dir !== 'x') localStorage.setItem(HEIGHT_KEY, String(h));
+      if (dir !== 'y') localStorage.setItem(WIDTH_KEY, String(w));
+    };
     window.addEventListener('pointermove', move);
     window.addEventListener('pointerup', up);
   };
+  const resetH = () => { setHeight(null); localStorage.removeItem(HEIGHT_KEY); };
+  const resetW = () => { setWidth(null); localStorage.removeItem(WIDTH_KEY); };
   return (
     <div ref={ref} className={`map-frame ${full ? 'full' : ''}`} style={height && !full ? ({ '--map-h': `${height}px` } as any) : undefined}>
-      <button className="btn sm map-full-btn" onClick={full ? exit : enter} title={full ? 'Exit fullscreen (Esc)' : 'Fullscreen'} aria-label={full ? 'Exit fullscreen' : 'Fullscreen'}>
-        {full ? <Minimize2 size={15} /> : <Maximize2 size={15} />}
-      </button>
-      {children}
-      {!full && <div className="map-resize" onPointerDown={drag} onDoubleClick={() => { setHeight(null); localStorage.removeItem(HEIGHT_KEY); }} title="Drag to resize; double-click to reset" role="separator" aria-orientation="horizontal" aria-label="Resize map"><GripHorizontal size={16} /></div>}
+      <div className="map-frame-body">
+        <button className="btn sm map-full-btn" onClick={full ? exit : enter} title={full ? 'Exit fullscreen (Esc)' : 'Fullscreen'} aria-label={full ? 'Exit fullscreen' : 'Fullscreen'}>
+          {full ? <Minimize2 size={15} /> : <Maximize2 size={15} />}
+        </button>
+        {children}
+      </div>
+      {!full && <>
+        <div className="map-resize x" onPointerDown={drag('x')} onDoubleClick={resetW} title="Drag to change the width; double-click to reset" role="separator" aria-orientation="vertical" aria-label="Resize map width"><GripVertical size={16} /></div>
+        <div className="map-resize y" onPointerDown={drag('y')} onDoubleClick={resetH} title="Drag to change the height; double-click to reset" role="separator" aria-orientation="horizontal" aria-label="Resize map height"><GripHorizontal size={16} /></div>
+        <div className="map-resize xy" onPointerDown={drag('xy')} onDoubleClick={() => { resetW(); resetH(); }} title="Drag to resize; double-click to reset" aria-hidden="true" />
+      </>}
     </div>
   );
 }

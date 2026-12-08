@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.13.3
+
+- **Resize the map's width too** (Offline maps): drag the handle on the map's right edge to make it wider or narrower, or the corner handle to change both width and height. The list of maps and places beside it takes the rest of the space. Double-click a handle to reset it. Ready remembers the size on each device.
+
 ## 1.13.2
 
 - **Zoomed-out offline maps keep showing the map**: zoom out past a raster map's first zoom level and the map now shrinks with the view instead of turning into an orange box. You can zoom out down to a view of the whole world. Very large raster maps shrink only a few levels, and vector maps not at all; past that, the orange box still shows where the map is.
