@@ -37,14 +37,22 @@ export function Toasts() {
 }
 
 // ---------- modal / sheet ----------
+// Several modals can be open at once (a confirm on top of a form). Count them, so the page scrolls again only when the last one closes.
+let scrollLocks = 0;
+function lockScroll() {
+  if (scrollLocks++ === 0) document.body.style.overflow = 'hidden';
+  return () => { if (--scrollLocks === 0) document.body.style.overflow = ''; };
+}
+
 export function Modal({ title, onClose, children, footer, size = '' }: { title: ReactNode; onClose: () => void; children: ReactNode; footer?: ReactNode; size?: '' | 'wide' | 'narrow' }) {
+  const closeRef = useRef(onClose);
+  closeRef.current = onClose;
   useEffect(() => {
-    const k = (e: KeyboardEvent) => e.key === 'Escape' && onClose();
+    const k = (e: KeyboardEvent) => e.key === 'Escape' && closeRef.current();
     window.addEventListener('keydown', k);
-    const prev = document.body.style.overflow;
-    document.body.style.overflow = 'hidden';
-    return () => { window.removeEventListener('keydown', k); document.body.style.overflow = prev; };
-  }, [onClose]);
+    const unlock = lockScroll();
+    return () => { window.removeEventListener('keydown', k); unlock(); };
+  }, []);
   return (
     <div className="overlay" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
       <div className={`modal ${size}`} role="dialog" aria-modal="true">

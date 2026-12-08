@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
-import { Plus, Pencil, Users, Sparkles, Pill } from 'lucide-react';
+import { Link } from 'react-router-dom';
+import { Plus, Pencil, Users, Sparkles, Pill, Car } from 'lucide-react';
 import { useRows, useSettings, useMeta, saveSettings, useDashboard } from '../lib/store';
 import { PageHead, Empty, toast, toastError } from '../components/ui';
 import { RecordForm } from '../components/RecordForm';
@@ -70,6 +71,8 @@ export default function Household() {
   const members = useRows('members');
   const medications = useRows('medications');
   const [medEdit, setMedEdit] = useState<any>(null);
+  const vehicles = useRows('vehicles');
+  const [vehEdit, setVehEdit] = useState<any>(null);
   const meta = useMeta();
   const s = useSettings();
   const dash = useDashboard();
@@ -144,10 +147,26 @@ export default function Household() {
         </div>
       </div>
 
+      <div className="card flush mt-24">
+        <div className="card-head" style={{ padding: '16px 16px 4px' }}><h2>Vehicles</h2><button className="btn sm" onClick={() => setVehEdit({})}><Plus size={14} /> Add vehicle</button></div>
+        {vehicles.length === 0 ? <p className="small muted" style={{ padding: '4px 16px 16px' }}>Add the vehicles you could evacuate in: fuel type, tank size and consumption.</p> : (
+          <div className="rows">{vehicles.map((v: any) => (
+            <div key={v.id} className="item-row" style={{ cursor: 'pointer' }} onClick={() => setVehEdit(v)}>
+              <span style={{ fontSize: 22 }}>{v.fuel === 'electric' ? '🔌' : '🚙'}</span>
+              <div className="grow"><div className="title">{v.name}</div><div className="meta"><span>{v.fuel}</span><span>{v.tank_l || '?'} {v.fuel === 'electric' ? 'kWh' : 'L'} · {v.l_per_100km || '?'} /100 km</span></div></div>
+              <Pencil size={14} className="muted" />
+            </div>
+          ))}</div>
+        )}
+        <p className="tiny muted" style={{ padding: '8px 16px 14px' }}><Car size={12} style={{ verticalAlign: -1 }} /> See how far each one gets you in <Link to="/tools?t=range" style={{ color: 'var(--accent)' }}>Field tools → Bug-out range</Link>.</p>
+      </div>
+
       {edit && <RecordForm collection="members" record={edit.id ? edit : undefined} onClose={() => setEdit(null)}
         fields={['name', 'kind', 'birth_date', ...(edit.age && !edit.birth_date ? ['age'] : []), 'sex', 'weight_kg', 'activity', 'blood_type', ...(edit.medications ? ['medications'] : []), 'medical', 'allergies', 'calories_per_day', 'water_l_per_day', 'notes']}
         visible={(f, draft) => f !== 'sex' || !['dog', 'cat', 'other_pet'].includes(draft.kind)}
         hints={{ medications: 'Old free-text note. Add each medication with how much you have using Add on the member card, then clear this.', weight_kg: 'Daily calories are calculated from weight, age and activity. Leave empty to use a typical value.', birth_date: 'Age is worked out from this. An estimate is fine for a rescue pet.', calories_per_day: 'Only to override the calculated value.' }} />}
+
+      {vehEdit && <RecordForm collection="vehicles" record={vehEdit.id ? vehEdit : undefined} onClose={() => setVehEdit(null)} />}
 
       {medEdit && <RecordForm collection="medications" record={medEdit.record} defaults={medEdit.defaults || {}} onClose={() => setMedEdit(null)}
         fields={['name', 'dose', 'qty', 'unit', 'per_day', 'expiry_date', 'notes']} />}

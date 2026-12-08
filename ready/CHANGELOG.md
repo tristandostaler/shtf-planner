@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.13.4
+
+- **Vehicles on the Household page**: set your car's fuel type, tank size and consumption (L/100 km) in the new Vehicles card under Household. They used to be only under Field tools → Bug-out range, which is where you see how far each vehicle gets you.
+- **Scrolling no longer gets stuck**: the page could stop scrolling after closing a dialog that had opened on top of another one (for example a confirmation over a form). Scrolling now comes back when the last dialog closes.
+
 ## 1.13.3
 
 - **Resize the map's width too** (Offline maps): drag the handle on the map's right edge to make it wider or narrower, or the corner handle to change both width and height. The list of maps and places beside it takes the rest of the space. Double-click a handle to reset it. Ready remembers the size on each device.
