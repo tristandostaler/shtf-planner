@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.13.5
+
+- **Fits better on phones**: nothing on a phone screen should run off the side or get squeezed any more.
+  - Scenario steps and the dropdown values under Customize put their buttons on a second line, so the text keeps its full width.
+  - Card titles with several buttons (such as Radio channel plan under Comms) wrap neatly instead of overlapping, and the Radio cheat sheet title is no longer hidden by its tabs.
+  - The Batteries needed table on Power & batteries scrolls inside its card instead of pushing the whole page sideways.
+  - The Print binder's tables fit the screen, and the wallet cards show the back under the front. Printing is unchanged.
+
 ## 1.13.4
 
 - **Vehicles on the Household page**: set your car's fuel type, tank size and consumption (L/100 km) in the new Vehicles card under Household. They used to be only under Field tools → Bug-out range, which is where you see how far each vehicle gets you.

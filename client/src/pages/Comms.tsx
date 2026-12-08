@@ -221,7 +221,7 @@ function CheckinSchedule({ channels }: { channels: any[] }) {
   const dirty = JSON.stringify(draft) !== JSON.stringify(list);
   return (
     <div className="card col" style={{ gap: 12 }}>
-      <div className="row wrap"><h3 className="grow" style={{ whiteSpace: 'nowrap' }}><Clock size={16} style={{ verticalAlign: -3 }} /> Check-in schedule</h3><NextCheckin /></div>
+      <div className="row wrap"><h3 className="grow" style={{ whiteSpace: 'nowrap', flex: '1 0 auto' }}><Clock size={16} style={{ verticalAlign: -3 }} /> Check-in schedule</h3><NextCheckin /></div>
       <p className="tiny muted">When separated, everyone turns their radio on at these times. Short windows on the hour save batteries.</p>
       {draft.map((c, i) => (
         <div key={i} className="row wrap" style={{ gap: 6, alignItems: 'flex-end' }}>
@@ -294,7 +294,7 @@ function CheatSheet() {
   const [t, setT] = useState<'phonetic' | 'morse' | 'prowords'>('phonetic');
   return (
     <div className="card col" style={{ gap: 12 }}>
-      <div className="row wrap"><h3 className="grow" style={{ whiteSpace: 'nowrap' }}>Radio cheat sheet</h3>
+      <div className="row wrap"><h3 className="grow" style={{ whiteSpace: 'nowrap', flex: '1 0 auto' }}>Radio cheat sheet</h3>
         <Seg value={t} onChange={(v) => setT(v as any)} options={[{ value: 'phonetic', label: 'Phonetic' }, { value: 'morse', label: 'Morse' }, { value: 'prowords', label: 'How to call' }]} /></div>
       {t === 'phonetic' && <div className="grid" style={{ gridTemplateColumns: 'repeat(auto-fill, minmax(110px, 1fr))', gap: 4 }}>{PHONETIC.map(([k, v]) => <div key={k} className="small"><b style={{ display: 'inline-block', width: 16 }}>{k}</b> {v}</div>)}</div>}
       {t === 'morse' && <MorsePlayer />}

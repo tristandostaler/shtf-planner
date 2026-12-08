@@ -162,6 +162,7 @@ p { margin: 0; }
 .card.tight { padding: 14px 16px; }
 .card-head { display: flex; align-items: center; gap: 10px; margin-bottom: 14px; }
 .card-head h2, .card-head h3 { flex: 1; }
+.card-head.wrap { flex-wrap: wrap; }
 .card.link { transition: border-color .15s, transform .15s; cursor: pointer; }
 .card.link:hover { border-color: var(--border-strong); transform: translateY(-1px); }
 .grid { display: grid; gap: 16px; }
@@ -409,7 +410,7 @@ p { margin: 0; }
 }
 @media (max-width: 1100px) {
   .grid.c4 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .split { grid-template-columns: 1fr; }
+  .split { grid-template-columns: minmax(0, 1fr); }
 }
 @media (max-width: 860px) {
   :root { --panel: 100vw; }
@@ -439,13 +440,18 @@ p { margin: 0; }
   .page-head { margin-bottom: 16px; }
   .page-head .eyebrow { display: none; }
   .card { padding: 16px; border-radius: 16px; }
-  .grid.c2, .grid.c3 { grid-template-columns: 1fr; }
+  .grid.c2, .grid.c3 { grid-template-columns: minmax(0, 1fr); }
   .grid.c4 { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
   .hero { grid-template-columns: 1fr; justify-items: center; text-align: center; gap: 16px; padding: 22px 18px; }
   .hero h1 { font-size: 24px; }
   .form-grid { grid-template-columns: 1fr; }
-  .item-row { padding: 12px 14px; }
+  /* Rows with several controls: wrap the controls under the text instead of squeezing the text to a sliver. */
+  .item-row { padding: 12px 14px; flex-wrap: wrap; row-gap: 8px; }
+  .item-row > .grow { flex: 1 1 140px; }
+  .item-row > .actions { margin-left: auto; }
   .item-row .actions { opacity: 1; }
+  .card-head { flex-wrap: wrap; }
+  .card-head > h2, .card-head > h3 { flex: 1 1 160px; }
   .overlay { padding: 0; align-items: end; }
   .modal, .modal.wide, .modal.narrow { width: 100%; max-height: 92vh; border-radius: 22px 22px 0 0; animation: slideUp .3s var(--ease); border-bottom: 0; }
   .modal-foot { padding-bottom: calc(14px + var(--safe-b)); }
@@ -481,12 +487,21 @@ p { margin: 0; }
 .binder .box { display: inline-block; width: 12px; height: 12px; border: 1.5px solid var(--text); border-radius: 2px; vertical-align: -2px; margin-right: 6px; }
 .binder .box.on { background: var(--text); }
 .binder-section { padding: 8px 0 24px; }
+@media screen and (max-width: 860px) {
+  .binder th, .binder td { overflow-wrap: anywhere; padding: 4px 5px; }
+  .binder table { font-size: 12px; }
+  .binder th[style] { width: auto !important; }
+  /* Wallet cards: stack front over back on a phone screen; printing keeps them side by side to fold. */
+  .binder .wallet-grid { overflow-x: auto; }
+  .binder .wallet-card { flex-direction: column; }
+  .binder .wallet-card .face + .face { border-left: 0; border-top: 1px dotted #999; }
+}
 
 /* ---------- offline maps ---------- */
 .maps-layout { display: grid; grid-template-columns: minmax(0, 1fr) 340px; gap: 16px; align-items: start; }
 .maps-layout.sized { grid-template-columns: min(var(--map-w), calc(100% - 276px)) minmax(260px, 1fr); }
 @media (max-width: 1100px) {
-  .maps-layout, .maps-layout.sized { grid-template-columns: 1fr; }
+  .maps-layout, .maps-layout.sized { grid-template-columns: minmax(0, 1fr); }
   .maps-layout.sized .map-frame { width: min(var(--map-w), 100%); }
 }
 .map-box { height: var(--map-h, min(72vh, 760px)); min-height: 240px; border-radius: var(--r-lg); overflow: hidden; border: 1px solid var(--border); background: var(--surface-2); }
