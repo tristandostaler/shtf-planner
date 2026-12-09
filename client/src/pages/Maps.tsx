@@ -11,6 +11,7 @@ import { BASE } from '../lib/api';
 import { useMaps, useRows, useSettings, saveSettings, loadMaps, updateRow } from '../lib/store';
 import { PageHead, Empty, toast, toastError, confirmDialog, InlineEdit, Bar } from '../components/ui';
 import { RecordForm } from '../components/RecordForm';
+import { MeetingPointForm } from '../components/MeetingPointForm';
 import { fmtNum } from '../lib/format';
 import { usePageContext } from '../App';
 import { useGps } from './Tools';
@@ -451,7 +452,7 @@ export default function MapsPage() {
 
   useEffect(() => {
     const lat = Number(sp.get('lat')), lon = Number(sp.get('lon'));
-    if (sp.get('lat') && Number.isFinite(lat) && Number.isFinite(lon)) { setFocus({ lat, lon, z: 14 }); setPicked({ lat, lon }); }
+    if (sp.get('lat') && Number.isFinite(lat) && Number.isFinite(lon)) { setFocus({ lat, lon, z: 14 }); if (!sp.get('place')) setPicked({ lat, lon }); }
   }, [sp]);
   useEffect(() => {
     if (sel && sel !== ONLINE && !maps.some((m: any) => m.id === sel.id)) setSel(null);
@@ -469,11 +470,24 @@ export default function MapsPage() {
     return () => navigator.geolocation.clearWatch(id);
   }, [follow]);
 
-  const places: Place[] = useMemo(() => [
-    ...(s.home_lat != null ? [{ key: 'home', name: 'Home', lat: s.home_lat, lon: s.home_lon, icon: '🏠' }] : []),
-    ...points.filter((p: any) => p.lat != null && p.lon != null).map((p: any) => ({ key: `mp${p.id}`, name: p.name, lat: p.lat, lon: p.lon, icon: MP_ICON[p.kind] || '📍', collection: 'meeting_points', row: p })),
-    ...wps.map((w: any) => ({ key: `wp${w.id}`, name: w.name, lat: w.lat, lon: w.lon, icon: WP_ICON[w.kind] || '📍', collection: 'waypoints', row: w })),
-  ], [points, wps, s.home_lat, s.home_lon]);
+  // A waypoint that a meeting point is linked to shows once, as the meeting point (they share coordinates).
+  const places: Place[] = useMemo(() => {
+    const linked = new Set(points.map((p: any) => p.waypoint_id).filter((x: any) => x != null));
+    return [
+      ...(s.home_lat != null ? [{ key: 'home', name: 'Home', lat: s.home_lat, lon: s.home_lon, icon: '🏠' }] : []),
+      ...points.filter((p: any) => p.lat != null && p.lon != null).map((p: any) => ({ key: `mp${p.id}`, name: p.name, lat: p.lat, lon: p.lon, icon: MP_ICON[p.kind] || '📍', collection: 'meeting_points', row: p })),
+      ...wps.filter((w: any) => !linked.has(w.id)).map((w: any) => ({ key: `wp${w.id}`, name: w.name, lat: w.lat, lon: w.lon, icon: WP_ICON[w.kind] || '📍', collection: 'waypoints', row: w })),
+    ];
+  }, [points, wps, s.home_lat, s.home_lon]);
+  // Opened from a meeting point (Comms page): select it once it is loaded.
+  const shownPlace = useRef('');
+  useEffect(() => {
+    const key = sp.get('place');
+    if (!key || shownPlace.current === sp.toString()) return;
+    const p = places.find((x) => x.key === key);
+    if (p) { shownPlace.current = sp.toString(); setSelected(p); setPicked(null); }
+  }, [sp, places]);
+  useEffect(() => { if (selected) { const p = places.find((x) => x.key === selected.key); if (p && p !== selected) setSelected(p); } }, [places]);
 
   const onFiles = async (files: FileList | null) => {
     const f = files?.[0];
@@ -502,7 +516,9 @@ export default function MapsPage() {
     done.then(({ batch }: any) => { toast(`Moved ${place.name}`, { batch }); if (selected?.key === place.key) setSelected({ ...place, ...q }); }).catch(toastError);
   };
   // Rendered inside the map frame, so the form also shows over a fullscreen map.
-  const form = edit && <RecordForm collection={edit.c} record={edit.r.id ? edit.r : undefined} defaults={edit.r.id ? {} : edit.r} onClose={() => setEdit(null)} onSaved={() => { setPicked(null); }} />;
+  const form = edit && (edit.c === 'meeting_points'
+    ? <MeetingPointForm record={edit.r.id ? edit.r : undefined} defaults={edit.r.id ? {} : edit.r} onClose={() => setEdit(null)} onSaved={() => { setPicked(null); }} />
+    : <RecordForm collection={edit.c} record={edit.r.id ? edit.r : undefined} defaults={edit.r.id ? {} : edit.r} onClose={() => setEdit(null)} onSaved={() => { setPicked(null); }} />);
   const pt = picked || (selected ? { lat: selected.lat, lon: selected.lon } : null);
   const ptMgrs = pt ? (() => { try { return C.toMgrs(pt).mgrs; } catch { return null; } })() : null;
   const fromHome = pt && s.home_lat != null ? C.distanceBearing({ lat1: s.home_lat, lon1: s.home_lon, lat2: pt.lat, lon2: pt.lon }) : null;
@@ -535,7 +551,11 @@ export default function MapsPage() {
               {ptMgrs && <div className="small num">MGRS {ptMgrs}</div>}
               {fromHome && <div className="small muted">{imp ? `${fmtNum(fromHome.miles, 2)} mi` : `${fmtNum(fromHome.km, 2)} km`} from home, bearing {fromHome.bearing_true}° true{s.magnetic_declination != null ? ` (${C.magneticBearing({ bearing: fromHome.bearing_true, declination: s.magnetic_declination }).result}° magnetic)` : ''}</div>}
               <div className="row wrap" style={{ gap: 6 }}>
-                {selected?.row ? <button className="btn sm" onClick={() => setEdit({ c: selected.collection, r: selected.row })}>Edit</button> : <>
+                {selected?.row ? <>
+                  <button className="btn sm" onClick={() => setEdit({ c: selected.collection, r: selected.row })}>Edit</button>
+                  {selected.collection === 'meeting_points' && selected.row.waypoint_id != null && (() => { const w = wps.find((x: any) => x.id === selected.row.waypoint_id); return w ? <button className="btn sm ghost" onClick={() => setEdit({ c: 'waypoints', r: w })}>{WP_ICON[w.kind] || '📍'} Edit waypoint</button> : null; })()}
+                  {selected.collection === 'waypoints' && <button className="btn sm ghost" onClick={() => setEdit({ c: 'meeting_points', r: { name: selected.row.name, waypoint_id: selected.row.id } })} title="Make this waypoint a meeting point (they stay linked)">Make meeting point</button>}
+                </> : <>
                   <button className="btn sm primary" onClick={() => setEdit({ c: 'waypoints', r: { lat: Number(pt.lat.toFixed(6)), lon: Number(pt.lon.toFixed(6)) } })}><Plus size={14} /> Waypoint here</button>
                   <button className="btn sm" onClick={() => setEdit({ c: 'meeting_points', r: { lat: Number(pt.lat.toFixed(6)), lon: Number(pt.lon.toFixed(6)) } })}>Meeting point here</button>
                   <button className="btn sm ghost" onClick={() => saveSettings({ home_lat: Number(pt.lat.toFixed(6)), home_lon: Number(pt.lon.toFixed(6)) }).then(({ batch }) => toast('Home set', { batch })).catch(toastError)}><Home size={14} /> Set home</button>
@@ -574,7 +594,7 @@ export default function MapsPage() {
                 </div>
               ))}</div>
             )}
-            {points.some((p: any) => p.lat == null) && <p className="tiny muted" style={{ padding: '4px 16px 14px' }}>{points.filter((p: any) => p.lat == null).length} meeting point(s) have no coordinates yet: open one on the map and use “Meeting point here”, or edit it on the Comms page.</p>}
+            {points.some((p: any) => p.lat == null) && <p className="tiny muted" style={{ padding: '4px 16px 14px' }}>{points.filter((p: any) => p.lat == null).length} meeting point(s) are not on the map yet: give them an address or link a waypoint on the Comms page, or pick a waypoint here and use “Make meeting point”.</p>}
           </div>
 
           <details className="card small">

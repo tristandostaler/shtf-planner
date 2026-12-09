@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.18.0
+
+- **Meeting points on the map**: on **Comms & radio**, a meeting point can now be linked to a waypoint on **Offline maps**. In the meeting point, **Map place** picks an existing waypoint, or **Find address** looks the address up and adds a waypoint there. Linked, they share one spot: moving either one moves both, and the map shows them as one place.
+  - Adding a meeting point with an address (and no coordinates) puts it on the map by itself when you save.
+  - The **Map** button now always opens the Offline maps page with the meeting point selected, instead of the OpenStreetMap website. For a meeting point with only an address, it finds the address first.
+  - On the map, a selected waypoint has **Make meeting point**, and a linked meeting point has **Edit waypoint**.
+  - Looking up an address sends it to OpenStreetMap's address search, so it needs internet. Without it, pick the place on the map instead.
+
 ## 1.17.0
 
 - **Choose how hard the assistant thinks**: under **Settings → Assistant**, turning on **Thinking mode** now shows a **Reasoning effort** choice: Low (fastest, cheapest), High (DeepSeek's default) or Max (most thorough, slowest, uses the most credits).

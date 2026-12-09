@@ -17,6 +17,7 @@ import * as maps from './maps.mjs';
 import * as ha from './ha.mjs';
 import * as officialAlerts from './official-alerts.mjs';
 import { exportChirp, importChirp } from './chirp.mjs';
+import { geocode } from './geocode.mjs';
 
 const PORT = Number(process.env.PORT || 8787);
 const HOST = process.env.HOST || '127.0.0.1';
@@ -273,6 +274,9 @@ app.delete('/api/vault/drive', wrap(() => gdrive.disconnect()));
 app.post('/api/vault/drive/folders', wrap((req) => gdrive.addFolder(req.body?.folder)));
 app.delete('/api/vault/drive/folders/:id', wrap((req) => gdrive.removeFolder(req.params.id)));
 app.post('/api/vault/drive/sync', wrap(async () => ({ result: await gdrive.syncNow(), drive: gdrive.status() })));
+
+// Address -> coordinates, for meeting points (asks OpenStreetMap's Nominatim; only when the user does).
+app.post('/api/geocode', wrap((req) => geocode(req.body?.q, { lang: req.get('accept-language') })));
 
 // ---------------- offline maps ----------------
 // Upload: the body is the raw file (streamed to disk); name in x-file-name (URI-encoded).

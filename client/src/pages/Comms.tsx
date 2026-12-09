@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { Plus, Radio, Sparkles, Phone, MapPin, Star, Navigation, Download, Upload, Trash2, Volume2, Lightbulb, Clock, Map as MapIcon } from 'lucide-react';
-import { Link } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import * as C from '../../../shared/calculators.mjs';
 import { api, uid, BASE } from '../lib/api';
 import { bulk, refresh } from '../lib/store';
@@ -9,6 +9,7 @@ import { PHONETIC, MORSE, toMorse, PROWORDS, CALL_SCRIPT, nextCheckin, hhmm, typ
 import { useRows, useSettings, saveSettings } from '../lib/store';
 import { PageHead, Empty, toast, toastError } from '../components/ui';
 import { RecordForm } from '../components/RecordForm';
+import { MeetingPointForm, placeMeetingPoint } from '../components/MeetingPointForm';
 import { askAssistant, usePageContext } from '../App';
 
 const PACE = [
@@ -41,6 +42,20 @@ export default function Comms() {
   const channels = useRows('radio_channels');
   usePageContext(`Comms & radio page (${contacts.length} contacts, ${points.length} meeting points, ${channels.length} radio channels)`);
   const hasOOA = contacts.some((c: any) => c.role === 'out-of-area');
+  const wps = useRows('waypoints');
+  const navigate = useNavigate();
+  const [placing, setPlacing] = useState<number | null>(null);
+  const mapUrl = (m: any, p = m) => `/maps?lat=${p.lat}&lon=${p.lon}&place=mp${m.id}`;
+  // An address but no coordinates: find it, add a waypoint there, then show it on the Maps page.
+  const showOnMap = async (m: any) => {
+    setPlacing(m.id);
+    try {
+      const hit = await placeMeetingPoint(m);
+      if (hit) navigate(mapUrl(m, hit));
+      else toast(`"${m.address}" was not found. Pick the place on the map, or link a waypoint in the meeting point.`);
+    } catch (e) { toastError(e); }
+    setPlacing(null);
+  };
 
   return (
     <div className="page">
@@ -81,10 +96,13 @@ export default function Comms() {
                     <div className="meta"><span>{m.kind.replace(/-/g, ' ')}</span>{m.distance_km != null && <span>{m.distance_km} km</span>}</div>
                     {m.address && <div className="small mt-8"><MapPin size={12} /> {m.address}</div>}
                     {m.route && <div className="small muted"><Navigation size={12} /> {m.route}</div>}
+                    {(() => { const w = m.waypoint_id != null && wps.find((x: any) => x.id === m.waypoint_id); return w ? <div className="tiny muted">Waypoint: {w.name}</div> : null; })()}
                   </div>
                   {m.lat != null && m.lon != null
-                    ? <Link className="btn sm ghost" to={`/maps?lat=${m.lat}&lon=${m.lon}`} onClick={(e) => e.stopPropagation()}><MapIcon size={14} /> Map</Link>
-                    : m.address && <a className="btn sm ghost" target="_blank" rel="noreferrer" href={`https://www.openstreetmap.org/search?query=${encodeURIComponent(m.address)}`} onClick={(e) => e.stopPropagation()}>Map</a>}
+                    ? <Link className="btn sm ghost" to={mapUrl(m)} onClick={(e) => e.stopPropagation()} title="Show on the Maps page"><MapIcon size={14} /> Map</Link>
+                    : m.address
+                      ? <button className="btn sm ghost" disabled={placing === m.id} onClick={(e) => { e.stopPropagation(); showOnMap(m); }} title="Find the address, add a waypoint there and show it on the Maps page (looks it up on OpenStreetMap)"><MapIcon size={14} /> {placing === m.id ? 'Finding…' : 'Map'}</button>
+                      : <Link className="btn sm ghost" to="/maps" onClick={(e) => e.stopPropagation()} title="Open the Maps page: tap the map and choose “Meeting point here”, or add an address"><MapIcon size={14} /> Map</Link>}
                 </div>
               ))}
             </div>
@@ -103,7 +121,9 @@ export default function Comms() {
         <textarea className="textarea mt-8" rows={4} value={notes} onChange={(e) => setNotes(e.target.value)} placeholder="e.g. If separated, turn radios on at the top of every hour for 5 minutes on GMRS channel 20. Leave a note on the fridge saying where you went."
           onBlur={async () => { if (notes !== (s.comms_notes || '')) { try { const { batch } = await saveSettings({ comms_notes: notes }); toast('Notes saved', { batch }); } catch (e) { toastError(e); } } }} aria-label="Comms notes" />
       </div>
-      {edit && <RecordForm collection={edit.c} record={edit.r.id ? edit.r : undefined} onClose={() => setEdit(null)} fields={edit.c === 'meeting_points' ? ['name', 'kind', 'address', 'route', 'distance_km', 'lat', 'lon', 'notes'] : undefined} />}
+      {edit && (edit.c === 'meeting_points'
+        ? <MeetingPointForm record={edit.r.id ? edit.r : undefined} onClose={() => setEdit(null)} />
+        : <RecordForm collection={edit.c} record={edit.r.id ? edit.r : undefined} onClose={() => setEdit(null)} />)}
     </div>
   );
 }

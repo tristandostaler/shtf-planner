@@ -250,6 +250,7 @@ export const collections = {
       distance_km: { type: 'number', desc: 'Road distance from home. Empty = estimated from the coordinates' },
       lat: { type: 'number', desc: 'Latitude in decimal degrees (WGS-84), shown on the offline map' },
       lon: { type: 'number', desc: 'Longitude in decimal degrees (WGS-84)' },
+      waypoint_id: { type: 'int', desc: 'The map waypoint (waypoints id) this meeting point is at. Linked, they share coordinates: setting it copies the waypoint\'s lat/lon, and moving either one moves the other. Empty = not linked' },
       notes: { type: 'text' },
       sort: { type: 'number', default: 0 },
     },
@@ -257,7 +258,7 @@ export const collections = {
 
   waypoints: {
     label: 'Map waypoints',
-    desc: 'Places marked on the offline map besides meeting points: water sources, caches, shelters, hazards, fuel, medical help, routes\' turning points.',
+    desc: 'Places marked on the offline map: water sources, caches, shelters, hazards, fuel, medical help, routes\' turning points, and the places meeting points are at (a meeting point links one with waypoint_id).',
     fields: {
       name: { type: 'string', required: true },
       kind: { type: 'enum', values: ['water', 'cache', 'shelter', 'medical', 'fuel', 'food', 'hazard', 'checkpoint', 'other'], default: 'other' },

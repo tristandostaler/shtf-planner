@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react';
 import { Trash2, Sparkles, Loader2 } from 'lucide-react';
-import { api } from '../lib/api';
+import { api, uid } from '../lib/api';
 import { Modal, Switch, toast, toastError, confirmDialog } from './ui';
 import { createRow, updateRow, deleteRow, useMeta } from '../lib/store';
 
@@ -9,7 +9,7 @@ const LABELS: Record<string, string> = {
   battery_type: 'Battery type', expiry_date: 'Expiry date', purchased_date: 'Purchased', cost_per_unit: 'Cost per unit',
   birth_date: 'Date of birth', weight_kg: 'Weight (kg)', calories_per_day: 'Calories / day (override)', water_l_per_day: 'Water / day (L)', blood_type: 'Blood type', duration_days: 'Self-sufficient for (days)',
   in_go_bag: 'Copy in go-bag', digital_backup: 'Encrypted digital backup', in_safe: 'Kept in a safe', not_needed: 'Checks that apply', last_reviewed: 'Last reviewed', is_ice: 'ICE contact (in case of emergency)',
-  alt_phone: 'Alternate phone', distance_km: 'Distance (km)', interval_days: 'Repeat every (days)', due_date: 'Due date', last_done: 'Last done',
+  alt_phone: 'Alternate phone', waypoint_id: 'Map place', distance_km: 'Distance (km)', interval_days: 'Repeat every (days)', due_date: 'Due date', last_done: 'Last done',
   target_level: 'Target level (0–5)', level: 'Current level (0–5)', last_practiced: 'Last practiced', batteries_per_set: 'Batteries per set',
   capacity_wh: 'Capacity (Wh)', output_w: 'AC output (W)', surge_w: 'Surge / peak (W)', usable_percent: 'Usable after losses (%)',
   charge_percent: 'Charge now (%)', solar_input_w: 'Max solar input (W)', solar_panel_w: 'Solar panels you own (W)', last_charged: 'Last charged',
@@ -21,11 +21,13 @@ export const humanize = (k: string) => LABELS[k] || k.replace(/_/g, ' ').replace
 const pretty = (v: string) => (/[A-Z]/.test(v) ? v : v.replace(/[-_]/g, ' ').replace(/^./, (c) => c.toUpperCase()));
 const FULL = new Set(['text']);
 
-export function RecordForm({ collection, record, fields, title, onClose, onSaved, visible, defaults = {}, hints = {}, custom = {} }: {
+export function RecordForm({ collection, record, fields, title, onClose, onSaved, visible, defaults = {}, hints = {}, custom = {}, beforeSave }: {
   collection: string; record?: any; fields?: string[]; title?: string; onClose: () => void; onSaved?: (row: any) => void;
   visible?: (field: string, draft: any) => boolean; defaults?: Record<string, any>; hints?: Record<string, string>;
   /** Own editor for a field (e.g. a JSON value): gets the draft and a setter. */
   custom?: Record<string, (draft: any, set: (k: string, v: any) => void) => React.ReactNode>;
+  /** Runs before the record is written and may change what is sent; writes it makes with `batch` undo together with the record. */
+  beforeSave?: (payload: any, o: { draft: any; isNew: boolean; batch: string }) => Promise<any>;
 }) {
   const meta = useMeta();
   const def = meta.collections[collection];
@@ -44,16 +46,18 @@ export function RecordForm({ collection, record, fields, title, onClose, onSaved
     e?.preventDefault();
     setBusy(true);
     try {
-      const payload: any = {};
+      let payload: any = {};
       for (const k of [...keys, ...Object.keys(defaults), ...(def.parent ? [def.parent.field] : [])]) if (k in draft) payload[k] = draft[k] === '' ? null : draft[k];
+      const batch = uid();
+      if (beforeSave) payload = await beforeSave(payload, { draft, isNew, batch });
       if (isNew) {
-        const { row, batch } = await createRow(collection, payload);
+        const { row } = await createRow(collection, payload, batch);
         toast(`Added ${row.name || row.title || row.text || row.location || ''}`.trim(), { batch });
         onSaved?.(row);
       } else {
         const changed: any = {};
         for (const k of Object.keys(payload)) if (payload[k] !== record[k]) changed[k] = payload[k];
-        if (Object.keys(changed).length) { const { row, batch } = await updateRow(collection, record.id, changed); toast('Saved', { batch }); onSaved?.(row); }
+        if (Object.keys(changed).length) { const { row } = await updateRow(collection, record.id, changed, batch); toast('Saved', { batch }); onSaved?.(row); }
       }
       onClose();
     } catch (err) {

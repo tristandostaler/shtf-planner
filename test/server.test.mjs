@@ -479,3 +479,41 @@ test('documents: only the checks that apply count, the safe is opt-in', () => {
   assert.ok(r.score > 0 && /complete/.test(r.detail));
   crud.remove('documents', key.id, ctx());
 });
+
+test('meeting points linked to a waypoint share its coordinates', async () => {
+  const c = ctx();
+  const wp = crud.create('waypoints', { name: 'Park gate', lat: 45.1, lon: -73.2 }, c);
+  const mp = crud.create('meeting_points', { name: 'Park', waypoint_id: wp.id, lat: 1, lon: 1 }, c);
+  assert.equal(mp.lat, 45.1); assert.equal(mp.lon, -73.2);
+  // moving the waypoint moves the meeting point
+  crud.update('waypoints', wp.id, { lat: 45.2 }, ctx());
+  assert.equal(crud.get('meeting_points', mp.id).lat, 45.2);
+  // moving the meeting point moves the waypoint, as one undoable change
+  const move = ctx();
+  crud.update('meeting_points', mp.id, { lat: 45.3, lon: -73.3 }, move);
+  assert.deepEqual([crud.get('waypoints', wp.id).lat, crud.get('waypoints', wp.id).lon], [45.3, -73.3]);
+  crud.undoBatch(move.batch);
+  assert.equal(crud.get('waypoints', wp.id).lat, 45.2);
+  assert.equal(crud.get('meeting_points', mp.id).lat, 45.2);
+  // linking an existing meeting point takes the waypoint's place
+  const other = crud.create('meeting_points', { name: 'School', lat: 10, lon: 10 }, ctx());
+  assert.equal(crud.update('meeting_points', other.id, { waypoint_id: wp.id }, ctx()).lat, 45.2);
+  assert.throws(() => crud.create('meeting_points', { name: 'Nowhere', waypoint_id: 99999 }, ctx()), /does not exist/);
+  // deleting the waypoint keeps the meeting points where they were, unlinked
+  crud.remove('waypoints', wp.id, ctx());
+  const kept = crud.get('meeting_points', mp.id);
+  assert.equal(kept.waypoint_id, null); assert.equal(kept.lat, 45.2);
+});
+
+test('address search: parses matches, explains failures', async () => {
+  const { geocode } = await import('../server/geocode.mjs');
+  let asked;
+  const ok = (body, status = 200) => async (url, opts) => { asked = { url, opts }; return { status, buf: Buffer.from(JSON.stringify(body)) }; };
+  const hits = await geocode(' 1 Main St,  Springfield ', { fetcher: ok([{ display_name: '1 Main St, Springfield', lat: '39.7817213', lon: '-89.6501481' }, { lat: 'x', lon: '1' }]) });
+  assert.deepEqual(hits, [{ name: '1 Main St, Springfield', lat: 39.781721, lon: -89.650148 }]);
+  assert.match(asked.url, /^https:\/\/nominatim\.openstreetmap\.org\/search\?format=jsonv2&limit=5&q=1%20Main%20St%2C%20Springfield$/);
+  assert.match(asked.opts.headers['user-agent'], /^Ready-preparedness-planner\//);
+  await assert.rejects(geocode('', { fetcher: ok([]) }), /Type an address/);
+  await assert.rejects(geocode('x', { fetcher: ok({}, 429) }), /answered 429/);
+  await assert.rejects(geocode('x', { fetcher: async () => { throw new Error('offline'); } }), /needs internet/);
+});

@@ -190,6 +190,34 @@ function nextSort(name, data) {
   return (row?.m ?? 0) + 1;
 }
 
+/**
+ * Meeting points linked to a waypoint (waypoint_id) share its coordinates. Before a meeting point is written:
+ * a new link takes the waypoint's lat/lon. Returns the coordinates to pass on to the waypoint afterwards, if any.
+ */
+function linkPlace(name, row, before, ctx) {
+  if (name !== 'meeting_points' || ctx.restore) return null;
+  const wid = row.waypoint_id !== undefined ? row.waypoint_id : before?.waypoint_id;
+  if (wid == null) return null;
+  const wp = getDb().prepare('SELECT id, lat, lon FROM waypoints WHERE id = ?').get(Number(wid));
+  if (!wp) throw new ValidationError(`waypoint_id ${wid} does not exist in waypoints`);
+  const newLink = !before || (row.waypoint_id !== undefined && row.waypoint_id !== before.waypoint_id);
+  if (newLink) { row.lat = wp.lat; row.lon = wp.lon; return null; }
+  const lat = row.lat !== undefined ? row.lat : before.lat, lon = row.lon !== undefined ? row.lon : before.lon;
+  if (lat == null || lon == null) { row.lat = wp.lat; row.lon = wp.lon; return null; }
+  return lat !== wp.lat || lon !== wp.lon ? { id: wp.id, lat, lon } : null;
+}
+
+/** After a write: move the linked waypoint, or the meeting points linked to a moved waypoint. */
+function followPlace(name, after, push, ctx) {
+  if (ctx.restore) return;
+  if (push) update('waypoints', push.id, { lat: push.lat, lon: push.lon }, ctx);
+  if (name === 'waypoints') {
+    for (const mp of getDb().prepare('SELECT id, lat, lon FROM meeting_points WHERE waypoint_id = ?').all(after.id)) {
+      if (mp.lat !== after.lat || mp.lon !== after.lon) update('meeting_points', mp.id, { lat: after.lat, lon: after.lon }, ctx);
+    }
+  }
+}
+
 export function create(name, data, ctx = { source: 'user', batch: newBatch() }) {
   return tx(() => {
     let row = coerce(name, data);
@@ -197,12 +225,14 @@ export function create(name, data, ctx = { source: 'user', batch: newBatch() }) 
     if (name === 'scenarios' && row.active && !row.activated_at) row.activated_at = new Date().toISOString();
     if (name === 'crisis_log' && !row.at) row.at = new Date().toISOString();
     checkParent(name, row);
+    const push = linkPlace(name, row, null, ctx);
     if (collections[name].fields.sort) row.sort = nextSort(name, row);
     if (data.id != null && ctx.restore) row.id = Number(data.id);
     const keys = Object.keys(row);
     const info = getDb().prepare(`INSERT INTO ${name} (${keys.join(',')}) VALUES (${keys.map(() => '?').join(',')})`).run(...keys.map((k) => row[k]));
     const created = get(name, Number(info.lastInsertRowid));
     log(ctx, name, created.id, 'create', null, created);
+    followPlace(name, created, push, ctx);
     if (!ctx.silent) emit([name], ctx.source, ctx.batch);
     return created;
   });
@@ -227,12 +257,14 @@ export function update(name, id, changes, ctx = { source: 'user', batch: newBatc
       }
     }
     checkParent(name, patch);
+    const push = linkPlace(name, patch, before, ctx);
     const keys = Object.keys(patch);
     if (!keys.length) return before;
     getDb().prepare(`UPDATE ${name} SET ${keys.map((k) => `${k} = ?`).join(', ')}, updated_at = strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id = ?`)
       .run(...keys.map((k) => patch[k]), Number(id));
     const after = get(name, id);
     log(ctx, name, after.id, 'update', before, after);
+    if (name !== 'waypoints' || after.lat !== before.lat || after.lon !== before.lon) followPlace(name, after, push, ctx);
     if (!ctx.silent) emit([name], ctx.source, ctx.batch);
     return after;
   });
@@ -259,6 +291,13 @@ export function remove(name, id, ctx = { source: 'user', batch: newBatch() }) {
       for (const row of getDb().prepare('SELECT * FROM lists WHERE scenario_id = ?').all(Number(id))) {
         update('lists', row.id, { scenario_id: null }, { ...ctx, silent: true });
         touched.push('lists');
+      }
+    }
+    // A meeting point keeps its coordinates when its waypoint goes; only the link is cleared.
+    if (name === 'waypoints') {
+      for (const row of getDb().prepare('SELECT id FROM meeting_points WHERE waypoint_id = ?').all(Number(id))) {
+        update('meeting_points', row.id, { waypoint_id: null }, { ...ctx, silent: true });
+        touched.push('meeting_points');
       }
     }
     getDb().prepare(`DELETE FROM ${name} WHERE id = ?`).run(Number(id));
