@@ -82,7 +82,7 @@ export function householdProfile() {
 }
 
 /** Compute supply needs for N days versus what is on hand. */
-export function computeNeeds(days) {
+export function computeNeeds(days, opts = {}) {
   const hp = householdProfile();
   const { settings } = hp;
   days = Number(days) || settings.target_days || 14;
@@ -111,13 +111,17 @@ export function computeNeeds(days) {
     type, need: battNeed[type] || 0, have: battStock[type] || 0, short: Math.max(0, (battNeed[type] || 0) - (battStock[type] || 0)),
   }));
 
-  const stored = storedPower(days, settings);
+  const stored = storedPower(days, settings, opts);
 
   // Appliances assigned to the generator size the fuel by energy; otherwise fall back to burn rate x run time.
   const fuelByLoads = stored.generatorLoads > 0;
-  const fuelNeed = fuelByLoads
+  let fuelNeed = fuelByLoads
     ? (stored.generatorDailyWh / 1000) * Math.max(0, settings.generator_l_per_kwh ?? 0.5) * days
     : (settings.generator_l_per_hour || 0) * (settings.generator_hours_per_day || 0) * days;
+  // Power stations set to recharge from the generator: what solar and the stored charge can't supply over the period.
+  const stationFuel = stored.energy.generatorFuelL;
+  const applianceFuel = fuelNeed;
+  fuelNeed += stationFuel;
   const fuelStock = fresh.filter(as('fuel')).reduce((s, i) => s + itemLiters(i), 0);
 
   const cash = list('cash_stashes');
@@ -138,9 +142,73 @@ export function computeNeeds(days) {
     food: { perDayKcal: hp.kcalPerDay, needKcal: Math.round(hp.kcalPerDay * days), haveKcal: Math.round(foodStock), daysCovered: hp.kcalPerDay ? round(foodStock / hp.kcalPerDay) : 0, uncountedItems: foodUncounted },
     batteries,
     stored,
-    fuel: { needL: round(fuelNeed), haveL: round(fuelStock), generator: fuelByLoads || (settings.generator_l_per_hour || 0) > 0, byLoads: fuelByLoads, perDayL: round(fuelNeed / Math.max(1, days)) },
+    fuel: { needL: round(fuelNeed), haveL: round(fuelStock), generator: fuelByLoads || (settings.generator_l_per_hour || 0) > 0 || stored.generatorCharging > 0 || list('generators').length > 0, byLoads: fuelByLoads, applianceL: round(applianceFuel), stationL: round(stationFuel), perDayL: round(fuelNeed / Math.max(1, days)) },
+    generator: generatorPlan(stored, days),
     cash: { target: cashTarget, have: cashStock, currency: settings.currency, monthlyExpenses: settings.monthly_expenses || 0 },
     medications,
+  };
+}
+
+/**
+ * What the generator can run at once on the fuel you plan to use, and a plan for charging the power stations
+ * set to recharge from it: what fits together, in which order, and how long it runs each day. The first
+ * generator is the one planned for; tips are plain sentences for the Power page and the assistant.
+ */
+export function generatorPlan(stored, days) {
+  const gens = list('generators');
+  const g = gens[0];
+  const loads = list('power_loads').filter((l) => l.source === 'generator');
+  const applianceW = loads.reduce((t, l) => t + (l.watts || 0) * Math.max(1, l.quantity || 1), 0);
+  const stations = list('power_stations').filter((s) => s.generator_charging).map((s) => ({
+    id: s.id, name: s.name, chargeW: s.ac_charge_w ? s.ac_charge_w * Math.max(1, s.quantity || 1) : null, chargePercent: s.charge_percent ?? 100,
+  }));
+  const rechargeWhPerDay = stored.energy.fromGeneratorWh / Math.max(1, days);
+  if (!g) return { configured: false, count: 0, applianceW, stations, rechargeWhPerDay: Math.round(rechargeWhPerDay), tips: [] };
+
+  const propane = g.runs_on === 'propane';
+  const runningW = propane ? (g.running_w_propane || (g.running_w || 0) * 0.9) : (g.running_w || 0);
+  const surgeW = propane ? (g.surge_w_propane || (g.surge_w || 0) * 0.9) : (g.surge_w || 0);
+  // Keep long runs at or below 80% of the rating.
+  const comfortW = runningW * 0.8;
+  const spareW = Math.max(0, comfortW - applianceW);
+  const knownChargeW = stations.reduce((t, s) => t + (s.chargeW || 0), 0);
+  // Charge the emptiest first; between equals, the one that charges fastest.
+  const order = [...stations].sort((a, b) => a.chargePercent - b.chargePercent || (b.chargeW || 0) - (a.chargeW || 0));
+  const chargeRateW = stations.length ? Math.min(knownChargeW || spareW, applianceW ? spareW : comfortW) : 0;
+  const rechargeHours = rechargeWhPerDay > 0 && chargeRateW > 0 ? round(rechargeWhPerDay / chargeRateW) : null;
+
+  const tips = [];
+  const fmtW = (w) => `${Math.round(w).toLocaleString('en-US')} W`;
+  if (!runningW) tips.push('Add your generator’s running watts to check what it can power at once.');
+  else {
+    if (propane || g.fuel === 'dual-fuel' || g.fuel === 'tri-fuel') {
+      const gasW = g.running_w || 0, lpW = g.running_w_propane || gasW * 0.9;
+      if (g.fuel !== 'propane' && gasW && lpW) tips.push(propane
+        ? `On propane it gives about ${fmtW(lpW)} instead of ${fmtW(gasW)} on gasoline. Propane keeps for years without stabilizer.`
+        : `If gasoline runs out, switch to propane: about ${fmtW(lpW)} instead of ${fmtW(gasW)}. Propane keeps for years; gasoline needs stabilizer and rotation every 6–12 months.`);
+    }
+    const tooBig = loads.filter((l) => (l.watts || 0) > runningW);
+    for (const l of tooBig) tips.push(`${l.name} (${fmtW(l.watts)}) is more than the ${fmtW(runningW)} it can run.`);
+    if (applianceW > comfortW) tips.push(`Your generator appliances together draw ${fmtW(applianceW)}, more than 80% of ${fmtW(runningW)}. Stagger them, biggest first, and start motors (pump, fridge) one at a time.`);
+    if (order.length) {
+      const totalCharge = applianceW + knownChargeW;
+      if (knownChargeW && totalCharge <= comfortW) tips.push(`Everything fits at once (${fmtW(totalCharge)} of ${fmtW(runningW)}): run the appliances and charge the stations together so it runs fewer hours.`);
+      else if (spareW > 0) {
+        const names = order.map((s) => `${s.name}${s.chargePercent < 100 ? ` (${s.chargePercent}%)` : ''}`).join(', then ');
+        tips.push(`${applianceW ? `With the appliances running, about ${fmtW(spareW)} is left for charging. ` : ''}Charge one station at a time: ${names}.`);
+        for (const s of order) if (s.chargeW && s.chargeW > spareW) tips.push(`Lower ${s.name}’s AC charging to about ${fmtW(spareW)} in its app or settings, or charge it while the appliances are off.`);
+      } else tips.push('Charge the stations while the generator appliances are off: there is no spare output while they run.');
+      if (stations.some((s) => !s.chargeW)) tips.push('Add each station’s AC charging watts to plan charging time more precisely.');
+      if (rechargeHours) tips.push(`Recharging the stations takes about ${rechargeHours} h of generator time a day.`);
+    }
+    tips.push(g.kind === 'inverter'
+      ? 'Use eco mode while charging to save fuel; turn it off before starting a motor such as a pump or fridge.'
+      : 'A conventional generator burns nearly as much fuel at light load: group loads so it runs fewer hours near half to three-quarter load. Check that your power stations accept its power, and use a surge protector.');
+  }
+  return {
+    configured: true, count: gens.length, id: g.id, name: g.name, model: g.model, kind: g.kind, fuel: g.fuel, runsOn: g.runs_on,
+    runningW: Math.round(runningW), surgeW: Math.round(surgeW), applianceW, spareW: Math.round(spareW),
+    stations: order, chargeRateW: Math.round(chargeRateW), rechargeWhPerDay: Math.round(rechargeWhPerDay), rechargeHours, tips,
   };
 }
 
@@ -151,7 +219,7 @@ export const SOLAR_DERATE = 0.75;
  * Power stations (EcoFlow-style) against what you'd run from them. Days are null when there is nothing to
  * run, and Infinity when solar recharging covers the daily use.
  */
-export function storedPower(days, settings) {
+export function storedPower(days, settings, { extraSolarW = 0 } = {}) {
   const stations = list('power_stations');
   const allLoads = list('power_loads');
   const loads = allLoads.filter((l) => l.source !== 'generator');
@@ -168,6 +236,11 @@ export function storedPower(days, settings) {
     solarWhPerDay += Math.min(panel, cap) * sun * SOLAR_DERATE;
     maxOutputW = Math.max(maxOutputW, s.output_w || 0);
   }
+  // "What if I added more panels": extra watts, not saved, to compare fuel use.
+  const extraW = stations.length ? Math.max(0, Number(extraSolarW) || 0) : 0;
+  solarWhPerDay += extraW * sun * SOLAR_DERATE;
+  const generatorCharging = stations.filter((s) => s.generator_charging).length;
+  const lPerKwh = Math.max(0, settings.generator_l_per_kwh ?? 0.5);
   const daily = (rows) => rows.reduce((t, l) => t + (l.watts || 0) * Math.min(24, l.hours_per_day || 0) * Math.max(1, l.quantity || 1), 0);
   const dailyWh = daily(loads);
   const essentialWh = daily(loads.filter((l) => l.essential));
@@ -176,8 +249,30 @@ export function storedPower(days, settings) {
     const net = use - solarWhPerDay;
     return net <= 0 ? Infinity : round(wh / net);
   };
+  // Where the energy for everything (all battery loads, every day of the period) comes from, pooled across
+  // stations. Solar is used as it comes in (never more than the day's use), the stored charge covers the rest,
+  // then the generator recharges stations that allow it; anything left is not covered.
+  const needWh = dailyWh * days;
+  const fromSolarWh = Math.min(dailyWh, solarWhPerDay) * days;
+  const fromStoredWh = Math.min(needWh - fromSolarWh, usableWh);
+  const rest = Math.max(0, needWh - fromSolarWh - fromStoredWh);
+  const fromGeneratorWh = generatorCharging ? rest : 0;
+  const withoutSolarWh = generatorCharging ? Math.max(0, needWh - usableWh) : 0;
+  const energy = {
+    needWh: Math.round(needWh),
+    fromSolarWh: Math.round(fromSolarWh),
+    fromStoredWh: Math.round(fromStoredWh),
+    fromGeneratorWh: Math.round(fromGeneratorWh),
+    unmetWh: Math.round(rest - fromGeneratorWh),
+    generatorFuelL: round((fromGeneratorWh / 1000) * lPerKwh),
+    // Fuel the panels save compared with recharging everything from the generator.
+    solarSavesL: round(((withoutSolarWh - fromGeneratorWh) / 1000) * lPerKwh),
+  };
   return {
     stations: stations.length,
+    generatorCharging,
+    extraSolarW: extraW,
+    energy,
     loads: loads.length,
     generatorLoads: genLoads.length,
     generatorDailyWh: Math.round(daily(genLoads)),
@@ -221,7 +316,18 @@ export function readiness() {
   if (bt.length) parts.push({ score: bt.reduce((s, b) => s + clamp01(b.have / b.need), 0) / bt.length, detail: `${bt.filter((b) => b.have >= b.need).length}/${bt.length} battery types covered` });
   // Power stations count by how many of the target days they keep the essentials running.
   const stDays = st.essentialDaysFull ?? st.daysFull;
-  if (st.stations && stDays != null) parts.push({ score: stDays === Infinity ? 1 : clamp01(stDays / target), detail: stDays === Infinity ? 'power stations kept up by solar' : `power stations last ${stDays} of ${target} days` });
+  if (st.stations && stDays != null) {
+    let d = stDays, how = '';
+    // Stations that recharge from the generator last longer by the fuel left after the generator appliances.
+    if (d !== Infinity && st.generatorCharging) {
+      const spareL = Math.max(0, needs.fuel.haveL - needs.fuel.applianceL);
+      const net = (st.essentialDailyWh || st.dailyWh) - st.solarWhPerDay;
+      const lPerKwh = settings.generator_l_per_kwh ?? 0.5;
+      d = net > 0 && lPerKwh > 0 ? round(d + (spareL / lPerKwh) * 1000 / net) : Infinity;
+      how = ' with generator recharging';
+    }
+    parts.push({ score: d === Infinity ? 1 : clamp01(d / target), detail: d === Infinity ? `power stations kept up by solar${how ? ' and the generator' : ''}` : `power stations last ${Math.min(d, 999)} of ${target} days${how}` });
+  }
   areas.power = parts.length
     ? { score: parts.reduce((s, p) => s + p.score, 0) / parts.length, detail: parts.map((p) => p.detail).join(' · ') }
     : { score: null, detail: st.stations ? 'Add what you would run from your power station' : 'Add your battery devices' };

@@ -1,5 +1,16 @@
 # Changelog
 
+## 1.20.0
+
+- **Recharge power stations from the generator.** Edit a power station and turn on **Recharge from the generator**. Whatever solar and its stored charge can't cover over your target days is then counted as generator fuel, using your fuel per kWh. The **Generator fuel** card on **Power** shows fuel for appliances and fuel for recharging stations separately, and the shopping list uses the total. Your readiness score also counts the extra days your stored fuel buys.
+- **See where your stored power comes from.** The **Stored power** card now splits the energy for your target days into solar, stored charge, recharging from the generator (with the fuel it takes) and anything not covered. It also shows how much fuel your panels save.
+- **What if I add more panels?** Type extra panel watts on the **Stored power** card to see the effect on days, solar and generator fuel. It's only a simulation, so nothing is saved.
+- **Describe your generator.** On **Power**, the **Generator & fuel** card now has **Add generator**. Pick your model (Firman WH3300iE, Honda, Champion, Westinghouse, Predator) to fill in its specs, or pick **Other** and let the assistant fill them in. Set whether it's an inverter, which fuels it takes (gasoline, dual-fuel, tri-fuel, propane, diesel) and which one you'll run it on. Running and starting watts for gasoline and propane are separate.
+- **A running and charging plan.** Ready checks your generator appliances against what the generator can run on the fuel you chose, keeping long runs under 80%. It tells you whether you can charge the stations at the same time, which station to charge first, and about how many hours a day recharging takes. It also gives tips for dual-fuel and for inverter or conventional generators. Add each station's **AC charging (W)** to get a more precise plan.
+- **One Generator & fuel card.** The separate **Run from the generator** card under power stations is merged into **Generator & fuel** on **Power**, so the generator, its appliances, the fuel per kWh and the fuel totals are all in one place.
+- **Link power stations and generators to Supplies.** If your power station or generator is also listed in **Supplies**, choose it under **Same item in Supplies** when you edit it. Supplies then shows **⚡ On Power** next to the item, and Power links back to it.
+- **Stored fuel links to Supplies.** Tap **Stored fuel** on the **Generator fuel** card to open **Supplies** filtered to your fuel, where you can edit it.
+
 ## 1.19.2
 
 - **Documents tiles filter the checklist.** Tap **Printed**, **In go-bag**, **Digital backup** or **In safe** at the top of the **Documents** page to see only the documents still missing that step. Tap it again to show everything.

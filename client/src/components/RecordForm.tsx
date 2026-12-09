@@ -12,7 +12,7 @@ const LABELS: Record<string, string> = {
   alt_phone: 'Alternate phone', waypoint_id: 'Map place', distance_km: 'Distance (km)', interval_days: 'Repeat every (days)', due_date: 'Due date', last_done: 'Last done',
   target_level: 'Target level (0–5)', level: 'Current level (0–5)', last_practiced: 'Last practiced', batteries_per_set: 'Batteries per set',
   capacity_wh: 'Capacity (Wh)', output_w: 'AC output (W)', surge_w: 'Surge / peak (W)', usable_percent: 'Usable after losses (%)',
-  charge_percent: 'Charge now (%)', solar_input_w: 'Max solar input (W)', solar_panel_w: 'Solar panels you own (W)', last_charged: 'Last charged',
+  charge_percent: 'Charge now (%)', solar_input_w: 'Max solar input (W)', solar_panel_w: 'Solar panels you own (W)', generator_charging: 'Recharge from the generator', ac_charge_w: 'AC charging (W)', inventory_id: 'Same item in Supplies', running_w: 'Running watts', running_w_propane: 'Running watts on propane', surge_w_propane: 'Starting watts on propane', runs_on: 'Runs on', kind: 'Type', last_charged: 'Last charged',
   recharge_every_days: 'Top up every (days)', watts: 'Power (W)', essential: 'Essential (must keep running)',
   runtime_hours: 'Runtime per set (hours)', per_day: 'Taken per day', medications: 'Medications (old note)', hours_per_day: 'Use per day (hours)', last_checked: 'Last inspected', why: 'Why it matters',
 };

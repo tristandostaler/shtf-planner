@@ -39,3 +39,16 @@ export const APPLIANCE_PRESETS: AppliancePreset[] = [
   { name: 'Furnace blower', watts: 600, hours_per_day: 8, essential: true, source: 'generator' },
   { name: 'Electric range burner', watts: 1500, hours_per_day: 1, essential: false, source: 'generator' },
 ];
+
+// Starting values for common generators. Approximate manufacturer specs (running / starting watts, on gasoline
+// and on propane for dual-fuel units): check them against the label on yours.
+export type GeneratorPreset = { brand: string; model: string; kind: 'inverter' | 'conventional'; fuel: string; running_w: number; surge_w: number; running_w_propane?: number; surge_w_propane?: number };
+export const GENERATOR_PRESETS: GeneratorPreset[] = [
+  { brand: 'Firman', model: 'WH3300iE', kind: 'inverter', fuel: 'dual-fuel', running_w: 3000, surge_w: 3300, running_w_propane: 2700, surge_w_propane: 2970 },
+  { brand: 'Honda', model: 'EU2200i', kind: 'inverter', fuel: 'gasoline', running_w: 1800, surge_w: 2200 },
+  { brand: 'Honda', model: 'EU3200i', kind: 'inverter', fuel: 'gasoline', running_w: 2800, surge_w: 3200 },
+  { brand: 'Champion', model: '3400 Dual Fuel Inverter', kind: 'inverter', fuel: 'dual-fuel', running_w: 3100, surge_w: 3400, running_w_propane: 2790, surge_w_propane: 3060 },
+  { brand: 'Westinghouse', model: 'iGen4500DF', kind: 'inverter', fuel: 'dual-fuel', running_w: 3700, surge_w: 4500, running_w_propane: 3400, surge_w_propane: 4050 },
+  { brand: 'Westinghouse', model: 'WGen7500DF', kind: 'conventional', fuel: 'dual-fuel', running_w: 7500, surge_w: 9500, running_w_propane: 6750, surge_w_propane: 8550 },
+  { brand: 'Predator', model: '3500 Super Quiet Inverter', kind: 'inverter', fuel: 'gasoline', running_w: 3000, surge_w: 3500 },
+];

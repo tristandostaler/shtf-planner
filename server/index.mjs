@@ -128,7 +128,7 @@ app.get('/api/settings', (req, res) => res.json(crud.getSettings()));
 app.patch('/api/settings', wrap((req) => crud.setSettings(req.body, userCtx(req))));
 
 app.get('/api/dashboard', wrap(() => ({ readiness: readiness(), alerts: alerts(), scenarios: scenarioReadiness(), shortfalls: shortfalls() })));
-app.get('/api/needs', wrap((req) => computeNeeds(req.query.days)));
+app.get('/api/needs', wrap((req) => computeNeeds(req.query.days, { extraSolarW: Number(req.query.extra_solar_w) || 0 })));
 app.get('/api/shortfalls', wrap(() => shortfalls()));
 app.post('/api/shopping/from-shortfalls', wrap((req) => { const ctx = userCtx(req); return { ...addShortfallsToShopping(ctx), batch: ctx.batch }; }));
 

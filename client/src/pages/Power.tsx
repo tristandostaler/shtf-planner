@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { Link } from 'react-router-dom';
 import { Plus, BatteryCharging, Sparkles, Fuel, Zap } from 'lucide-react';
 import { useRows, useSettings, createRow, updateRow, refresh, useDashboard } from '../lib/store';
 import { api, uid } from '../lib/api';
@@ -8,6 +9,8 @@ import { SettingField } from './Household';
 import { fmtNum, fmtVolume, scoreBar } from '../lib/format';
 import { askAssistant, usePageContext } from '../App';
 import PowerStations from './PowerStations';
+import GeneratorSection from './Generator';
+import { fmtWh } from '../lib/powerStations';
 
 const FIELDS = ['name', 'battery_type', 'batteries_per_set', 'runtime_hours', 'hours_per_day', 'quantity', 'rechargeable', 'notes'];
 
@@ -15,6 +18,7 @@ export default function Power() {
   const devices = useRows('power_devices');
   const stations = useRows('power_stations');
   const loads = useRows('power_loads');
+  const generators = useRows('generators');
   const inventory = useRows('inventory');
   const s = useSettings();
   const dash = useDashboard();
@@ -22,7 +26,15 @@ export default function Power() {
   const [needs, setNeeds] = useState<any>(null);
   const [edit, setEdit] = useState<any>(null);
   usePageContext(`Power & batteries page (${devices.length} battery devices, ${stations.length} power stations, ${loads.length} things to run from them; calculating for ${days} days)`);
-  useEffect(() => { api(`/needs?days=${days}`).then(setNeeds).catch(() => {}); }, [days, devices, inventory, dash, stations, loads, s.solar_sun_hours]);
+  useEffect(() => { api(`/needs?days=${days}`).then(setNeeds).catch(() => {}); }, [days, devices, inventory, dash, stations, loads, generators, s.solar_sun_hours, s.generator_l_per_kwh]);
+  // "What if I add more panels": the same numbers with extra solar watts, not saved.
+  const [extraSolar, setExtraSolar] = useState(0);
+  const [sim, setSim] = useState<any>(null);
+  useEffect(() => {
+    if (!extraSolar) { setSim(null); return; }
+    const t = setTimeout(() => api(`/needs?days=${days}&extra_solar_w=${extraSolar}`).then(setSim).catch(() => {}), 250);
+    return () => clearTimeout(t);
+  }, [extraSolar, needs]);
 
   const addStock = async (type: string, qty: number) => {
     try {
@@ -113,11 +125,16 @@ export default function Power() {
 
         <div className="col" style={{ gap: 16 }}>
           <div className="card">
-            <div className="card-head"><h2>Generator fuel</h2><Fuel size={18} className="muted" /></div>
-            <div className="col" style={{ gap: 12 }}>
+            <div className="card-head"><h2>Generator &amp; fuel</h2><Fuel size={18} className="muted" /></div>
+            <GeneratorSection plan={needs?.generator} />
+            <div className="col mt-16" style={{ gap: 12, borderTop: '1px solid var(--border)', paddingTop: 12 }}>
               {needs?.fuel.byLoads ? (
                 <>
-                  <p className="small muted" style={{ margin: 0 }}>Sized from the appliances you set to run from the generator. Change the burn rate below.</p>
+                  <p className="small muted" style={{ margin: 0 }}>Sized from the appliances you set to run from the generator, plus recharging the power stations you set to charge from it, for whatever solar can’t cover.</p>
+                  <div className="col" style={{ gap: 6 }}>
+                    <div className="row small"><span className="grow">{needs.stored.generatorLoads} appliance{needs.stored.generatorLoads === 1 ? '' : 's'}, per day</span><b className="num">{fmtWh(needs.stored.generatorDailyWh)}</b></div>
+                    <div className="row small"><span className="grow">All at once</span><b className="num">{fmtNum(needs.stored.generatorAllAtOnceW, 0)} W</b></div>
+                  </div>
                   <SettingField k="generator_l_per_kwh" label="Fuel per kWh (liters)" type="number" hint="About 0.3–0.5 L/kWh for a small gasoline generator at moderate load." />
                 </>
               ) : (
@@ -129,8 +146,14 @@ export default function Power() {
             </div>
             {needs?.fuel.generator && (
               <div className="mt-16">
+                {needs.fuel.stationL > 0 && (
+                  <>
+                    <div className="row small"><span className="grow">Running appliances</span><b className="num">{fmtVolume(needs.fuel.applianceL, s.units, 0)}</b></div>
+                    <div className="row small"><span className="grow">Recharging power stations (what solar can't cover)</span><b className="num">{fmtVolume(needs.fuel.stationL, s.units, 0)}</b></div>
+                  </>
+                )}
                 <div className="row small"><span className="grow">Fuel for {days} days</span><b className="num">{fmtVolume(needs.fuel.needL, s.units, 0)}</b></div>
-                <div className="row small"><span className="grow">Stored (Fuel category)</span><b className="num">{fmtVolume(needs.fuel.haveL, s.units, 0)}</b></div>
+                <Link to="/supplies?kind=fuel" className="row small" title="Edit your stored fuel on Supplies"><span className="grow">Stored fuel <span className="muted">(edit on Supplies →)</span></span><b className="num">{fmtVolume(needs.fuel.haveL, s.units, 0)}</b></Link>
                 <Bar value={needs.fuel.needL ? needs.fuel.haveL / needs.fuel.needL : 1} cls={scoreBar(needs.fuel.needL ? needs.fuel.haveL / needs.fuel.needL : 1)} />
               </div>
             )}
@@ -147,7 +170,7 @@ export default function Power() {
           </div>
         </div>
       </div>
-      <PowerStations stored={needs?.stored} target={days} />
+      <PowerStations stored={needs?.stored} sim={sim?.stored} extraSolar={extraSolar} setExtraSolar={setExtraSolar} target={days} units={s.units} />
       {edit && <RecordForm collection="power_devices" record={edit.id ? edit : undefined} fields={FIELDS} onClose={() => setEdit(null)} />}
     </div>
   );

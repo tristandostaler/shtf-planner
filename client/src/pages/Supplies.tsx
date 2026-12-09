@@ -21,6 +21,11 @@ export const inventoryVisible = (k: string, d: any) => {
 
 export default function Supplies() {
   const items = useRows('inventory');
+  // Supplies items that are also a power station or generator on Power & batteries.
+  const powerStations = useRows('power_stations');
+  const generators = useRows('generators');
+  const inPower = new Map<number, string>([...powerStations, ...generators].filter((r: any) => r.inventory_id).map((r: any) => [r.inventory_id, r.name]));
+  const powerBadge = (i: any) => inPower.has(i.id) ? <Link to="/power" className="badge" onClick={(e) => e.stopPropagation()} title={`Set up on Power & batteries as ${inPower.get(i.id)}`}>⚡ On Power</Link> : null;
   const meta = useMeta();
   const icon = useChoiceIcon('inventory_category');
   const s = useSettings();
@@ -118,7 +123,7 @@ export default function Supplies() {
                   <div key={i.id} className="item-row" onClick={() => setEdit(i)} style={{ cursor: 'pointer' }}>
                     <PrioDot p={i.priority} />
                     <div className="grow">
-                      <div className="title ellipsis">{i.name}</div>
+                      <div className="title ellipsis">{i.name} {powerBadge(i)}</div>
                       <div className="meta">
                         {i.target_qty != null && <span style={{ color: i.qty < i.target_qty ? 'var(--accent)' : 'var(--green)' }}>target {fmtNum(i.target_qty)}</span>}
                         {i.location && <span><MapPin size={11} /> {i.location}</span>}
@@ -137,7 +142,7 @@ export default function Supplies() {
                       return (
                         <tr key={i.id} className="clickable" onClick={() => setEdit(i)}>
                           <td style={{ width: 18 }}><PrioDot p={i.priority} /></td>
-                          <td><div className="strong">{i.name}</div>{i.notes && <div className="tiny muted ellipsis" style={{ maxWidth: 340 }}>{i.notes}</div>}</td>
+                          <td><div className="strong">{i.name} {powerBadge(i)}</div>{i.notes && <div className="tiny muted ellipsis" style={{ maxWidth: 340 }}>{i.notes}</div>}</td>
                           <td style={{ width: 150 }} onClick={(e) => e.stopPropagation()}><Stepper value={i.qty} onChange={(v) => qtyChange(i, v)} /></td>
                           <td style={{ width: 150 }}>
                             <div className="small"><span className="num">{fmtNum(i.qty)}</span>{i.target_qty != null && <span className="muted"> / {fmtNum(i.target_qty)}</span>} <span className="muted">{i.unit}</span></div>

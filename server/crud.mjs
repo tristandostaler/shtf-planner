@@ -24,6 +24,7 @@ const ORDER = {
   skills: 'category, name COLLATE NOCASE',
   power_devices: 'name COLLATE NOCASE',
   power_stations: 'name COLLATE NOCASE',
+  generators: 'name COLLATE NOCASE',
   power_loads: 'essential DESC, watts * hours_per_day * quantity DESC, name COLLATE NOCASE',
   cash_stashes: 'id',
   waypoints: 'kind, name COLLATE NOCASE',
@@ -196,6 +197,10 @@ function nextSort(name, data) {
  * a new link takes the waypoint's lat/lon. Returns the coordinates to pass on to the waypoint afterwards, if any.
  */
 function linkPlace(name, row, before, ctx) {
+  // Power stations and generators can point at the Supplies item that is the same unit.
+  if ((name === 'power_stations' || name === 'generators') && row.inventory_id != null && !ctx.restore) {
+    if (!getDb().prepare('SELECT id FROM inventory WHERE id = ?').get(Number(row.inventory_id))) throw new ValidationError(`inventory_id ${row.inventory_id} does not exist in inventory`);
+  }
   if (name !== 'meeting_points' || ctx.restore) return null;
   const wid = row.waypoint_id !== undefined ? row.waypoint_id : before?.waypoint_id;
   if (wid == null) return null;
@@ -292,6 +297,15 @@ export function remove(name, id, ctx = { source: 'user', batch: newBatch() }) {
       for (const row of getDb().prepare('SELECT * FROM lists WHERE scenario_id = ?').all(Number(id))) {
         update('lists', row.id, { scenario_id: null }, { ...ctx, silent: true });
         touched.push('lists');
+      }
+    }
+    // Deleting a Supplies item unlinks the power station or generator that pointed at it.
+    if (name === 'inventory') {
+      for (const c of ['power_stations', 'generators']) {
+        for (const row of getDb().prepare(`SELECT id FROM ${c} WHERE inventory_id = ?`).all(Number(id))) {
+          update(c, row.id, { inventory_id: null }, { ...ctx, silent: true });
+          touched.push(c);
+        }
       }
     }
     // A meeting point keeps its coordinates when its waypoint goes; only the link is cleared.

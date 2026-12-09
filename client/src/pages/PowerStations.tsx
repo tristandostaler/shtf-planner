@@ -1,19 +1,23 @@
 import { useState } from 'react';
-import { Plus, BatteryFull, Sun, Plug, Fuel, Sparkles, AlertTriangle, Check as CheckIcon } from 'lucide-react';
+import { Link } from 'react-router-dom';
+import { Plus, BatteryFull, Sun, Plug, Fuel, Sparkles, AlertTriangle, Package, Check as CheckIcon } from 'lucide-react';
+import { supplyLinkCustom } from './Generator';
 import { useRows, updateRow, refresh } from '../lib/store';
 import { api, uid } from '../lib/api';
 import { Empty, Bar, Modal, toast, toastError } from '../components/ui';
 import { RecordForm } from '../components/RecordForm';
 import { SettingField } from './Household';
-import { fmtNum, scoreBar, relDate, todayStr } from '../lib/format';
+import { fmtNum, fmtVolume, scoreBar, relDate, todayStr } from '../lib/format';
 import { STATION_PRESETS, APPLIANCE_PRESETS, fmtWh } from '../lib/powerStations';
 
-const STATION_FIELDS = ['name', 'model', 'capacity_wh', 'output_w', 'surge_w', 'chemistry', 'quantity', 'usable_percent', 'charge_percent', 'solar_input_w', 'solar_panel_w', 'last_charged', 'recharge_every_days', 'location', 'notes'];
+const STATION_FIELDS = ['name', 'model', 'capacity_wh', 'output_w', 'surge_w', 'chemistry', 'quantity', 'usable_percent', 'charge_percent', 'solar_input_w', 'solar_panel_w', 'generator_charging', 'ac_charge_w', 'last_charged', 'recharge_every_days', 'location', 'inventory_id', 'notes'];
 const LOAD_FIELDS = ['name', 'watts', 'hours_per_day', 'quantity', 'source', 'essential', 'notes'];
 const HINTS = {
   capacity_wh: 'On the label or in the app, in Wh. Add extra batteries you plug in.',
   usable_percent: 'About 85% when running things from the AC outlets, 90–95% from USB/DC.',
   solar_panel_w: 'Total rated watts of the panels you would use with it.',
+  ac_charge_w: 'How many watts it draws when charging from the wall or the generator. Used for the charging plan.',
+  generator_charging: 'Turn on if you can plug it into the generator. Whatever solar and its stored charge can’t cover over your target days is then counted as generator fuel, using your fuel per kWh.',
   source: 'Battery: a power station, power bank or home battery. Generator: runs on fuel and counts toward your fuel need.',
   watts: 'On the label or measured with a plug-in meter. Fridge or freezer: use about a third of the label and 24 h.',
 };
@@ -73,9 +77,23 @@ function AppliancePicker({ onPick, onClose }: { onPick: (defaults: any) => void;
   );
 }
 
-export default function PowerStations({ stored, target }: { stored: any; target: number }) {
+function SourceRow({ label, wh, total, color, extra }: { label: string; wh: number; total: number; color: string; extra?: string }) {
+  if (!wh) return null;
+  return (
+    <div className="row small">
+      <span style={{ width: 10, height: 10, borderRadius: 3, background: color, flex: 'none' }} />
+      <span className="grow">{label}</span>
+      {extra && <span className="muted">{extra}&nbsp;·&nbsp;</span>}
+      <b className="num">{fmtWh(wh)}</b>
+      <span className="muted num" style={{ width: 38, textAlign: 'right' }}>{Math.round((wh / Math.max(1, total)) * 100)}%</span>
+    </div>
+  );
+}
+
+export default function PowerStations({ stored, sim, extraSolar, setExtraSolar, target, units }: { stored: any; sim?: any; extraSolar: number; setExtraSolar: (w: number) => void; target: number; units: string }) {
   const stations = useRows('power_stations');
   const loads = useRows('power_loads');
+  const inventory = useRows('inventory');
   const [picking, setPicking] = useState(false);
   const [pickingLoad, setPickingLoad] = useState(false);
   const [edit, setEdit] = useState<{ collection: string; record?: any; defaults?: any } | null>(null);
@@ -85,7 +103,10 @@ export default function PowerStations({ stored, target }: { stored: any; target:
     try { const b = uid(); const r = await api('/templates/apply', { body: { type: 'bundle', key: 'loads' }, batch: b }); await refresh(['power_loads']); toast(r.created ? `Added ${r.created} common appliances` : 'You already have them all', { batch: r.created ? b : undefined }); } catch (e) { toastError(e); }
   };
 
-  const st = stored;
+  // With a what-if, the card shows the simulated numbers and compares them with today's setup.
+  const st = sim || stored;
+  const e = st?.energy;
+  const base = stored?.energy;
   const essentialSolar = !!st?.solarCoversEssential;
   const allSolar = !!st?.solarCovers;
   const shownDays = st?.essentialDaysFull ?? st?.daysFull;
@@ -116,6 +137,8 @@ export default function PowerStations({ stored, target }: { stored: any; target:
                         <span>{fmtWh(s.capacity_wh * (s.quantity || 1))}</span>
                         {s.output_w > 0 && <span>{fmtNum(s.output_w, 0)} W out</span>}
                         {s.solar_panel_w > 0 && <span><Sun size={12} style={{ verticalAlign: -1 }} /> {fmtNum(s.solar_panel_w, 0)} W panels</span>}
+                        {!!s.generator_charging && <span><Fuel size={12} style={{ verticalAlign: -1 }} /> Generator charging{s.ac_charge_w ? ` · ${fmtNum(s.ac_charge_w, 0)} W` : ''}</span>}
+                        {s.inventory_id && inventory.some((i: any) => i.id === s.inventory_id) && <Link to="/supplies" onClick={(e) => e.stopPropagation()}><Package size={11} style={{ verticalAlign: -1 }} /> In Supplies</Link>}
                         <span>{s.chemistry}</span>
                         <span style={due ? { color: 'var(--accent)' } : undefined}>{s.last_charged ? `Charged ${relDate(s.last_charged)}` : 'Charge date unknown'}</span>
                       </div>
@@ -177,6 +200,36 @@ export default function PowerStations({ stored, target }: { stored: any; target:
               <Bar value={ratio} cls={scoreBar(Math.min(1, ratio))} />
               <div className="row small"><span className="grow">Everything (incl. optional)</span><b className="num">{days(st.daysFull, allSolar)} days</b></div>
               <div className="row small"><span className="grow">From today’s charge</span><b className="num">{days(st.daysNow, allSolar)} days</b></div>
+              {!!st.generatorCharging && (
+                <div className="small muted">Days above are without the generator. With generator recharging, it can keep going for all {target} days as long as you have fuel.</div>
+              )}
+              {e?.needWh > 0 && (
+                <div className="col" style={{ gap: 6, borderTop: '1px solid var(--border)', paddingTop: 10 }}>
+                  <div className="row small"><span className="grow strong">Where the power comes from over {target} days</span><span className="num muted">{fmtWh(e.needWh)}</span></div>
+                  <div className="row" style={{ height: 8, borderRadius: 4, overflow: 'hidden', gap: 0, background: 'var(--border)' }}>
+                    {[[e.fromSolarWh, 'var(--yellow)'], [e.fromStoredWh, 'var(--green)'], [e.fromGeneratorWh, 'var(--blue)'], [e.unmetWh, 'var(--red)']].map(([wh, c], i) => wh > 0 && <span key={i} style={{ width: `${(Number(wh) / e.needWh) * 100}%`, height: '100%', background: String(c) }} />)}
+                  </div>
+                  <SourceRow label="Solar, used as it comes in" wh={e.fromSolarWh} total={e.needWh} color="var(--yellow)" />
+                  <SourceRow label="Stored charge (starting full)" wh={e.fromStoredWh} total={e.needWh} color="var(--green)" />
+                  <SourceRow label="Recharged from the generator" wh={e.fromGeneratorWh} total={e.needWh} color="var(--blue)" extra={fmtVolume(e.generatorFuelL, units, 1) + ' fuel'} />
+                  <SourceRow label={st.generatorCharging ? 'Not covered' : 'Not covered (no station set to recharge from the generator)'} wh={e.unmetWh} total={e.needWh} color="var(--red)" />
+                  {!!st.generatorCharging && e.solarSavesL > 0 && <div className="small" style={{ color: 'var(--green)' }}><Sun size={14} style={{ verticalAlign: -2 }} /> Solar saves about {fmtVolume(e.solarSavesL, units, 1)} of generator fuel over {target} days.</div>}
+                </div>
+              )}
+              <div className="col" style={{ gap: 6, borderTop: '1px solid var(--border)', paddingTop: 10 }}>
+                <label className="row small" style={{ gap: 8 }}>
+                  <span className="grow strong">What if I add more panels?</span>
+                  <input className="input sm num" type="number" min={0} step={50} value={extraSolar || ''} placeholder="0" onChange={(ev) => setExtraSolar(Math.max(0, Number(ev.target.value) || 0))} style={{ width: 90 }} aria-label="Extra solar watts" />
+                  <span className="muted">W</span>
+                </label>
+                {sim && base ? (
+                  <div className="small">
+                    With {fmtNum(extraSolar, 0)} W more: solar {fmtWh(base.fromSolarWh)} → <b>{fmtWh(e.fromSolarWh)}</b>
+                    {st.generatorCharging ? <>, generator fuel {fmtVolume(base.generatorFuelL, units, 1)} → <b>{fmtVolume(e.generatorFuelL, units, 1)}</b> (<span style={{ color: 'var(--green)' }}>saves {fmtVolume(Math.max(0, base.generatorFuelL - e.generatorFuelL), units, 1)}</span>)</> : <>, not covered {fmtWh(base.unmetWh)} → <b>{fmtWh(e.unmetWh)}</b></>}.
+                    <span className="muted"> Just a simulation: nothing is saved. Clear it to go back.</span>
+                  </div>
+                ) : <div className="small muted">Try extra panel watts to see the effect on days and fuel. Nothing is saved.</div>}
+              </div>
               <div className="row small muted" style={{ borderTop: '1px solid var(--border)', paddingTop: 10 }}><span className="grow">Usable capacity</span><span className="num">{fmtWh(st.usableWh)}</span></div>
               <div className="row small muted"><span className="grow">Use per day (essentials / all)</span><span className="num">{fmtWh(st.essentialDailyWh)} / {fmtWh(st.dailyWh)}</span></div>
               <div className="row small muted"><span className="grow">Solar back per day</span><span className="num">{fmtWh(st.solarWhPerDay)}</span></div>
@@ -188,17 +241,6 @@ export default function PowerStations({ stored, target }: { stored: any; target:
             <SettingField k="solar_sun_hours" label="Peak sun hours per day" type="number" suffix="hours" hint="About 2 in a northern winter, 4 on average, 5–6 in a sunny summer. Panels give roughly 75% of their rating." />
           </div>
         </div>
-        {st?.generatorLoads > 0 && (
-          <div className="card">
-            <div className="card-head"><h2>Run from the generator</h2><Fuel size={18} className="muted" /></div>
-            <div className="col" style={{ gap: 6 }}>
-              <div className="row small"><span className="grow">{st.generatorLoads} appliance{st.generatorLoads === 1 ? '' : 's'}, per day</span><b className="num">{fmtWh(st.generatorDailyWh)}</b></div>
-              <div className="row small"><span className="grow">All at once</span><b className="num">{fmtNum(st.generatorAllAtOnceW, 0)} W</b></div>
-              <p className="small muted" style={{ margin: 0 }}>Fuel is sized from these on the Power page, using your generator’s liters per kWh.</p>
-              <SettingField k="generator_l_per_kwh" label="Fuel per kWh (liters)" type="number" hint="About 0.3–0.5 L/kWh for a small gasoline generator at moderate load." />
-            </div>
-          </div>
-        )}
         <div className="card small">
           <h3>Power station tips</h3>
           <ul className="muted" style={{ paddingLeft: 18, margin: '8px 0 0' }}>
@@ -215,7 +257,7 @@ export default function PowerStations({ stored, target }: { stored: any; target:
       {picking && <PresetPicker onClose={() => setPicking(false)} onPick={(defaults) => { setPicking(false); setEdit({ collection: 'power_stations', defaults }); }} />}
       {edit && <RecordForm collection={edit.collection} record={edit.record} defaults={edit.defaults} hints={HINTS}
         title={`${edit.record ? 'Edit' : 'New'} ${edit.collection === 'power_stations' ? 'power station' : 'appliance'}`}
-        fields={edit.collection === 'power_stations' ? STATION_FIELDS : LOAD_FIELDS} onClose={() => setEdit(null)} />}
+        fields={edit.collection === 'power_stations' ? STATION_FIELDS : LOAD_FIELDS} custom={edit.collection === 'power_stations' ? supplyLinkCustom : undefined} onClose={() => setEdit(null)} />}
     </div>
   );
 }

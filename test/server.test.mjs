@@ -368,7 +368,65 @@ test('appliances can run from the generator: they leave stored power and size th
   assert.ok(!n.stored.tooBig.some((l) => l.name === 'Well pump'), 'generator loads are not checked against station output');
   assert.equal(n.fuel.byLoads, true);
   assert.equal(n.fuel.generator, true);
-  assert.equal(n.fuel.needL, 10, '2 kWh/day x 0.5 L/kWh x 10 days');
+  assert.equal(n.fuel.applianceL, 10, '2 kWh/day x 0.5 L/kWh x 10 days');
+  assert.equal(n.fuel.needL, n.fuel.applianceL + n.fuel.stationL);
+});
+
+test('power stations set to charge from the generator: energy split, fuel, solar what-if', () => {
+  const c = () => ({ source: 'user', batch: crud.newBatch() });
+  for (const s of crud.list('power_stations')) crud.remove('power_stations', s.id, c());
+  for (const l of crud.list('power_loads').filter((l) => l.source !== 'generator')) crud.remove('power_loads', l.id, c());
+  crud.setSettings({ generator_l_per_hour: 0, generator_l_per_kwh: 0.5, solar_sun_hours: 4, target_days: 10 }, c());
+  const st = crud.create('power_stations', { name: 'Recharge Test', capacity_wh: 1000, usable_percent: 100, solar_panel_w: 0 }, c());
+  crud.create('power_loads', { name: 'Recharge lamp', watts: 100, hours_per_day: 10, source: 'battery' }, c());
+
+  // Off by default: the shortfall stays uncovered and adds no fuel.
+  let n = calc.computeNeeds(10);
+  assert.equal(n.stored.energy.unmetWh, 9000, '10 kWh needed, 1 kWh stored');
+  assert.equal(n.fuel.stationL, 0);
+
+  crud.update('power_stations', st.id, { generator_charging: true }, c());
+  n = calc.computeNeeds(10);
+  assert.equal(n.stored.energy.fromStoredWh, 1000);
+  assert.equal(n.stored.energy.fromGeneratorWh, 9000);
+  assert.equal(n.stored.energy.unmetWh, 0);
+  assert.equal(n.fuel.stationL, 4.5, '9 kWh x 0.5 L/kWh');
+  assert.equal(n.fuel.needL, n.fuel.applianceL + 4.5);
+
+  // What if: 200 W of panels = 200 x 4 h x 0.75 = 600 Wh/day = 6 kWh over 10 days, 3 L less fuel. Nothing is saved.
+  const sim = calc.computeNeeds(10, { extraSolarW: 200 });
+  assert.equal(sim.stored.energy.fromSolarWh, 6000);
+  assert.equal(sim.fuel.stationL, 1.5);
+  assert.equal(sim.stored.energy.solarSavesL, 3);
+  assert.equal(calc.computeNeeds(10).fuel.stationL, 4.5);
+
+  // Readiness counts the extra days the stored fuel buys.
+  assert.match(calc.readiness().areas.power.detail, /generator/);
+});
+
+test('generator profile: output on the chosen fuel, charging order, Supplies link', () => {
+  const c = () => ({ source: 'user', batch: crud.newBatch() });
+  const item = crud.create('inventory', { name: 'Firman generator', category: 'Tools', qty: 1 }, c());
+  assert.throws(() => crud.create('generators', { name: 'Ghost', inventory_id: 999999 }, c()), crud.ValidationError);
+  const g = crud.create('generators', { name: 'Firman', model: 'Firman WH3300iE', kind: 'inverter', fuel: 'dual-fuel', runs_on: 'gasoline', running_w: 3000, surge_w: 3300, running_w_propane: 2700, surge_w_propane: 2970, inventory_id: item.id }, c());
+  const st = crud.list('power_stations').find((s) => s.name === 'Recharge Test');
+  crud.update('power_stations', st.id, { ac_charge_w: 1200, charge_percent: 30 }, c());
+
+  let p = calc.computeNeeds(10).generator;
+  assert.equal(p.configured, true);
+  assert.equal(p.runningW, 3000);
+  assert.equal(p.stations[0].name, 'Recharge Test');
+  assert.ok(p.tips.some((t) => /propane/.test(t)), 'dual-fuel tip');
+  assert.ok(p.tips.some((t) => /eco mode/.test(t)), 'inverter tip');
+
+  crud.update('generators', g.id, { runs_on: 'propane' }, c());
+  p = calc.computeNeeds(10).generator;
+  assert.equal(p.runningW, 2700, 'propane rating');
+  assert.equal(p.spareW, Math.round(2700 * 0.8 - p.applianceW));
+
+  // Deleting the Supplies item clears the link, not the generator.
+  crud.remove('inventory', item.id, c());
+  assert.equal(crud.get('generators', g.id).inventory_id, null);
 });
 
 test('medications: quantity on hand gives days of supply, a shortfall and low-supply alert; they go with their member', () => {
