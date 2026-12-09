@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.19.2
+
+- **Documents tiles filter the checklist.** Tap **Printed**, **In go-bag**, **Digital backup** or **In safe** at the top of the **Documents** page to see only the documents still missing that step. Tap it again to show everything.
+- **Vault tiles filter too.** On the **Document vault** page, tap **Documents backed up** to list the checklist documents that have no file in the vault yet, each with an **Add scan** button. Tap **From Google Drive** to show only the files synced from Drive.
+- The active tile on **Supplies**, **Documents** and **Document vault** is now outlined, so you can see which filter is on.
+- **Dashboard water and food links keep working after you rename categories.** The **Water** and **Food** tiles on the dashboard now open **Supplies** filtered to everything that counts as water or food, even if you renamed or added those categories.
+- **No more gaps between cards.** Cards in two- and three-column layouts now sit right under the card above them instead of lining up in rows, so a short card next to a tall one no longer leaves an empty space. You'll see it on **Customize**, **Comms**, **Skills**, **Household**, **Scenarios**, **Lists** and **Field tools**.
+
 ## 1.19.1
 
 - **Summary tiles on Supplies filter the list.** **Below target**, **Water** and **Food** are now clickable like **Expiring**: tap one to show only those items, tap again to clear.

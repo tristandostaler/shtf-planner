@@ -4,7 +4,7 @@ import { Calculator, Droplets, ArrowLeftRight, Zap, Wheat, Radio, Compass, Sun, 
 import * as C from '../../../shared/calculators.mjs';
 import { useSettings, useDashboard, useRows, saveSettings, useHa } from '../lib/store';
 import { api } from '../lib/api';
-import { PageHead, Seg, Switch, toast, toastError, Empty } from '../components/ui';
+import { PageHead, Seg, Switch, toast, toastError, Empty, Masonry } from '../components/ui';
 import { RecordForm } from '../components/RecordForm';
 import { fmtNum } from '../lib/format';
 import { REFERENCE, refHtml } from '../lib/reference';
@@ -149,7 +149,7 @@ function PowerTool() {
   const sol = safe(() => C.solarSizing({ capacity_wh: Number(wh), sun_hours: Number(sun), share_pct: Number(share) }));
   const vd = safe(() => C.voltageDrop({ volts: Number(dv), amps: Number(amps), length_m: Number(len) * (imp ? C.M_PER_FT : 1), awg }));
   return (
-    <div className="grid c2">
+    <Masonry className="c2">
       <div className="card col" style={{ gap: 12 }}>
         <h2>Battery runtime</h2>
         <div className="form-grid">
@@ -193,7 +193,7 @@ function PowerTool() {
         </div>}
         {vd.v && <p className="tiny muted">{vd.v.note}</p>}
       </div>
-    </div>
+    </Masonry>
   );
 }
 
@@ -496,7 +496,7 @@ function WeatherTool() {
   return (
     <div className="col" style={{ gap: 16 }}>
     <OfficialAlerts />
-    <div className="grid c2">
+    <Masonry className="c2">
       <div className="card col" style={{ gap: 12 }}>
         <h2>Heat index (feels like)</h2>
         <div className="form-grid"><Num label="Air temperature" value={t} onChange={setT} suffix={imp ? '°F' : '°C'} /><Num label="Relative humidity" value={rh} onChange={setRh} suffix="%" /></div>
@@ -510,7 +510,7 @@ function WeatherTool() {
         {wc && <><Out big k="Feels like" v={<span style={{ color: wc.frostbite_minutes ? 'var(--blue)' : undefined }}>{imp ? `${r(wc.wind_chill_f, 0)} °F` : `${r(wc.wind_chill_c, 0)} °C`}</span>} />
           <div className="small">{wc.advice}</div></>}
       </div>
-    </div>
+    </Masonry>
     </div>
   );
 }
@@ -647,14 +647,14 @@ function ReferenceTool() {
         <button className="btn sm" onClick={() => setEdit({})}><Plus size={14} /> Add card</button><Link className="btn sm" to="/binder"><Printer size={14} /> Print</Link></div>
       {own.length > 0 && (<>
         <h3 className="small muted">Your cards</h3>
-        <div className="grid auto">
+        <Masonry className="auto">
           {own.map((c: any) => <RefCardView key={c.id} k={`own${c.id}`} icon={c.icon || '📘'} title={c.title} body={c.body} open={open === `own${c.id}`} onToggle={toggle} onEdit={() => setEdit(c)} />)}
-        </div>
+        </Masonry>
         <h3 className="small muted">Built-in</h3>
       </>)}
-      <div className="grid auto">
+      <Masonry className="auto">
         {REFERENCE.map((c) => <RefCardView key={c.key} k={c.key} icon={c.icon} title={c.title} body={c.body} open={open === c.key} onToggle={toggle} />)}
-      </div>
+      </Masonry>
       {edit && <RecordForm collection="reference_cards" record={edit.id ? edit : undefined} onClose={() => setEdit(null)}
         fields={['icon', 'title', 'body']}
         hints={{ body: 'Short markdown: **bold**, lines starting with "- " for bullets or "1. " for numbered steps.', icon: 'One emoji.' }} />}

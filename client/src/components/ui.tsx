@@ -1,4 +1,4 @@
-import { ReactNode, useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { CSSProperties, ReactNode, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { Check as CheckIcon, Minus, Plus, X, Search } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { undo } from '../lib/store';
@@ -202,4 +202,32 @@ export function useMedia(q: string) {
   const [m, setM] = useState(() => matchMedia(q).matches);
   useEffect(() => { const mq = matchMedia(q); const f = () => setM(mq.matches); mq.addEventListener('change', f); return () => mq.removeEventListener('change', f); }, [q]);
   return m;
+}
+
+const MASONRY_ROW = 4;
+/**
+ * A card grid where each card sits right under the one above it in its column, instead of lining up in rows.
+ * Takes the same column classes as `.grid` (c2, c3, auto…), so breakpoints still apply. Each child spans
+ * as many small rows as its height needs; heights are re-measured whenever a card or the column width changes.
+ */
+export function Masonry({ className = '', style, children }: { className?: string; style?: CSSProperties; children: ReactNode }) {
+  const ref = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    const layout = () => {
+      const gap = parseFloat(getComputedStyle(el).columnGap) || 0;
+      for (const c of Array.from(el.children) as HTMLElement[]) {
+        const span = Math.max(1, Math.ceil((c.getBoundingClientRect().height + gap) / MASONRY_ROW));
+        if (c.style.gridRowEnd !== `span ${span}`) c.style.gridRowEnd = `span ${span}`;
+      }
+    };
+    const ro = new ResizeObserver(layout);
+    const watch = () => { ro.disconnect(); for (const c of Array.from(el.children)) ro.observe(c); layout(); };
+    const mo = new MutationObserver(watch);
+    mo.observe(el, { childList: true });
+    watch();
+    return () => { ro.disconnect(); mo.disconnect(); };
+  }, []);
+  return <div ref={ref} className={`grid masonry ${className}`} style={{ ...style, rowGap: 0 }}>{children}</div>;
 }

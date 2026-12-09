@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { Plus, FileText, Sparkles, Printer, Backpack, HardDrive, CheckCircle2, Vault as VaultIcon, Upload, Lock } from 'lucide-react';
-import { Link } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import { useRows, updateRow, refresh } from '../lib/store';
 import { api, uid } from '../lib/api';
 import { PageHead, Empty, Bar, Seg, toast, toastError } from '../components/ui';
@@ -55,6 +55,9 @@ export default function Documents() {
   const hasDigital = (d: any) => !!d.digital_backup || inVault(d) > 0;
   const [edit, setEdit] = useState<any>(null);
   const [filter, setFilter] = useState<'all' | 'todo' | 'done'>('all');
+  const [params, setParams] = useSearchParams();
+  const missing = (DOC_CHECKS as readonly string[]).includes(params.get('missing') || '') ? params.get('missing') as DocCheck : null;
+  const toggleMissing = (k: DocCheck) => setParams(missing === k ? {} : { missing: k }, { replace: true });
   usePageContext(`Documents to print (${docs.length} documents)`);
   const done = (d: any, k: DocCheck) => (k === 'digital_backup' ? hasDigital(d) : !!d[k]);
   const complete = (d: any) => DOC_CHECKS.every((k) => !docApplies(d, k) || done(d, k));
@@ -62,7 +65,9 @@ export default function Documents() {
     const rows = docs.filter((d: any) => docApplies(d, k));
     return { key: k, label: k === 'printed' ? 'Printed' : k === 'in_go_bag' ? 'In go-bag' : k === 'digital_backup' ? 'Digital backup' : 'In safe', icon: ICON[k], n: rows.filter((d: any) => done(d, k)).length, of: rows.length };
   }).filter((x) => x.of > 0);
-  const shown = docs.filter((d: any) => filter === 'all' || (filter === 'done' ? complete(d) : !complete(d)));
+  const shown = docs.filter((d: any) => (filter === 'all' || (filter === 'done' ? complete(d) : !complete(d)))
+    && (!missing || (docApplies(d, missing) && !done(d, missing))));
+  const allHave = !!missing && filter !== 'done';
   const groups = groupBy([...shown].sort((a: any, b: any) => (PRIORITY_ORDER[a.priority] ?? 2) - (PRIORITY_ORDER[b.priority] ?? 2)), (d: any) => d.category);
 
   const addEssentials = async () => {
@@ -102,11 +107,13 @@ export default function Documents() {
       {docs.length > 0 && (
         <div className={`grid ${stats.length === 4 ? 'c4' : 'c3'}`} style={{ marginBottom: 16 }}>
           {stats.map((x) => (
-            <div key={x.key} className="card stat">
+            <button key={x.key} className={`card stat link ${missing === x.key ? 'on' : ''}`} style={{ textAlign: 'left' }} onClick={() => toggleMissing(x.key)}
+              aria-pressed={missing === x.key} title={missing === x.key ? 'Show all documents' : `Show documents missing “${x.label}”`}>
               <div className="k"><x.icon size={14} /> {x.label}</div>
               <div className="v">{x.n}<small>/ {x.of}</small></div>
               <Bar thin value={x.n / x.of} cls={x.n === x.of ? 'green' : ''} />
-            </div>
+              <div className="s no-print">{missing === x.key ? `Showing ${x.of - x.n} missing · tap to clear` : x.n < x.of ? 'Tap to show missing' : 'All done'}</div>
+            </button>
           ))}
         </div>
       )}
@@ -120,7 +127,8 @@ export default function Documents() {
             <span className="spacer" />
             <button className="btn sm ghost" onClick={addEssentials}><Plus size={14} /> Add missing essentials</button>
           </div>
-          <div className="card flush">
+          {shown.length === 0 && <div className="card"><Empty icon={allHave ? '✅' : '🔍'} title={allHave ? `Nothing missing “${stats.find((x) => x.key === missing)?.label}”` : 'Nothing matches'} text={allHave ? 'Every document that needs this step has it.' : 'Try another filter.'} action={allHave ? <button className="btn" onClick={() => setParams({}, { replace: true })}>Show all</button> : undefined} /></div>}
+          {shown.length > 0 && <div className="card flush">
             {[...groups.entries()].map(([g, rows]) => (
               <div key={g}>
                 <div className="group-head">{choiceIcon(null, 'document_category', g)} {g}<span className="n">{rows.filter(complete).length}/{rows.length} complete</span></div>
@@ -141,7 +149,7 @@ export default function Documents() {
                 ))}
               </div>
             ))}
-          </div>
+          </div>}
           <p className="tiny muted mt-16">Tip: keep originals in a fireproof/waterproof safe (tick <b>Safe</b>; things you will never print, like spare keys, can skip <b>Printed</b> in their edit form), printed copies in a zip bag in each go-bag, and scans in the password-protected <Link to="/vault" style={{ color: 'var(--accent)' }}>document vault</Link> (a file there counts as a digital backup) or on an encrypted USB. Store one copy off-site with a trusted out-of-area contact.</p>
         </>
       )}

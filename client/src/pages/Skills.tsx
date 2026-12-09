@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { Plus, GraduationCap, Sparkles } from 'lucide-react';
 import { useRows, updateRow, refresh } from '../lib/store';
 import { api, uid } from '../lib/api';
-import { PageHead, Empty, toast, toastError } from '../components/ui';
+import { PageHead, Empty, toast, toastError, Masonry } from '../components/ui';
 import { RecordForm } from '../components/RecordForm';
 import { groupBy, relDate } from '../lib/format';
 import { askAssistant, usePageContext } from '../App';
@@ -37,7 +37,7 @@ export default function Skills() {
       {skills.length === 0 ? (
         <div className="card"><Empty icon="🎓" title="No skills tracked" text="Track first aid, water purification, navigation, food preservation and more." action={<button className="btn primary" onClick={add}><Sparkles size={16} /> Add core skills</button>} /></div>
       ) : (
-        <div className="grid c2">
+        <Masonry className="c2">
           {[...groups.entries()].map(([g, rows]) => (
             <div key={g} className="card flush">
               <div className="group-head">{g}<span className="n">{rows.filter((r: any) => r.level >= r.target_level).length}/{rows.length}</span></div>
@@ -52,7 +52,7 @@ export default function Skills() {
               ))}
             </div>
           ))}
-        </div>
+        </Masonry>
       )}
       {edit && <RecordForm collection="skills" record={edit.id ? edit : undefined} onClose={() => setEdit(null)} />}
     </div>

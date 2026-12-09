@@ -4,7 +4,7 @@ import { Plus, Siren, Pencil, Trash2, Sparkles, ShieldAlert, ListChecks, Printer
 import { TemplateEditor } from './Customize';
 import { useRows, useDashboard, useMeta, createRow, updateRow, deleteRow, refresh, useSettings } from '../lib/store';
 import { api, uid } from '../lib/api';
-import { PageHead, Empty, Modal, Bar, Check, PrioDot, InlineEdit, Switch, toast, toastError, confirmDialog, Ring } from '../components/ui';
+import { PageHead, Empty, Modal, Bar, Check, PrioDot, InlineEdit, Switch, toast, toastError, confirmDialog, Ring, Masonry } from '../components/ui';
 import { RecordForm } from '../components/RecordForm';
 import { CrisisLog } from '../components/CrisisLog';
 import { pct, scoreColor, scoreBar, fmtNum } from '../lib/format';
@@ -76,7 +76,7 @@ export default function Scenarios() {
         <div className="card"><Empty icon="🌪️" title="No scenarios yet" text="Start with the most likely: an extended power outage. Templates include ready-made action plans." action={<button className="btn primary" onClick={() => setAdding(true)}><Plus size={16} /> Add scenario</button>} /></div>
       ) : (
         <div className="split">
-          <div className="grid auto" style={{ alignContent: 'start' }}>
+          <Masonry className="auto">
             {sorted.map((s: any) => {
               const st = stats[s.id] || {};
               return (
@@ -96,7 +96,7 @@ export default function Scenarios() {
                 </Link>
               );
             })}
-          </div>
+          </Masonry>
           <div className="card">
             <h2>Risk matrix</h2>
             <p className="tiny muted" style={{ margin: '4px 0 14px' }}>Top-right = plan for this first.</p>

@@ -4,7 +4,7 @@ import { Plus, ListChecks, Pencil, Trash2, Sparkles, Printer, RotateCcw, Calenda
 import { TemplateEditor } from './Customize';
 import { useRows, useMeta, createRow, updateRow, deleteRow, refresh, bulk } from '../lib/store';
 import { api, uid } from '../lib/api';
-import { PageHead, Empty, Modal, Bar, Check, InlineEdit, Seg, toast, toastError, confirmDialog, Ring } from '../components/ui';
+import { PageHead, Empty, Modal, Bar, Check, InlineEdit, Seg, toast, toastError, confirmDialog, Ring, Masonry } from '../components/ui';
 import { RecordForm } from '../components/RecordForm';
 import { QuickAdd } from './Scenarios';
 import { groupBy, relDate, todayStr, scoreColor, PRIORITY_ORDER } from '../lib/format';
@@ -80,7 +80,7 @@ export default function Lists() {
       ) : [...groups.entries()].map(([g, ls]) => (
         <div key={g} style={{ marginBottom: 24 }}>
           <h3 className="muted small" style={{ textTransform: 'uppercase', letterSpacing: '.07em', marginBottom: 10 }}>{g}</h3>
-          <div className="grid auto">
+          <Masonry className="auto">
             {ls.map((l: any) => {
               const st = stats[l.id] || { n: 0, c: 0 };
               const p = st.n ? st.c / st.n : 0;
@@ -95,7 +95,7 @@ export default function Lists() {
                 </Link>
               );
             })}
-          </div>
+          </Masonry>
         </div>
       ))}
       {adding && <NewList onClose={() => setAdding(false)} />}

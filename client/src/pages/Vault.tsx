@@ -5,7 +5,7 @@ import { useRows } from '../lib/store';
 import { PageHead, Empty, Bar, toast, toastError, confirmDialog, Modal, Switch, SearchBox, Check } from '../components/ui';
 import { usePageContext } from '../App';
 import { choiceIcon } from '../lib/choices';
-import { relDate, groupBy } from '../lib/format';
+import { relDate, groupBy, PRIORITY_ORDER } from '../lib/format';
 import {
   useVault, loadVault, setupVault, unlockVault, lockVault, changeVaultPassword, eraseVault, listVaultFiles, linkVaultFile, deleteVaultFile,
   uploadFiles, useUploadProgress, downloadVaultFile, viewVaultFile, connectDrive, disconnectDrive, addDriveFolder, removeDriveFolder, syncDrive, fmtBytes, type VaultFile,
@@ -272,7 +272,7 @@ function LinkPicker({ file, onClose }: { file: VaultFile; onClose: () => void })
   );
 }
 
-function FileList({ docFilter }: { docFilter: number | null }) {
+function FileList({ docFilter, driveOnly }: { docFilter: number | null; driveOnly?: boolean }) {
   const v = useVault();
   const docs = useRows('documents');
   const [files, setFiles] = useState<VaultFile[] | null>(null);
@@ -282,12 +282,13 @@ function FileList({ docFilter }: { docFilter: number | null }) {
   useEffect(() => { if (v?.unlocked) load(); }, [v?.unlocked, v?.files, v?.bytes, JSON.stringify(v?.byDocument), v?.drive?.lastSuccessAt]);
   if (!files) return <div className="card"><Loader2 size={16} className="spin" /> Decrypting…</div>;
   const docName = (id: number) => docs.find((d: any) => d.id === id)?.name;
-  const shown = docFilter ? files.filter((f) => f.document_ids.includes(docFilter)) : files;
+  const shown = files.filter((f) => (!docFilter || f.document_ids.includes(docFilter)) && (!driveOnly || f.from_drive));
   const act = (fn: () => Promise<any>) => fn().catch(toastError);
   const remove = async (f: VaultFile) => {
     if (!(await confirmDialog(`Delete “${f.name}” from the vault?`, { danger: true, ok: 'Delete', detail: f.from_drive && !f.drive_missing ? 'It is still in Google Drive, so the next sync brings it back. Remove it from the Drive folder to keep it out.' : 'This copy cannot be recovered.' }))) return;
     await act(async () => { await deleteVaultFile(f.id); await loadVault(); });
   };
+  if (!shown.length && driveOnly) return <div className="card"><Empty icon="☁️" title="No files from Google Drive" text="Connect a Drive folder below to copy its files into the vault." /></div>;
   if (!shown.length) return <div className="card"><Empty icon="🔐" title={docFilter ? 'No files for this document yet' : 'The vault is empty'} text="Add scans or photos of passports, insurance policies, deeds, prescriptions… or connect a Google Drive folder below." action={<UploadButton documentId={docFilter} className="btn primary" />} /></div>;
   return (
     <div className="card flush">
@@ -315,6 +316,30 @@ function FileList({ docFilter }: { docFilter: number | null }) {
         </div>
       ))}
       {picking && <LinkPicker file={picking} onClose={() => { setPicking(null); load(); }} />}
+    </div>
+  );
+}
+
+/** Checklist documents with no file in the vault yet, each with a button to add one (no unlock needed). */
+function UnlinkedDocs() {
+  const v = useVault();
+  const docs = useRows('documents');
+  const rows = docs.filter((d: any) => !v?.byDocument?.[d.id]).sort((a: any, b: any) => (PRIORITY_ORDER[a.priority] ?? 2) - (PRIORITY_ORDER[b.priority] ?? 2));
+  if (!docs.length) return <div className="card"><Empty icon="📄" title="No documents on your checklist" text="Add the documents you want to keep copies of on the Documents page." action={<Link className="btn" to="/documents">Open Documents</Link>} /></div>;
+  if (!rows.length) return <div className="card"><Empty icon="✅" title="Every document has a file in the vault" text="Nothing is missing a digital copy here." /></div>;
+  return (
+    <div className="card flush">
+      <div className="group-head">Documents without a file in the vault<span className="n">{rows.length}</span></div>
+      {rows.map((d: any) => (
+        <div key={d.id} className="item-row" style={{ flexWrap: 'wrap' }}>
+          <span className={`dot prio-${d.priority}`} style={{ margin: '0 6px' }} />
+          <div className="grow" style={{ minWidth: 200 }}>
+            <div className="title">{d.name}</div>
+            <div className="meta"><span>{choiceIcon(null, 'document_category', d.category)} {d.category}</span>{d.digital_backup && <span>Backed up elsewhere</span>}</div>
+          </div>
+          <UploadButton documentId={d.id} label="Add scan" className="btn sm" />
+        </div>
+      ))}
     </div>
   );
 }
@@ -363,6 +388,9 @@ export default function VaultPage() {
   usePageContext(`Document vault (${v?.files ?? 0} encrypted files, ${v?.unlocked ? 'unlocked' : 'locked'}). The assistant cannot read vault files.`);
   useEffect(() => { loadVault(); }, []);
   const linkedDocs = docs.filter((d: any) => v?.byDocument?.[d.id]).length;
+  const driveOnly = params.get('drive') === '1';
+  const unlinked = params.get('unlinked') === '1';
+  const toggle = (key: string) => setParams(params.get(key) === '1' ? {} : { [key]: '1' }, { replace: true });
 
   return (
     <div className="page">
@@ -384,8 +412,11 @@ export default function VaultPage() {
         <div className="col" style={{ gap: 16 }}>
           <div className="grid c3">
             <div className="card stat"><div className="k"><VaultIcon size={14} /> Files</div><div className="v">{v.files}</div><div className="tiny muted">{fmtBytes(v.bytes)}</div></div>
-            <div className="card stat"><div className="k"><Link2 size={14} /> Documents backed up</div><div className="v">{linkedDocs}<small>/ {docs.length}</small></div><Bar thin value={docs.length ? linkedDocs / docs.length : 0} cls={docs.length && linkedDocs === docs.length ? 'green' : ''} /></div>
-            <div className="card stat"><div className="k"><Cloud size={14} /> From Google Drive</div><div className="v">{v.driveFiles}</div><div className="tiny muted">{v.drive?.connected ? `${v.drive.folders.length} folder${v.drive.folders.length === 1 ? '' : 's'}${v.drive.lastSuccessAt ? ` · synced ${relDate(v.drive.lastSuccessAt.slice(0, 10))}` : ''}` : 'Not connected'}</div></div>
+            <button className={`card stat link ${unlinked ? 'on' : ''}`} style={{ textAlign: 'left' }} aria-pressed={unlinked} onClick={() => toggle('unlinked')}>
+              <div className="k"><Link2 size={14} /> Documents backed up</div><div className="v">{linkedDocs}<small>/ {docs.length}</small></div><Bar thin value={docs.length ? linkedDocs / docs.length : 0} cls={docs.length && linkedDocs === docs.length ? 'green' : ''} />
+              <div className="tiny muted">{unlinked ? 'Showing documents without a file · tap to clear' : linkedDocs < docs.length ? 'Tap to see what is missing' : 'All backed up'}</div>
+            </button>
+            <button className={`card stat link ${driveOnly ? 'on' : ''}`} style={{ textAlign: 'left' }} aria-pressed={driveOnly} onClick={() => toggle('drive')}><div className="k"><Cloud size={14} /> From Google Drive</div><div className="v">{v.driveFiles}</div><div className="tiny muted">{v.drive?.connected ? `${v.drive.folders.length} folder${v.drive.folders.length === 1 ? '' : 's'}${v.drive.lastSuccessAt ? ` · synced ${relDate(v.drive.lastSuccessAt.slice(0, 10))}` : ''}` : 'Not connected'}{driveOnly ? ' · tap to clear' : ''}</div></button>
           </div>
 
           {filterDoc && (
@@ -395,7 +426,7 @@ export default function VaultPage() {
             </div>
           )}
 
-          {v.unlocked ? <FileList docFilter={docFilter} /> : (
+          {unlinked ? <UnlinkedDocs /> : v.unlocked ? <FileList docFilter={docFilter} driveOnly={driveOnly} /> : (
             <div className="card col" style={{ gap: 12 }}>
               <h2><LockKeyhole size={18} style={{ verticalAlign: -3 }} /> Locked</h2>
               <p className="small muted">{v.files ? `${v.files} encrypted file${v.files === 1 ? '' : 's'}. ` : ''}Enter the vault password to see, open or download files. It locks again after 10 idle minutes or when you reload the page. You can add files without unlocking.</p>

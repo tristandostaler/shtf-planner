@@ -1,8 +1,8 @@
 import { Droplets, Wheat, BatteryCharging, Banknote, FileText, Backpack, Siren, Radio, CalendarCheck, GraduationCap } from 'lucide-react';
 
 export const AREAS: Record<string, { label: string; icon: any; to: string; tone: string }> = {
-  water: { label: 'Water', icon: Droplets, to: '/supplies?cat=Water', tone: 'blue' },
-  food: { label: 'Food', icon: Wheat, to: '/supplies?cat=Food', tone: 'yellow' },
+  water: { label: 'Water', icon: Droplets, to: '/supplies?kind=water', tone: 'blue' },
+  food: { label: 'Food', icon: Wheat, to: '/supplies?kind=food', tone: 'yellow' },
   plans: { label: 'Plans', icon: Siren, to: '/scenarios', tone: 'red' },
   kits: { label: 'Go-bags', icon: Backpack, to: '/lists', tone: 'green' },
   documents: { label: 'Documents', icon: FileText, to: '/documents', tone: 'accent' },

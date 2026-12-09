@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { Plus, Pencil, Users, Sparkles, Pill, Car } from 'lucide-react';
 import { useRows, useSettings, useMeta, saveSettings, useDashboard } from '../lib/store';
-import { PageHead, Empty, toast, toastError } from '../components/ui';
+import { PageHead, Empty, toast, toastError, Masonry } from '../components/ui';
 import { RecordForm } from '../components/RecordForm';
 import { KIND_EMOJI, fmtNum, fmtVolume, ageLabel, daysUntil } from '../lib/format';
 import { askAssistant, usePageContext } from '../App';
@@ -99,7 +99,7 @@ export default function Household() {
       {members.length === 0 ? (
         <div className="card"><Empty icon="👪" title="No members yet" text="Add the people and pets in your household so Ready can size your water, food and kits." action={<button className="btn primary" onClick={() => setEdit({})}><Plus size={16} /> Add member</button>} /></div>
       ) : (
-        <div className="grid auto">
+        <Masonry className="auto">
           {members.map((m: any) => {
             const d = meta.kindDefaults[m.kind] || meta.kindDefaults.adult;
             const mn = n?.household.memberNeeds?.[m.id];
@@ -132,7 +132,7 @@ export default function Household() {
               </div>
             );
           })}
-        </div>
+        </Masonry>
       )}
 
       <div className="card mt-24">

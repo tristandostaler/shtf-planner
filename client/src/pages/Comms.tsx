@@ -4,7 +4,7 @@ import { Link, useNavigate } from 'react-router-dom';
 import * as C from '../../../shared/calculators.mjs';
 import { api, uid, BASE } from '../lib/api';
 import { bulk, refresh } from '../lib/store';
-import { Modal, Seg, Check, confirmDialog } from '../components/ui';
+import { Modal, Seg, Check, confirmDialog, Masonry } from '../components/ui';
 import { PHONETIC, MORSE, toMorse, PROWORDS, CALL_SCRIPT, nextCheckin, hhmm, type Checkin } from '../lib/radio';
 import { useRows, useSettings, saveSettings } from '../lib/store';
 import { PageHead, Empty, toast, toastError } from '../components/ui';
@@ -65,7 +65,7 @@ export default function Comms() {
       <h2 style={{ marginBottom: 12 }}>PACE plan</h2>
       <div className="grid c4" style={{ marginBottom: 24 }}>{PACE.map((p) => <PaceCard key={p.k} p={p} />)}</div>
 
-      <div className="grid c2">
+      <Masonry className="c2">
         <div className="card flush">
           <div className="card-head" style={{ padding: '16px 16px 4px' }}><h2>Contacts</h2><button className="btn sm" onClick={() => setEdit({ c: 'contacts', r: {} })}><Plus size={14} /> Add</button></div>
           {!hasOOA && contacts.length > 0 && <div className="small" style={{ padding: '0 16px 10px', color: 'var(--accent)' }}>Add an out-of-area contact — long-distance calls often work when local ones don’t.</div>}
@@ -108,12 +108,12 @@ export default function Comms() {
             </div>
           )}
         </div>
-      </div>
+      </Masonry>
 
-      <div className="grid c2 mt-16">
+      <Masonry className="c2 mt-16">
         <CheckinSchedule channels={channels} />
         <CheatSheet />
-      </div>
+      </Masonry>
 
       <div className="card mt-16">
         <h3>Comms notes</h3>

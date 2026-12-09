@@ -109,13 +109,13 @@ export default function Dashboard() {
       </div>
 
       <div className="grid c4 mt-16">
-        <Link to="/supplies?cat=Water" className="card link stat">
+        <Link to="/supplies?kind=water" className="card link stat">
           <div className="k"><Droplets size={15} color="var(--blue)" /> Water</div>
           <div className="v">{fmtNum(n.water.daysCovered, 1)}<small>days</small></div>
           <Bar value={n.water.daysCovered / n.days} cls={scoreBar(n.water.daysCovered / n.days)} thin />
           <div className="s">{fmtVolume(n.water.haveL, s.units, 0)} of {fmtVolume(n.water.needL, s.units, 0)}</div>
         </Link>
-        <Link to="/supplies?cat=Food" className="card link stat">
+        <Link to="/supplies?kind=food" className="card link stat">
           <div className="k"><Wheat size={15} color="var(--yellow)" /> Food</div>
           <div className="v">{fmtNum(n.food.daysCovered, 1)}<small>days</small></div>
           <Bar value={n.food.daysCovered / n.days} cls={scoreBar(n.food.daysCovered / n.days)} thin />

@@ -4,7 +4,7 @@ import { SlidersHorizontal, Plus, Trash2, ArrowUp, ArrowDown, RotateCcw, Pencil,
 import { useMeta, useStore, useSettings, refresh, createRow, updateRow, deleteRow } from '../lib/store';
 import { api, uid } from '../lib/api';
 import type { ChoiceGroup } from '../lib/choices';
-import { PageHead, Modal, Seg, InlineEdit, toast, toastError, confirmDialog } from '../components/ui';
+import { PageHead, Modal, Seg, InlineEdit, toast, toastError, confirmDialog, Masonry } from '../components/ui';
 import { humanize } from '../components/RecordForm';
 import { askAssistant, usePageContext } from '../App';
 
@@ -25,9 +25,9 @@ export default function Customize() {
 
       <h2 id="choices" className="section-title">Dropdown values</h2>
       <p className="small muted" style={{ marginBottom: 12 }}>Add, rename, reorder or remove values. Renaming moves every record that uses the old name; removing a value that is in use asks where to move those records.</p>
-      <div className="grid c2" style={{ marginBottom: 28, alignItems: 'start' }}>
+      <Masonry className="c2" style={{ marginBottom: 28 }}>
         {Object.entries<ChoiceGroup>(meta.choices).map(([k, g]) => <ChoiceCard key={k} name={k} g={g} />)}
-      </div>
+      </Masonry>
 
       <h2 id="defaults" className="section-title">Defaults for new records</h2>
       <p className="small muted" style={{ marginBottom: 12 }}>What the add forms start with, and what the assistant and templates use when they leave a field out.</p>
