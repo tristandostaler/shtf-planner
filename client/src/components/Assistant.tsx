@@ -107,6 +107,8 @@ export function Assistant({ onClose, onNavigate }: { onClose: () => void; onNavi
   const [liveUser, setLiveUser] = useState<string>('');
   const [liveImages, setLiveImages] = useState<string[]>([]);
   const [liveDocs, setLiveDocs] = useState<Doc[]>([]);
+  /** Newest saved message id when the live turn started; history past it is that turn, shown live instead. */
+  const [liveFrom, setLiveFrom] = useState<number | null>(null);
   const settings = useSettings();
   const [input, setInput] = useState('');
   const [photos, setPhotos] = useState<string[]>([]);
@@ -179,6 +181,7 @@ export function Assistant({ onClose, onNavigate }: { onClose: () => void; onNavi
     setLiveUser(text || (documents.length ? 'Here is a document. Read it, tell me what matters, and update my plan where it helps.' : 'Here is a photo of what I have. Identify it and update my plan.'));
     setLiveImages(images);
     setLiveDocs(documents);
+    setLiveFrom(id === chatId ? msgs.reduce((m, x) => Math.max(m, x.id), 0) : 0);
     const l: Live = { text: '', reasoning: '', tools: [] };
     setLive({ ...l });
     const ac = new AbortController();
@@ -204,6 +207,7 @@ export function Assistant({ onClose, onNavigate }: { onClose: () => void; onNavi
     setLive({ ...l });
     await loadChat(id!);
     setLive(null);
+    setLiveFrom(null);
     setLiveUser('');
     setLiveImages([]);
     setLiveDocs([]);
@@ -224,7 +228,8 @@ export function Assistant({ onClose, onNavigate }: { onClose: () => void; onNavi
   };
   const openHistory = async () => { if (chats) { setChats(null); return; } try { setChats(await api('/chats')); } catch (e) { toastError(e); } };
 
-  const turns = useMemo(() => toTurns(msgs), [msgs]);
+  // Creating a chat (or reopening it) reloads history mid-stream, which already holds the message being answered.
+  const turns = useMemo(() => toTurns(liveFrom == null ? msgs : msgs.filter((m) => m.id <= liveFrom)), [msgs, liveFrom]);
   const ctx = getPageContext();
   const sugKey = ctx.startsWith('Supplies') ? 'Supplies' : ctx.startsWith('List "') ? 'List' : ctx.startsWith('Scenario "') ? 'Scenario' : ctx.startsWith('Documents') ? 'Documents' : 'default';
 

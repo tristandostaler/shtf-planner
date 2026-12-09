@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.20.2
+
+- **No more doubled first message.** In a new conversation, the first message you send to the assistant no longer shows twice while it is answering.
+
 ## 1.20.1
 
 - **One Power tips card.** The separate **Power tips** and **Power station tips** cards on **Power** are merged into one **Power tips** card at the bottom of the page.
