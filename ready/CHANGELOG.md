@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.18.2
+
+- **Linking a waypoint to a meeting point works again**: in a meeting point on **Comms & radio**, **Link existing waypoint** now opens a list of your waypoints right in the form. Tap one to link it, then **Save**. Before, choosing from the dropdown could close the form without saving in some browsers and in the Home Assistant app.
+- Forms no longer close when a click only ends on the dark area around them, for example after selecting text.
+
 ## 1.18.1
 
 - **Meeting point map place is easier to set**: in a meeting point (**Comms & radio**), **Map place** now shows what it is linked to and has three clear choices: **New waypoint** (at the meeting point's coordinates), **Find address**, or **Link an existing waypoint**. **Unlink** removes the link.

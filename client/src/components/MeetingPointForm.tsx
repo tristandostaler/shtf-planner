@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Search, Loader2, Plus } from 'lucide-react';
+import { Search, Loader2, Plus, MapPin } from 'lucide-react';
 import { api, uid } from '../lib/api';
 import { createRow, updateRow, useRows } from '../lib/store';
 import { toast, toastError } from './ui';
@@ -38,6 +38,10 @@ export function MeetingPointForm({ record, defaults, onClose, onSaved }: { recor
   const points = useRows('meeting_points');
   const [hits, setHits] = useState<Hit[] | null>(null);
   const [busy, setBusy] = useState(false);
+  // An in-form list rather than a native dropdown: a native option list is drawn outside the page, and picking
+  // from it can land on the dialog's backdrop and close the dialog (seen in some browsers and the Home Assistant app).
+  const [picking, setPicking] = useState(false);
+  const [q, setQ] = useState('');
   const linked = (d: any) => (d.waypoint_id != null && d.waypoint_id !== '') || !!d._place;
 
   const search = async (d: any, set: (k: string, v: any) => void) => {
@@ -97,19 +101,34 @@ export function MeetingPointForm({ record, defaults, onClose, onSaved }: { recor
                 <button type="button" className="btn sm" disabled={!d.address?.trim() || busy} onClick={() => search(d, set)} title={d.address?.trim() ? 'Look up the address on OpenStreetMap and add a waypoint there' : 'Type an address first'}>
                   {busy ? <Loader2 size={14} className="spin" /> : <Search size={14} />} Find address
                 </button>
-                <select className="select grow" style={{ minWidth: 180 }} aria-label="Link an existing waypoint" value={wp ? String(wp.id) : ''} disabled={!wps.length}
-                  onChange={(e) => { if (!e.target.value) return; set('_place', null); set('waypoint_id', Number(e.target.value)); }}>
-                  <option value="">{wps.length ? 'Link an existing waypoint…' : 'No waypoints yet'}</option>
-                  {wps.map((w: any) => {
-                    const other = points.find((p: any) => p.waypoint_id === w.id && p.id !== record?.id);
-                    return <option key={w.id} value={w.id}>{WP_ICON[w.kind] || '📍'} {w.name}{other ? ` · used by ${other.name}` : ''}</option>;
-                  })}
-                </select>
+                <button type="button" className={`btn sm ${picking ? 'primary' : ''}`} disabled={!wps.length} onClick={() => setPicking(!picking)}
+                  title={wps.length ? 'Link one of your waypoints' : 'No waypoints yet: add them on the Offline maps page'}>
+                  <MapPin size={14} /> {wps.length ? 'Link existing waypoint' : 'No waypoints yet'}
+                </button>
               </div>
+              {picking && (
+                <div className="col" style={{ gap: 6 }}>
+                  {wps.length > 6 && <input className="input" placeholder="Filter waypoints" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Filter waypoints" />}
+                  <div className="rows" style={{ border: '1px solid var(--border)', borderRadius: 8, maxHeight: 220, overflowY: 'auto' }}>
+                    {wps.filter((w: any) => !q.trim() || w.name.toLowerCase().includes(q.trim().toLowerCase())).map((w: any) => {
+                      const other = points.find((p: any) => p.waypoint_id === w.id && p.id !== record?.id);
+                      const on = wp?.id === w.id;
+                      return (
+                        <button type="button" key={w.id} className="item-row" aria-pressed={on} style={{ textAlign: 'left', width: '100%', background: on ? 'var(--accent-soft)' : 'transparent', color: 'inherit', border: 0 }}
+                          onClick={() => { set('_place', null); set('waypoint_id', w.id); setPicking(false); setQ(''); }}>
+                          <span style={{ fontSize: 18 }}>{WP_ICON[w.kind] || '📍'}</span>
+                          <span className="small grow">{w.name}{other && <span className="tiny muted"> · used by {other.name}</span>}</span>
+                          <span className="tiny muted num">{Number(w.lat).toFixed(4)}, {Number(w.lon).toFixed(4)}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
               {hits && hits.length > 1 && (
                 <div className="rows" style={{ border: '1px solid var(--border)', borderRadius: 8 }}>
                   {hits.map((h, i) => (
-                    <button type="button" key={i} className="item-row" style={{ textAlign: 'left', width: '100%', background: d._place === h ? 'var(--accent-soft)' : undefined }}
+                    <button type="button" key={i} className="item-row" style={{ textAlign: 'left', width: '100%', background: d._place === h ? 'var(--accent-soft)' : 'transparent', color: 'inherit', border: 0 }}
                       onClick={() => { set('_place', h); set('waypoint_id', ''); }}>
                       <span className="small grow">{h.name}</span><span className="tiny muted num">{h.lat.toFixed(4)}, {h.lon.toFixed(4)}</span>
                     </button>

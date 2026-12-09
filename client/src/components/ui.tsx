@@ -47,6 +47,7 @@ function lockScroll() {
 export function Modal({ title, onClose, children, footer, size = '' }: { title: ReactNode; onClose: () => void; children: ReactNode; footer?: ReactNode; size?: '' | 'wide' | 'narrow' }) {
   const closeRef = useRef(onClose);
   closeRef.current = onClose;
+  const downOnBackdrop = useRef(false);
   useEffect(() => {
     const k = (e: KeyboardEvent) => e.key === 'Escape' && closeRef.current();
     window.addEventListener('keydown', k);
@@ -54,7 +55,10 @@ export function Modal({ title, onClose, children, footer, size = '' }: { title: 
     return () => { window.removeEventListener('keydown', k); unlock(); };
   }, []);
   return (
-    <div className="overlay" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
+    // Close only on a click that starts and ends on the backdrop: a stray press (a native dropdown's option list,
+    // a text selection dragged out of the dialog) does not close it.
+    <div className="overlay" onMouseDown={(e) => { downOnBackdrop.current = e.target === e.currentTarget; }}
+      onClick={(e) => { if (downOnBackdrop.current && e.target === e.currentTarget) onClose(); downOnBackdrop.current = false; }}>
       <div className={`modal ${size}`} role="dialog" aria-modal="true">
         <div className="sheet-grip" />
         <div className="modal-head">
