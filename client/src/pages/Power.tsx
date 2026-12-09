@@ -158,16 +158,6 @@ export default function Power() {
               </div>
             )}
           </div>
-          <div className="card small">
-            <h3>Power tips</h3>
-            <ul className="muted" style={{ paddingLeft: 18, margin: '8px 0 0' }}>
-              <li>Standardize on AA/AAA and use the same type across devices.</li>
-              <li>Lithium AA batteries store 10–20 years and work in the cold.</li>
-              <li>Keep one power bank per person charged; recharge every 2 months.</li>
-              <li><b>Never</b> run a generator indoors or in a garage — CO kills.</li>
-              <li>Add a small solar panel to recharge power banks in long outages.</li>
-            </ul>
-          </div>
         </div>
       </div>
       <PowerStations stored={needs?.stored} sim={sim?.stored} extraSolar={extraSolar} setExtraSolar={setExtraSolar} target={days} units={s.units} />

@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.20.1
+
+- **One Power tips card.** The separate **Power tips** and **Power station tips** cards on **Power** are merged into one **Power tips** card at the bottom of the page.
+
 ## 1.20.0
 
 - **Recharge power stations from the generator.** Edit a power station and turn on **Recharge from the generator**. Whatever solar and its stored charge can't cover over your target days is then counted as generator fuel, using your fuel per kWh. The **Generator fuel** card on **Power** shows fuel for appliances and fuel for recharging stations separately, and the shopping list uses the total. Your readiness score also counts the extra days your stored fuel buys.

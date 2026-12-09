@@ -242,13 +242,17 @@ export default function PowerStations({ stored, sim, extraSolar, setExtraSolar, 
           </div>
         </div>
         <div className="card small">
-          <h3>Power station tips</h3>
+          <h3>Power tips</h3>
           <ul className="muted" style={{ paddingLeft: 18, margin: '8px 0 0' }}>
-            <li>Store them at 60–80% and top up every 3 months; charge to 100% when a storm is forecast.</li>
+            <li><b>Never</b> run a generator indoors or in a garage — CO kills.</li>
+            <li>Standardize on AA/AAA and use the same type across devices.</li>
+            <li>Lithium AA batteries store 10–20 years and work in the cold.</li>
+            <li>Keep one power bank per person charged; recharge every 2 months.</li>
+            <li>Store power stations at 60–80% and top up every 3 months; charge to 100% when a storm is forecast.</li>
             <li>LiFePO4 units last 3000+ cycles and are the safer choice indoors.</li>
             <li>Fridges and pumps need surge power to start: check the surge rating.</li>
             <li>Run DC/USB devices from the DC ports: the AC inverter wastes 10–15%.</li>
-            <li>Many units can be charged from a car’s 12 V socket while driving.</li>
+            <li>In long outages, recharge power banks and stations from a small solar panel or a car’s 12 V socket while driving.</li>
           </ul>
         </div>
       </div>
