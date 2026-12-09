@@ -110,7 +110,6 @@ export default function Comms() {
         </div>
       </div>
 
-      <ChannelPlan channels={channels} />
       <div className="grid c2 mt-16">
         <CheckinSchedule channels={channels} />
         <CheatSheet />
@@ -121,6 +120,9 @@ export default function Comms() {
         <textarea className="textarea mt-8" rows={4} value={notes} onChange={(e) => setNotes(e.target.value)} placeholder="e.g. If separated, turn radios on at the top of every hour for 5 minutes on GMRS channel 20. Leave a note on the fridge saying where you went."
           onBlur={async () => { if (notes !== (s.comms_notes || '')) { try { const { batch } = await saveSettings({ comms_notes: notes }); toast('Notes saved', { batch }); } catch (e) { toastError(e); } } }} aria-label="Comms notes" />
       </div>
+
+      {/* Last: the channel list is long and keeps growing. */}
+      <ChannelPlan channels={channels} />
       {edit && (edit.c === 'meeting_points'
         ? <MeetingPointForm record={edit.r.id ? edit.r : undefined} onClose={() => setEdit(null)} />
         : <RecordForm collection={edit.c} record={edit.r.id ? edit.r : undefined} onClose={() => setEdit(null)} />)}
@@ -254,7 +256,9 @@ function CheckinSchedule({ channels }: { channels: any[] }) {
           <span className="small muted">min on</span>
           <input className="input sm" list="ch-names" value={c.channel || ''} onChange={(e) => upd(i, { channel: e.target.value })} placeholder="channel" style={{ flex: '1 1 160px', minWidth: 120 }} aria-label="Channel" title={c.channel || ''} />
           <button className="icon-btn" aria-label="Remove" onClick={() => save(draft.filter((_, j) => j !== i))}><Trash2 size={15} /></button>
-          <input className="input sm" value={c.notes || ''} onChange={(e) => upd(i, { notes: e.target.value })} placeholder="notes (what to report, who listens…)" style={{ flex: '1 1 100%' }} aria-label="Notes" />
+          <textarea className="textarea" value={c.notes || ''} onChange={(e) => upd(i, { notes: e.target.value })} placeholder="notes (what to report, who listens…)"
+            rows={Math.min(8, Math.max(3, Math.ceil((c.notes || '').length / 45) + (c.notes || '').split('\n').length - 1))}
+            style={{ flex: '1 1 100%', minHeight: 0, fieldSizing: 'content', maxHeight: 240 } as any} aria-label="Notes" />
         </div>
       ))}
       <datalist id="ch-names">{channels.map((c: any) => <option key={c.id} value={c.name} />)}</datalist>

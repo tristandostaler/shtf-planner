@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.18.6
+
+- **More room for check-in notes.** On the **Comms** page, each check-in's notes now wrap over several lines and grow as you type, so long instructions are readable without scrolling sideways.
+- **Radio channel plan moved to the bottom of the Comms page.** The channel list can get long, so the check-in schedule, cheat sheet and comms notes now come before it.
+
 ## 1.18.5
 
 - **Fixed check-in times set by the assistant showing up blank.** On the **Comms** page, the **Check-in schedule** now reads times like "08:00" and fills in the hour and minute, including schedules the assistant already saved.
