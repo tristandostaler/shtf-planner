@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.18.4
+
+- **Fixed the assistant sending a button's question twice.** Clicking a button such as **Review plan** (and the other **Ask the assistant** buttons across the app) now sends its message once.
+
 ## 1.18.3
 
 - **Map place is a dropdown again**, with everything on the map in it: in a meeting point on **Comms & radio**, open **Map place** to pick one of your waypoints, add a new waypoint at the meeting point's coordinates, or find its address.

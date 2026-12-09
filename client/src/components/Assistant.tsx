@@ -8,7 +8,7 @@ import { fileToDoc, isDocument, isImage, DOCUMENT_ACCEPT, MAX_DOCUMENTS, type Do
 import { undo, refresh, useSettings } from '../lib/store';
 import { toast, toastError } from './ui';
 import { DeepSeekCard, useAiStatus } from '../pages/Settings';
-import { getPageContext, usePendingPrompt, clearPendingPrompt, takePendingImages } from '../App';
+import { getPageContext, usePendingPrompt, takePendingPrompt, takePendingImages } from '../App';
 
 marked.setOptions({ gfm: true, breaks: true });
 const md = (s: string) => DOMPurify.sanitize(marked.parse(s || '') as string);
@@ -212,8 +212,9 @@ export function Assistant({ onClose, onNavigate }: { onClose: () => void; onNavi
   };
 
   useEffect(() => {
-    if (pending && status?.active && !running) { clearPendingPrompt(); send(pending, takePendingImages()); }
-    else if (pending && status && !status.active) { setInput(pending); setPhotos(takePendingImages()); clearPendingPrompt(); }
+    if (!pending) return;
+    if (status?.active && !running) { const p = takePendingPrompt(); if (p) send(p, takePendingImages()); }
+    else if (status && !status.active) { const p = takePendingPrompt(); if (p) { setInput(p); setPhotos(takePendingImages()); } }
   }, [pending, status?.active]);
 
   const stop = () => { abortRef.current?.abort(); if (chatId) api(`/chats/${chatId}/stop`, { body: {} }).catch(() => {}); };

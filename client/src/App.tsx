@@ -80,7 +80,8 @@ let pendingImages: string[] = [];
 export function askAssistant(prompt: string, images: string[] = []) { pendingPrompt = prompt; pendingImages = images; setAiOpen(true); pL.forEach((l) => l()); }
 export const takePendingImages = () => { const i = pendingImages; pendingImages = []; return i; };
 export const usePendingPrompt = () => useSyncExternalStore((l) => { pL.add(l); return () => pL.delete(l); }, () => pendingPrompt);
-export const clearPendingPrompt = () => { pendingPrompt = null; };
+/** Reads and clears the pending prompt in one step, so an effect that runs twice (re-render, status reload) cannot send it twice. */
+export const takePendingPrompt = () => { const p = pendingPrompt; pendingPrompt = null; return p; };
 
 export const ROUTE_FOR: Record<string, (id?: number | null) => string> = {
   dashboard: () => '/', household: () => '/household', scenarios: () => '/scenarios', scenario: (id) => (id ? `/scenarios/${id}` : '/scenarios'),
