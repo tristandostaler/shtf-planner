@@ -589,16 +589,18 @@ export default function MapsPage() {
             <div className="card-head" style={{ padding: '16px 16px 4px' }}><h2><Layers size={17} style={{ verticalAlign: -3 }} /> Maps</h2></div>
             <div className="rows">
               {maps.map((m: any) => (
-                <div key={m.id} className={`item-row ${!online && sel?.id === m.id ? 'active' : ''}`} style={{ cursor: 'pointer', ...(!online && sel?.id === m.id ? { background: 'var(--accent-soft)' } : {}) }} onClick={() => { setSel(m); setOnline(false); setFocus(null); }}>
+                <div key={m.id} role="button" tabIndex={0} aria-pressed={!online && sel?.id === m.id} className={`item-row ${!online && sel?.id === m.id ? 'active' : ''}`} style={{ cursor: 'pointer', ...(!online && sel?.id === m.id ? { background: 'var(--accent-soft)' } : {}) }}
+                  onClick={() => { setSel(m); setOnline(false); setFocus(null); }} onKeyDown={(e) => { if ((e.key === 'Enter' || e.key === ' ') && e.target === e.currentTarget) { e.preventDefault(); setSel(m); setOnline(false); setFocus(null); } }}>
                   <div className="icon-tile" style={{ width: 34, height: 34 }}>{m.kind === 'pdf' ? <FileText size={16} /> : <MapIcon size={16} />}</div>
                   <div className="grow" style={{ minWidth: 0 }}>
-                    <div className="title ellipsis" onClick={(e) => e.stopPropagation()}><InlineEdit value={m.name} onSave={(v) => api(`/maps/${m.id}`, { method: 'PATCH', body: { name: v } }).then(loadMaps).catch(toastError)} /></div>
+                    <div className="title ellipsis" title="Double-click the name to rename"><InlineEdit value={m.name} onSave={(v) => api(`/maps/${m.id}`, { method: 'PATCH', body: { name: v } }).then(loadMaps).catch(toastError)} /></div>
                     <div className="meta"><span>{m.kind === 'pdf' ? (m.georef ? 'GeoPDF' : 'PDF') : `${m.kind} · ${m.format === 'pbf' ? 'vector' : m.format}`}</span>{m.kind !== 'pdf' && <span>zoom {m.minzoom}–{m.maxzoom}</span>}<span>{sizeLabel(m.size)}</span></div>
                   </div>
                   <button className="icon-btn" aria-label={`Delete ${m.name}`} onClick={(e) => { e.stopPropagation(); remove(m); }}><Trash2 size={15} /></button>
                 </div>
               ))}
-              <div className={`item-row`} style={{ cursor: 'pointer', ...(online ? { background: 'var(--accent-soft)' } : {}) }} onClick={() => setOnline(!online)}>
+              <div role="button" tabIndex={0} aria-pressed={online} className={`item-row`} style={{ cursor: 'pointer', ...(online ? { background: 'var(--accent-soft)' } : {}) }}
+                onClick={() => setOnline(true)} onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setOnline(true); } }}>
                 <div className="icon-tile" style={{ width: 34, height: 34 }}><Globe size={16} /></div>
                 <div className="grow"><div className="title">Online map (OpenStreetMap)</div><div className="meta"><span>Needs internet; shows OpenStreetMap the area you look at</span></div></div>
               </div>

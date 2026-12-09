@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.18.3
+
+- **Map place is a dropdown again**, with everything on the map in it: in a meeting point on **Comms & radio**, open **Map place** to pick one of your waypoints, add a new waypoint at the meeting point's coordinates, or find its address.
+  - It also lists the other places on the map that aren't waypoints: meeting points with their own coordinates, and home. Picking one adds a waypoint there. If it was another meeting point, both are linked to that waypoint, so they stay together.
+  - The **×** next to it unlinks the waypoint.
+- **Choosing a map**: on **Offline maps**, clicking anywhere on a map in the **Maps** list, including its name, now shows that map. Double-click the name to rename it.
+
 ## 1.18.2
 
 - **Linking a waypoint to a meeting point works again**: in a meeting point on **Comms & radio**, **Link existing waypoint** now opens a list of your waypoints right in the form. Tap one to link it, then **Save**. Before, choosing from the dropdown could close the form without saving in some browsers and in the Home Assistant app.

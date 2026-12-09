@@ -1,6 +1,6 @@
 # Home Assistant app (formerly "add-on") definition for Ready.
 name: Ready – Preparedness Planner
-version: "1.18.2"
+version: "1.18.3"
 slug: ready_planner
 description: Plan for emergencies — scenarios, supplies, go-bags, documents, batteries and cash — with a DeepSeek AI assistant.
 arch:
