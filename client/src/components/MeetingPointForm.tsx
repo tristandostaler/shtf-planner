@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Search, Loader2 } from 'lucide-react';
+import { Search, Loader2, Plus } from 'lucide-react';
 import { api, uid } from '../lib/api';
 import { createRow, updateRow, useRows } from '../lib/store';
 import { toast, toastError } from './ui';
@@ -45,6 +45,7 @@ export function MeetingPointForm({ record, defaults, onClose, onSaved }: { recor
     try {
       const r = await findAddress(d.address);
       setHits(r);
+      if (r.length > 1) toast('Several matches: pick one below');
       if (!r.length) toast('No match for that address. Try adding the town, or pick the place on the Maps page.');
       if (r.length === 1) { set('_place', r[0]); set('waypoint_id', ''); }
     } catch (e) { toastError(e); }
@@ -73,34 +74,51 @@ export function MeetingPointForm({ record, defaults, onClose, onSaved }: { recor
       visible={(k, d) => !((k === 'lat' || k === 'lon') && linked(d))}
       hints={{ waypoint_id: 'Linked to a waypoint, the meeting point shows on the map there, and moving either one moves both. A new address is looked up on OpenStreetMap when you save (needs internet).' }}
       custom={{
-        waypoint_id: (d, set) => (
-          <div className="col" style={{ gap: 6 }}>
-            <div className="row" style={{ gap: 6 }}>
-              <select className="select grow" aria-label="Map place" value={d._place ? 'new' : d.waypoint_id ?? ''}
-                onChange={(e) => { const v = e.target.value; if (v === 'new') return; set('_place', null); set('waypoint_id', v === '' ? '' : Number(v)); }}>
-                <option value="">{d.lat != null && d.lon != null && !d._place ? `Own coordinates (${Number(d.lat).toFixed(4)}, ${Number(d.lon).toFixed(4)})` : 'Not on the map'}</option>
-                {d._place && <option value="new">New waypoint: {d._place.name}</option>}
-                {wps.map((w: any) => {
-                  const other = points.find((p: any) => p.waypoint_id === w.id && p.id !== record?.id);
-                  return <option key={w.id} value={w.id}>{WP_ICON[w.kind] || '📍'} {w.name}{other ? ` · used by ${other.name}` : ''}</option>;
-                })}
-              </select>
-              <button type="button" className="btn" disabled={!d.address?.trim() || busy} onClick={() => search(d, set)} title="Look up the address on OpenStreetMap and add a waypoint there">
-                {busy ? <Loader2 size={15} className="spin" /> : <Search size={15} />} Find address
-              </button>
-            </div>
-            {hits && hits.length > 1 && (
-              <div className="rows" style={{ border: '1px solid var(--line)', borderRadius: 8 }}>
-                {hits.map((h, i) => (
-                  <button type="button" key={i} className="item-row" style={{ textAlign: 'left', width: '100%', background: d._place === h ? 'var(--accent-soft)' : undefined }}
-                    onClick={() => { set('_place', h); set('waypoint_id', ''); }}>
-                    <span className="small grow">{h.name}</span><span className="tiny muted num">{h.lat.toFixed(4)}, {h.lon.toFixed(4)}</span>
-                  </button>
-                ))}
+        waypoint_id: (d, set) => {
+          const wp = d.waypoint_id != null && d.waypoint_id !== '' ? wps.find((w: any) => w.id === Number(d.waypoint_id)) : null;
+          const hasCoords = d.lat != null && d.lat !== '' && d.lon != null && d.lon !== '';
+          const unlink = () => { set('_place', null); set('waypoint_id', ''); };
+          return (
+            <div className="col" style={{ gap: 8 }}>
+              <div className="row" style={{ gap: 8, padding: '8px 10px', border: '1px solid var(--border)', borderRadius: 8 }}>
+                <span className="small grow">
+                  {wp ? <>{WP_ICON[wp.kind] || '📍'} Linked to waypoint <b>{wp.name}</b></>
+                    : d._place ? <>📍 New waypoint {d._place.name ? <>at <b>{d._place.name}</b></> : 'at these coordinates'}, added when you save</>
+                    : hasCoords ? <>Own coordinates ({Number(d.lat).toFixed(4)}, {Number(d.lon).toFixed(4)}), no waypoint</>
+                    : <span className="muted">Not on the map yet</span>}
+                </span>
+                {(wp || d._place) && <button type="button" className="btn sm ghost" onClick={unlink}>{wp ? 'Unlink' : 'Cancel'}</button>}
               </div>
-            )}
-          </div>
-        ),
+              <div className="row wrap" style={{ gap: 6 }}>
+                <button type="button" className="btn sm" disabled={!hasCoords || !!wp || !!d._place} onClick={() => set('_place', { name: '', lat: Number(d.lat), lon: Number(d.lon) })}
+                  title={hasCoords ? 'Add a waypoint at this meeting point\'s coordinates and link it' : 'Enter the latitude and longitude below, or use Find address'}>
+                  <Plus size={14} /> New waypoint
+                </button>
+                <button type="button" className="btn sm" disabled={!d.address?.trim() || busy} onClick={() => search(d, set)} title={d.address?.trim() ? 'Look up the address on OpenStreetMap and add a waypoint there' : 'Type an address first'}>
+                  {busy ? <Loader2 size={14} className="spin" /> : <Search size={14} />} Find address
+                </button>
+                <select className="select grow" style={{ minWidth: 180 }} aria-label="Link an existing waypoint" value={wp ? String(wp.id) : ''} disabled={!wps.length}
+                  onChange={(e) => { if (!e.target.value) return; set('_place', null); set('waypoint_id', Number(e.target.value)); }}>
+                  <option value="">{wps.length ? 'Link an existing waypoint…' : 'No waypoints yet'}</option>
+                  {wps.map((w: any) => {
+                    const other = points.find((p: any) => p.waypoint_id === w.id && p.id !== record?.id);
+                    return <option key={w.id} value={w.id}>{WP_ICON[w.kind] || '📍'} {w.name}{other ? ` · used by ${other.name}` : ''}</option>;
+                  })}
+                </select>
+              </div>
+              {hits && hits.length > 1 && (
+                <div className="rows" style={{ border: '1px solid var(--border)', borderRadius: 8 }}>
+                  {hits.map((h, i) => (
+                    <button type="button" key={i} className="item-row" style={{ textAlign: 'left', width: '100%', background: d._place === h ? 'var(--accent-soft)' : undefined }}
+                      onClick={() => { set('_place', h); set('waypoint_id', ''); }}>
+                      <span className="small grow">{h.name}</span><span className="tiny muted num">{h.lat.toFixed(4)}, {h.lon.toFixed(4)}</span>
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
+          );
+        },
       }} />
   );
 }

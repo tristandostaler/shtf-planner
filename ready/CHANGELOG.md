@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.18.1
+
+- **Meeting point map place is easier to set**: in a meeting point (**Comms & radio**), **Map place** now shows what it is linked to and has three clear choices: **New waypoint** (at the meeting point's coordinates), **Find address**, or **Link an existing waypoint**. **Unlink** removes the link.
+- **Deleting a waypoint** on **Offline maps** now closes its details card, so it no longer looks like it is still there. A waypoint linked to a meeting point can be edited or deleted from the **Waypoint** button next to that meeting point in **Places**.
+- **Home on the map**: the 🏠 Home place is your home location, not a waypoint. Select it to **Remove home**, or select a waypoint or meeting point and choose **Use as home**, so home and that place show as one. Moving that place moves home with it.
+
 ## 1.18.0
 
 - **Meeting points on the map**: on **Comms & radio**, a meeting point can now be linked to a waypoint on **Offline maps**. In the meeting point, **Map place** picks an existing waypoint, or **Find address** looks the address up and adds a waypoint there. Linked, they share one spot: moving either one moves both, and the map shows them as one place.

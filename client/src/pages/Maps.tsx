@@ -470,15 +470,21 @@ export default function MapsPage() {
     return () => navigator.geolocation.clearWatch(id);
   }, [follow]);
 
+  const isHome = (p: { key: string; lat: number; lon: number }) => p.key !== 'home' && s.home_lat != null && Math.abs(p.lat - s.home_lat) < 1e-6 && Math.abs(p.lon - s.home_lon) < 1e-6;
   // A waypoint that a meeting point is linked to shows once, as the meeting point (they share coordinates).
   const places: Place[] = useMemo(() => {
     const linked = new Set(points.map((p: any) => p.waypoint_id).filter((x: any) => x != null));
-    return [
-      ...(s.home_lat != null ? [{ key: 'home', name: 'Home', lat: s.home_lat, lon: s.home_lon, icon: '🏠' }] : []),
+    const rows: Place[] = [
       ...points.filter((p: any) => p.lat != null && p.lon != null).map((p: any) => ({ key: `mp${p.id}`, name: p.name, lat: p.lat, lon: p.lon, icon: MP_ICON[p.kind] || '📍', collection: 'meeting_points', row: p })),
       ...wps.filter((w: any) => !linked.has(w.id)).map((w: any) => ({ key: `wp${w.id}`, name: w.name, lat: w.lat, lon: w.lon, icon: WP_ICON[w.kind] || '📍', collection: 'waypoints', row: w })),
     ];
+    // Home set at a meeting point or waypoint shows once, as that place.
+    const atHome = s.home_lat != null && rows.some((p) => isHome(p));
+    return [...(s.home_lat != null && !atHome ? [{ key: 'home', name: 'Home', lat: s.home_lat, lon: s.home_lon, icon: '🏠' }] : []), ...rows];
   }, [points, wps, s.home_lat, s.home_lon]);
+  const setHome = (p: { lat: number; lon: number } | null, msg: string) =>
+    saveSettings({ home_lat: p ? Number(p.lat.toFixed(6)) : null, home_lon: p ? Number(p.lon.toFixed(6)) : null }).then(({ batch }) => toast(msg, { batch })).catch(toastError);
+  const linkedWp = (p: Place) => (p.collection === 'meeting_points' && p.row.waypoint_id != null ? wps.find((x: any) => x.id === p.row.waypoint_id) : null);
   // Opened from a meeting point (Comms page): select it once it is loaded.
   const shownPlace = useRef('');
   useEffect(() => {
@@ -487,7 +493,15 @@ export default function MapsPage() {
     const p = places.find((x) => x.key === key);
     if (p) { shownPlace.current = sp.toString(); setSelected(p); setPicked(null); }
   }, [sp, places]);
-  useEffect(() => { if (selected) { const p = places.find((x) => x.key === selected.key); if (p && p !== selected) setSelected(p); } }, [places]);
+  // Keep the selected place's card current; close it when the place is deleted. A linked waypoint is not in
+  // places (it shows as its meeting point), so it stays selected while its waypoint row exists.
+  useEffect(() => {
+    if (!selected?.row) return;
+    const p = places.find((x) => x.key === selected.key);
+    if (p) { if (p !== selected) setSelected(p); return; }
+    const w = selected.collection === 'waypoints' && wps.find((x: any) => x.id === selected.row.id);
+    if (!w) setSelected(null);
+  }, [places]);
 
   const onFiles = async (files: FileList | null) => {
     const f = files?.[0];
@@ -512,7 +526,10 @@ export default function MapsPage() {
   };
   const moveTo = (place: Place, p: { lat: number; lon: number }) => {
     const q = round(p);
-    const done = place.key === 'home' ? saveSettings({ home_lat: q.lat, home_lon: q.lon }) : updateRow(place.collection!, place.row.id, q);
+    // A place used as home takes home along, so they stay one place.
+    const done = place.key === 'home' ? saveSettings({ home_lat: q.lat, home_lon: q.lon })
+      : isHome(place) ? updateRow(place.collection!, place.row.id, q).then(({ batch }) => saveSettings({ home_lat: q.lat, home_lon: q.lon }, batch))
+      : updateRow(place.collection!, place.row.id, q);
     done.then(({ batch }: any) => { toast(`Moved ${place.name}`, { batch }); if (selected?.key === place.key) setSelected({ ...place, ...q }); }).catch(toastError);
   };
   // Rendered inside the map frame, so the form also shows over a fullscreen map.
@@ -521,7 +538,7 @@ export default function MapsPage() {
     : <RecordForm collection={edit.c} record={edit.r.id ? edit.r : undefined} defaults={edit.r.id ? {} : edit.r} onClose={() => setEdit(null)} onSaved={() => { setPicked(null); }} />);
   const pt = picked || (selected ? { lat: selected.lat, lon: selected.lon } : null);
   const ptMgrs = pt ? (() => { try { return C.toMgrs(pt).mgrs; } catch { return null; } })() : null;
-  const fromHome = pt && s.home_lat != null ? C.distanceBearing({ lat1: s.home_lat, lon1: s.home_lon, lat2: pt.lat, lon2: pt.lon }) : null;
+  const fromHome = pt && s.home_lat != null && selected?.key !== 'home' && !(selected && isHome(selected)) ? C.distanceBearing({ lat1: s.home_lat, lon1: s.home_lon, lat2: pt.lat, lon2: pt.lon }) : null;
   const imp = s.units === 'imperial';
 
   return (
@@ -551,14 +568,18 @@ export default function MapsPage() {
               {ptMgrs && <div className="small num">MGRS {ptMgrs}</div>}
               {fromHome && <div className="small muted">{imp ? `${fmtNum(fromHome.miles, 2)} mi` : `${fmtNum(fromHome.km, 2)} km`} from home, bearing {fromHome.bearing_true}° true{s.magnetic_declination != null ? ` (${C.magneticBearing({ bearing: fromHome.bearing_true, declination: s.magnetic_declination }).result}° magnetic)` : ''}</div>}
               <div className="row wrap" style={{ gap: 6 }}>
-                {selected?.row ? <>
+                {selected?.key === 'home' ? <>
+                  <span className="tiny muted" style={{ width: '100%' }}>Home is your home location (Settings), not a waypoint. Drag it to move it, or use a meeting point or waypoint as home instead.</span>
+                  <button className="btn sm ghost danger" onClick={() => { setHome(null, 'Home removed from the map'); setSelected(null); }} title="Clear the home location; distances from home and sunrise times need it">Remove home</button>
+                </> : selected?.row ? <>
                   <button className="btn sm" onClick={() => setEdit({ c: selected.collection, r: selected.row })}>Edit</button>
+                  {isHome(selected) ? <span className="badge">🏠 Home</span> : <button className="btn sm ghost" onClick={() => setHome(selected, `${selected.name} is now home`)}><Home size={14} /> Use as home</button>}
                   {selected.collection === 'meeting_points' && selected.row.waypoint_id != null && (() => { const w = wps.find((x: any) => x.id === selected.row.waypoint_id); return w ? <button className="btn sm ghost" onClick={() => setEdit({ c: 'waypoints', r: w })}>{WP_ICON[w.kind] || '📍'} Edit waypoint</button> : null; })()}
                   {selected.collection === 'waypoints' && <button className="btn sm ghost" onClick={() => setEdit({ c: 'meeting_points', r: { name: selected.row.name, waypoint_id: selected.row.id } })} title="Make this waypoint a meeting point (they stay linked)">Make meeting point</button>}
                 </> : <>
                   <button className="btn sm primary" onClick={() => setEdit({ c: 'waypoints', r: { lat: Number(pt.lat.toFixed(6)), lon: Number(pt.lon.toFixed(6)) } })}><Plus size={14} /> Waypoint here</button>
                   <button className="btn sm" onClick={() => setEdit({ c: 'meeting_points', r: { lat: Number(pt.lat.toFixed(6)), lon: Number(pt.lon.toFixed(6)) } })}>Meeting point here</button>
-                  <button className="btn sm ghost" onClick={() => saveSettings({ home_lat: Number(pt.lat.toFixed(6)), home_lon: Number(pt.lon.toFixed(6)) }).then(({ batch }) => toast('Home set', { batch })).catch(toastError)}><Home size={14} /> Set home</button>
+                  <button className="btn sm ghost" onClick={() => setHome(pt, 'Home set')}><Home size={14} /> Set home</button>
                 </>}
               </div>
             </div>
@@ -590,7 +611,8 @@ export default function MapsPage() {
               <div className="rows">{places.map((p) => (
                 <div key={p.key} className="item-row" style={{ cursor: 'pointer' }} onClick={() => { setSelected(p); setPicked(null); setFocus({ lat: p.lat, lon: p.lon, z: 14 }); }}>
                   <span style={{ fontSize: 20 }}>{p.icon}</span>
-                  <div className="grow"><div className="title">{p.name}</div><div className="meta num"><span>{(() => { try { return C.toMgrs({ ...p, digits: 4 }).mgrs; } catch { return `${p.lat.toFixed(4)}, ${p.lon.toFixed(4)}`; } })()}</span></div></div>
+                  <div className="grow"><div className="title">{p.name}{isHome(p) && <span className="badge" style={{ marginLeft: 6 }}>🏠 Home</span>}</div><div className="meta num"><span>{(() => { try { return C.toMgrs({ ...p, digits: 4 }).mgrs; } catch { return `${p.lat.toFixed(4)}, ${p.lon.toFixed(4)}`; } })()}</span>{linkedWp(p) && <span>waypoint: {linkedWp(p).name}</span>}</div></div>
+                  {linkedWp(p) && <button className="btn sm ghost" onClick={(e) => { e.stopPropagation(); setEdit({ c: 'waypoints', r: linkedWp(p) }); }} title="Edit or delete the waypoint this meeting point is linked to">{WP_ICON[linkedWp(p).kind] || '📍'} Waypoint</button>}
                 </div>
               ))}</div>
             )}
