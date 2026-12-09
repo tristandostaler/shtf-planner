@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.19.1
+
+- **Summary tiles on Supplies filter the list.** **Below target**, **Water** and **Food** are now clickable like **Expiring**: tap one to show only those items, tap again to clear.
+
 ## 1.19.0
 
 - **Fill in the binder's blank lines.** The emergency number, poison control, utility outage line and the water, gas and electrical shut-off locations used to print as blanks. Fill them in under **Phone numbers and shut-offs** on the **Print binder** page, or in **Settings → Print binder**. Leave one empty to keep a blank line to write on.

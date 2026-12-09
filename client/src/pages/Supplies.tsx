@@ -28,6 +28,8 @@ export default function Supplies() {
   const [params, setParams] = useSearchParams();
   const cat = params.get('cat') || 'All';
   const expiringOnly = params.get('expiring') === '1';
+  const belowOnly = params.get('below') === '1';
+  const kind = params.get('kind') || '';
   const [q, setQ] = useState('');
   const [edit, setEdit] = useState<any>(null);
   const aiOpen = useAiOpen();
@@ -38,6 +40,8 @@ export default function Supplies() {
   const cats = meta.collections.inventory.fields.category.values as string[];
   const counts = useMemo(() => { const c: Record<string, number> = {}; for (const i of items) c[i.category] = (c[i.category] || 0) + 1; return c; }, [items]);
   const filtered = items.filter((i: any) => (cat === 'All' || i.category === cat)
+    && (!belowOnly || (i.target_qty != null && i.qty < i.target_qty))
+    && (!kind || countsAs(i.category) === kind)
     && (!expiringOnly || (i.expiry_date && (daysUntil(i.expiry_date) ?? 999) <= 60))
     && (!q || `${i.name} ${i.location || ''} ${i.notes || ''}`.toLowerCase().includes(q.toLowerCase())));
   const groups = groupBy(filtered, (i: any) => i.category);
@@ -45,7 +49,8 @@ export default function Supplies() {
   const below = items.filter((i: any) => i.target_qty != null && i.qty < i.target_qty).length;
   const value = items.reduce((a: number, i: any) => a + (i.qty || 0) * (i.cost_per_unit || 0), 0);
   const n = dash?.readiness.needs;
-  const setCat = (c: string) => { const p = new URLSearchParams(params); if (c === 'All') p.delete('cat'); else p.set('cat', c); p.delete('expiring'); setParams(p, { replace: true }); };
+  const toggle = (key: string, val: string) => setParams(params.get(key) === val ? {} : { [key]: val }, { replace: true });
+  const setCat = (c: string) => { const p = new URLSearchParams(params); if (c === 'All') p.delete('cat'); else p.set('cat', c); p.delete('expiring'); p.delete('below'); p.delete('kind'); setParams(p, { replace: true }); };
 
   const starter = async () => {
     try {
@@ -83,10 +88,10 @@ export default function Supplies() {
 
       {n && (
         <div className="grid c4" style={{ marginBottom: 16 }}>
-          <div className="card stat"><div className="k">💧 Water</div><div className="v">{fmtNum(n.water.daysCovered)}<small>days</small></div><Bar thin value={n.water.daysCovered / n.days} cls={scoreBar(n.water.daysCovered / n.days)} /><div className="s">{fmtVolume(n.water.haveL, s.units, 0)} stored</div></div>
-          <div className="card stat"><div className="k">🥫 Food</div><div className="v">{fmtNum(n.food.daysCovered)}<small>days</small></div><Bar thin value={n.food.daysCovered / n.days} cls={scoreBar(n.food.daysCovered / n.days)} /><div className="s">{fmtKcal(n.food.haveKcal)}</div></div>
-          <button className="card stat link" style={{ textAlign: 'left' }} onClick={() => setParams(expiringOnly ? {} : { expiring: '1' })}><div className="k"><CalendarClock size={14} /> Expiring ≤ 30 d</div><div className="v" style={{ color: expiring ? 'var(--yellow)' : undefined }}>{expiring}</div><div className="s">{expiringOnly ? 'Showing ≤ 60 days — tap to clear' : 'Tap to filter'}</div></button>
-          <div className="card stat"><div className="k">Below target</div><div className="v" style={{ color: below ? 'var(--accent)' : undefined }}>{below}</div><div className="s">{value > 0 ? `Stock value ≈ ${fmtNum(value, 0)} ${s.currency}` : `${items.length} items tracked`}</div></div>
+          <button className="card stat link" style={{ textAlign: 'left' }} onClick={() => toggle('kind', 'water')}><div className="k">💧 Water</div><div className="v">{fmtNum(n.water.daysCovered)}<small>days</small></div><Bar thin value={n.water.daysCovered / n.days} cls={scoreBar(n.water.daysCovered / n.days)} /><div className="s">{fmtVolume(n.water.haveL, s.units, 0)} stored</div></button>
+          <button className="card stat link" style={{ textAlign: 'left' }} onClick={() => toggle('kind', 'food')}><div className="k">🥫 Food</div><div className="v">{fmtNum(n.food.daysCovered)}<small>days</small></div><Bar thin value={n.food.daysCovered / n.days} cls={scoreBar(n.food.daysCovered / n.days)} /><div className="s">{fmtKcal(n.food.haveKcal)}</div></button>
+          <button className="card stat link" style={{ textAlign: 'left' }} onClick={() => toggle('expiring', '1')}><div className="k"><CalendarClock size={14} /> Expiring ≤ 30 d</div><div className="v" style={{ color: expiring ? 'var(--yellow)' : undefined }}>{expiring}</div><div className="s">{expiringOnly ? 'Showing ≤ 60 days — tap to clear' : 'Tap to filter'}</div></button>
+          <button className="card stat link" style={{ textAlign: 'left' }} onClick={() => toggle('below', '1')}><div className="k">Below target</div><div className="v" style={{ color: below ? 'var(--accent)' : undefined }}>{below}</div><div className="s">{value > 0 ? `Stock value ≈ ${fmtNum(value, 0)} ${s.currency}` : `${items.length} items tracked`}{belowOnly ? ' · tap to clear' : ' · tap to filter'}</div></button>
         </div>
       )}
 
