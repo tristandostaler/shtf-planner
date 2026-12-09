@@ -213,7 +213,7 @@ export async function runTurn({ chatId, text, images = [], documents = [], pageC
     const messages = [{ role: 'system', content: systemPrompt(pageContext, web) }, ...loadHistory(chatId)];
     let final;
     try {
-      for await (const ev of streamChat({ model, messages, tools: toolDefs({ web }), thinking: settings.ai_thinking ? true : undefined, signal })) {
+      for await (const ev of streamChat({ model, messages, tools: toolDefs({ web }), thinking: settings.ai_thinking ? true : undefined, effort: settings.ai_reasoning_effort, signal })) {
         if (ev.type === 'text') emit('text', { delta: ev.delta });
         else if (ev.type === 'reasoning') emit('reasoning', { delta: ev.delta });
         else if (ev.type === 'final') final = ev;

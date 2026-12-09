@@ -3,12 +3,14 @@
 import { inferenceAuth, rejectAccountToken, DeepSeekError, status as authStatus } from './auth.mjs';
 
 const UA = 'ReadyPlanner/1.0 (+self-hosted)';
+/** DeepSeek's thinking effort levels (chat completions `reasoning_effort`); only sent with thinking on. */
+export const REASONING_EFFORTS = ['low', 'high', 'max'];
 
 /**
  * Stream one completion. Yields { type: 'text' | 'reasoning', delta } and finally
  * { type: 'final', content, reasoning, toolCalls, usage, finishReason }.
  */
-export async function* streamChat({ model, messages, tools, thinking, signal }) {
+export async function* streamChat({ model, messages, tools, thinking, effort, signal }) {
   const auth = inferenceAuth();
   if (!auth) throw new DeepSeekError('Sign in with DeepSeek (or add an API key) in Settings to use the assistant.', 'SIGN_IN_REQUIRED', 401);
   const body = {
@@ -17,6 +19,7 @@ export async function* streamChat({ model, messages, tools, thinking, signal }) 
     stream: true,
     stream_options: { include_usage: true },
     ...(thinking === true ? { thinking: { type: 'enabled' } } : thinking === false ? { thinking: { type: 'disabled' } } : {}),
+    ...(thinking === true && REASONING_EFFORTS.includes(effort) ? { reasoning_effort: effort } : {}),
     ...(tools?.length ? { tools } : {}),
     max_tokens: 8192,
   };

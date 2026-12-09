@@ -403,6 +403,7 @@ export const SETTINGS = {
   theme: { type: 'enum', values: ['dark', 'light', 'system'], default: 'system' },
   ai_model: { type: 'string', default: '' },
   ai_thinking: { type: 'bool', default: false },
+  ai_reasoning_effort: { type: 'enum', values: ['low', 'high', 'max'], default: 'high', desc: 'How hard the assistant thinks when thinking mode is on: low is fastest and cheapest, max is the most thorough' },
   ai_vision_model: { type: 'string', default: '' },
   ai_web: { type: 'bool', default: true },
   onboarded: { type: 'bool', default: false },

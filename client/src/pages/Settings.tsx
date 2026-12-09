@@ -208,6 +208,17 @@ export function DeepSeekCard() {
           <div className="row" style={{ height: 40 }}><Switch on={!!s.ai_thinking} onChange={(v) => saveSettings({ ai_thinking: v })} label="Thinking mode" /></div>
           <span className="hint">Deeper reasoning, slower and uses more credits.</span>
         </div>
+        {!!s.ai_thinking && (
+          <div className="field">
+            <label htmlFor="reasoning-effort">Reasoning effort</label>
+            <select id="reasoning-effort" className="select" value={s.ai_reasoning_effort || 'high'} onChange={(e) => saveSettings({ ai_reasoning_effort: e.target.value })}>
+              <option value="low">Low (fastest, cheapest)</option>
+              <option value="high">High (default)</option>
+              <option value="max">Max (most thorough, slowest)</option>
+            </select>
+            <span className="hint">How hard the assistant thinks before answering.</span>
+          </div>
+        )}
       </div>
 
       <details>

@@ -142,6 +142,31 @@ test('DeepSeek models: discovered for the active sign-in, kept when a refresh fa
   }
 });
 
+test('DeepSeek chat: reasoning effort is sent only with thinking on', async () => {
+  const ds = await import('../server/deepseek/auth.mjs');
+  const { streamChat } = await import('../server/deepseek/chat.mjs');
+  const realFetch = globalThis.fetch;
+  const bodies = [];
+  globalThis.fetch = async (url, opts) => {
+    bodies.push(JSON.parse(opts.body));
+    return new Response('data: {"choices":[{"index":0,"delta":{"content":"ok"},"finish_reason":"stop"}]}\n\ndata: [DONE]\n\n', { headers: { 'content-type': 'text/event-stream' } });
+  };
+  const run = async (opts) => { for await (const ev of streamChat({ model: 'm', messages: [{ role: 'user', content: 'hi' }], ...opts })) void ev; return bodies.at(-1); };
+  try {
+    ds.setApiKey('sk-test-effort-123');
+    let b = await run({ thinking: true, effort: 'max' });
+    assert.deepEqual(b.thinking, { type: 'enabled' });
+    assert.equal(b.reasoning_effort, 'max');
+    b = await run({ thinking: undefined, effort: 'max' });
+    assert.equal(b.reasoning_effort, undefined);
+    b = await run({ thinking: true, effort: 'bogus' });
+    assert.equal(b.reasoning_effort, undefined);
+  } finally {
+    globalThis.fetch = realFetch;
+    ds.setApiKey('');
+  }
+});
+
 test('local dates, not UTC', () => {
   const d = new Date();
   const local = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;

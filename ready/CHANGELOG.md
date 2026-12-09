@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.17.0
+
+- **Choose how hard the assistant thinks**: under **Settings → Assistant**, turning on **Thinking mode** now shows a **Reasoning effort** choice: Low (fastest, cheapest), High (DeepSeek's default) or Max (most thorough, slowest, uses the most credits).
+
 ## 1.16.0
 
 - **Lock places on the map**: on **Offline maps**, the lock button under the fullscreen button stops home, meeting points and waypoints from being dragged, so you can't move one by mistake. Tapping a place still shows its details. Click it again to unlock.

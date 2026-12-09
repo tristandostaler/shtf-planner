@@ -79,7 +79,7 @@ async function chat(req, res) {
   if (p.error) return json(res, 400, { error: { message: p.error } });
   res.writeHead(200, { 'content-type': 'text/event-stream' });
   const send = (delta, finish = null) => res.write(`data: ${JSON.stringify({ id: 'x', object: 'chat.completion.chunk', model: b.model, choices: [{ index: 0, delta, finish_reason: finish }] })}\n\n`);
-  if (b.thinking?.type === 'enabled') for (const w of 'Let me think about the household plan…'.split(' ')) send({ reasoning_content: `${w} ` });
+  if (b.thinking?.type === 'enabled') for (const w of `Let me think (${b.reasoning_effort || 'default'} effort) about the household plan…`.split(' ')) send({ reasoning_content: `${w} ` });
   if (p.text) {
     for (const piece of p.text.match(/.{1,12}/gs)) { send({ content: piece }); await new Promise((r) => setTimeout(r, 8)); }
     send({}, 'stop');
