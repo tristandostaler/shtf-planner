@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { Settings as SettingsIcon, LogOut, KeyRound, ExternalLink, Download, Upload, RotateCcw, Wallet, Sparkles, Loader2, ShieldCheck, Trash2, Target, Home, Zap, Radio, SlidersHorizontal, MapPin, Crosshair, Plug, Plus, RefreshCw } from 'lucide-react';
+import { Settings as SettingsIcon, LogOut, KeyRound, ExternalLink, Download, Upload, RotateCcw, Wallet, Sparkles, Loader2, ShieldCheck, Trash2, Target, Home, Zap, Radio, SlidersHorizontal, MapPin, Crosshair, Plug, Plus, RefreshCw, Printer } from 'lucide-react';
 import { useSettings, saveSettings, bootstrap, useHa, useRows, loadHa } from '../lib/store';
 import { useGps } from './Tools';
 import * as C from '../../../shared/calculators.mjs';
@@ -8,6 +8,7 @@ import { PageHead, Seg, Switch, toast, toastError, confirmDialog } from '../comp
 import { usePageContext } from '../App';
 import { Link } from 'react-router-dom';
 import { SettingField } from './Household';
+import { BinderFields } from './Binder';
 
 const isLoopback = ['localhost', '127.0.0.1', '[::1]'].includes(location.hostname);
 
@@ -312,6 +313,12 @@ export default function SettingsPage() {
             <SettingField k="pace_emergency" label="Emergency" />
           </div>
           <p className="small muted">Contacts and meeting points are on the <Link to="/comms" style={{ color: 'var(--accent)' }}>Comms</Link> page.</p>
+        </div>
+
+        <div className="card col" id="binder" style={{ gap: 14 }}>
+          <h2><Printer size={18} style={{ verticalAlign: -3 }} /> Print binder</h2>
+          <p className="small muted" style={{ margin: 0 }}>Phone numbers and shut-off locations printed in the <Link to="/binder" style={{ color: 'var(--accent)' }}>binder</Link>. Leave one empty to print a blank line.</p>
+          <BinderFields />
         </div>
 
         <HomeLocationCard />

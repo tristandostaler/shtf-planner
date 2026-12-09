@@ -3,7 +3,9 @@ import { docApplies, type DocCheck } from '../lib/docChecks';
 import { useRef, useState } from 'react';
 import { buildSnapshot, deliverSnapshot, SNAPSHOT_KEY } from '../lib/snapshot';
 import { toast, toastError } from '../components/ui';
-import { Printer, Smartphone, Loader2 } from 'lucide-react';
+import { Printer, Smartphone, Loader2, Pencil } from 'lucide-react';
+import { Link } from 'react-router-dom';
+import { SettingField } from './Household';
 import { useRows, useSettings, useDashboard } from '../lib/store';
 import { PageHead } from '../components/ui';
 import { fmtVolume, fmtNum, groupBy, todayStr, KIND_EMOJI, ageLabel } from '../lib/format';
@@ -24,6 +26,23 @@ const SECTIONS = [
 const PHASE_LABEL: Record<string, string> = { prepare: 'Prepare now', trigger: 'When it hits', during: 'During', after: 'Recovery' };
 const PETS = ['dog', 'cat', 'other_pet'];
 const Box = ({ on }: { on?: boolean }) => <span className={`box ${on ? 'on' : ''}`} />;
+const BLANK = '____________';
+/** Link from a binder section to the page where its content is edited. Hidden in print and removed from the offline copy. */
+const Edit = ({ to }: { to: string }) => <Link to={to} className="no-print binder-edit"><Pencil size={12} /> Edit</Link>;
+
+/** The phone numbers and shut-off locations printed on the binder's first page and in Quick reference. */
+export function BinderFields() {
+  return (
+    <div className="form-grid">
+      <SettingField k="emergency_number" label="Emergency number" />
+      <SettingField k="poison_control" label="Poison control" />
+      <SettingField k="utility_outage_line" label="Utility outage line" />
+      <SettingField k="water_shutoff" label="Water main shut-off" hint="Where it is and what you need to turn it." />
+      <SettingField k="gas_shutoff" label="Gas shut-off" hint="Only the utility should turn gas back on." />
+      <SettingField k="electric_panel" label="Electrical panel" />
+    </div>
+  );
+}
 
 export default function Binder() {
   const [on, setOn] = useState<Record<string, boolean>>(() => Object.fromEntries(SECTIONS.map(([k]) => [k, true])));
@@ -78,24 +97,29 @@ export default function Binder() {
         <div className="chips" style={{ marginBottom: 16 }}>
           {SECTIONS.map(([k, l]) => <button key={k} className={`chip ${on[k] ? 'on' : ''}`} onClick={() => setOn({ ...on, [k]: !on[k] })}>{l}</button>)}
         </div>
+        <details className="card" style={{ marginBottom: 16 }}>
+          <summary className="strong" style={{ cursor: 'pointer' }}>Phone numbers and shut-offs</summary>
+          <p className="small muted" style={{ margin: '8px 0 12px' }}>Printed on the first page and in Quick reference. Leave one empty to print a blank line to fill in by hand. Everything else in the binder comes from your plan: use <b>Edit</b> next to a section to change it.</p>
+          <BinderFields />
+        </details>
       </div>
 
       <div ref={binderRef} className="card binder" style={{ padding: 'clamp(16px, 4vw, 40px)' }}>
         <div className="binder-section">
           <div className="row" style={{ alignItems: 'flex-start' }}>
             <div className="grow">
-              <h1 style={{ fontSize: 30 }}>{s.household_name} — Emergency Plan</h1>
+              <h1 style={{ fontSize: 30 }}>{s.household_name} — Emergency Plan <Edit to="/household" /></h1>
               <p className="muted">Printed {todayStr()} · {s.location || 'Location not set'} · Goal: {s.target_days} days self-sufficient</p>
             </div>
             <img src="icon.svg" width="48" height="48" alt="" />
           </div>
           {n && <p className="mt-8 small">Daily needs: <b>{fmtNum(n.household.kcalPerDay, 0)} kcal</b> food · <b>{fmtVolume(n.household.waterLPerDay, s.units)}</b> water. Stock covers ~{fmtNum(n.water.daysCovered)} days of water and ~{fmtNum(n.food.daysCovered)} days of food as of printing.</p>}
-          <p className="small mt-8"><b>Emergency number:</b> 911 / 112 · <b>Poison control:</b> ____________ · <b>Utility outage line:</b> ____________</p>
+          <p className="small mt-8"><b>Emergency number:</b> {s.emergency_number || BLANK} · <b>Poison control:</b> {s.poison_control || BLANK} · <b>Utility outage line:</b> {s.utility_outage_line || BLANK}</p>
         </div>
 
         {on.household && (
           <div className="binder-section">
-            <h2>Household & medical</h2>
+            <h2>Household & medical <Edit to="/household" /></h2>
             <table><thead><tr><th>Name</th><th>Type / age</th><th>Blood</th><th>Medications</th><th>Conditions / allergies</th></tr></thead>
               <tbody>{members.map((m: any) => <tr key={m.id}><td>{KIND_EMOJI[m.kind]} {m.name}</td><td>{m.kind}{ageLabel(m) ? `, ${ageLabel(m)}` : ''}</td><td>{m.blood_type}</td><td>{meds.filter((x: any) => x.member_id === m.id).map((x: any) => <div key={x.id}>{x.name}{x.dose ? ` ${x.dose}` : ''}: {fmtNum(x.qty, 1)} {x.unit || ''}{x.expiry_date ? ` (exp. ${x.expiry_date})` : ''}</div>)}{m.medications}</td><td>{[m.medical, m.allergies && `Allergies: ${m.allergies}`].filter(Boolean).join(' · ')}</td></tr>)}</tbody></table>
           </div>
@@ -103,7 +127,7 @@ export default function Binder() {
 
         {on.comms && (
           <div className="binder-section">
-            <h2>Contacts & communication plan</h2>
+            <h2>Contacts & communication plan <Edit to="/comms" /></h2>
             <h3>PACE plan</h3>
             <table><tbody>
               {[['Primary', s.pace_primary], ['Alternate', s.pace_alternate], ['Contingency', s.pace_contingency], ['Emergency', s.pace_emergency]].map(([k, v]) => <tr key={k}><th style={{ width: 120 }}>{k}</th><td>{v}</td></tr>)}
@@ -121,7 +145,7 @@ export default function Binder() {
 
         {on.scenarios && scenarios.map((sc: any) => (
           <div key={sc.id} className="binder-section">
-            <h2>{sc.icon} {sc.name}</h2>
+            <h2>{sc.icon} {sc.name} <Edit to={`/scenarios/${sc.id}`} /></h2>
             <p className="small">{sc.description}</p>
             <p className="small mt-8"><b>Strategy:</b> {sc.strategy} · <b>Be self-sufficient for:</b> {sc.duration_days} days{sc.triggers ? <> · <b>Act when:</b> {sc.triggers}</> : null}</p>
             {['prepare', 'trigger', 'during', 'after'].map((ph) => {
@@ -134,7 +158,7 @@ export default function Binder() {
 
         {on.documents && docs.length > 0 && (
           <div className="binder-section">
-            <h2>Documents checklist</h2>
+            <h2>Documents checklist <Edit to="/documents" /></h2>
             {[...groupBy(docs, (d: any) => d.category).entries()].map(([g, rows]) => (
               <div key={g}><h3>{g}</h3>
                 <table><thead><tr><th>Document</th><th style={{ width: 70 }}>Printed</th><th style={{ width: 70 }}>Go-bag</th><th style={{ width: 70 }}>Digital</th><th style={{ width: 70 }}>Safe</th><th>Location</th></tr></thead>
@@ -149,7 +173,7 @@ export default function Binder() {
 
         {on.kits && lists.map((l: any) => (
           <div key={l.id} className="binder-section">
-            <h2>{l.icon} {l.name}</h2>
+            <h2>{l.icon} {l.name} <Edit to={`/lists/${l.id}`} /></h2>
             <p className="small muted">{[l.owner && `Owner: ${l.owner}`, l.location && `Location: ${l.location}`, l.last_checked && `Last inspected ${l.last_checked}`].filter(Boolean).join(' · ')}</p>
             <div style={{ columns: 2, columnGap: 24 }}>
               {items.filter((i: any) => i.list_id === l.id).map((i: any) => <div key={i.id} className="small" style={{ breakInside: 'avoid', padding: '2px 0' }}><Box on={i.checked} />{i.name}{i.qty > 1 ? ` ×${i.qty}` : ''}</div>)}
@@ -159,7 +183,7 @@ export default function Binder() {
 
         {on.inventory && inv.length > 0 && (
           <div className="binder-section">
-            <h2>Supplies inventory</h2>
+            <h2>Supplies inventory <Edit to="/supplies" /></h2>
             <table><thead><tr><th>Item</th><th>Category</th><th>Qty</th><th>Target</th><th>Location</th><th>Expires</th></tr></thead>
               <tbody>{inv.map((i: any) => <tr key={i.id}><td>{i.name}</td><td>{i.category}</td><td>{fmtNum(i.qty)} {i.unit}</td><td>{i.target_qty ?? ''}</td><td>{i.location}</td><td>{i.expiry_date}</td></tr>)}</tbody></table>
           </div>
@@ -167,7 +191,7 @@ export default function Binder() {
 
         {on.radio && (channels.length > 0 || (Array.isArray(s.checkins) && s.checkins.length > 0)) && (
           <div className="binder-section">
-            <h2>Radio plan</h2>
+            <h2>Radio plan <Edit to="/comms" /></h2>
             {Array.isArray(s.checkins) && s.checkins.length > 0 && <><h3>Check-in times</h3><ul className="small">{s.checkins.map((c: Checkin, i: number) => <li key={i}>{checkinText(c)}</li>)}</ul></>}
             {channels.length > 0 && <><h3>Channels</h3>
               <table><thead><tr><th>#</th><th>Name</th><th>MHz</th><th>Offset</th><th>Tone</th><th>Mode</th><th>Service</th><th>Use</th></tr></thead>
@@ -180,7 +204,7 @@ export default function Binder() {
 
         {on.places && (waypoints.length > 0 || points.some((m: any) => m.lat != null) || s.home_lat != null) && (
           <div className="binder-section">
-            <h2>Map places</h2>
+            <h2>Map places <Edit to="/maps" /></h2>
             <p className="small muted">Coordinates as latitude, longitude (WGS84) and MGRS grid. Read MGRS over the radio letter by letter.{s.magnetic_declination != null ? ` Magnetic declination here: ${s.magnetic_declination}° (${Number(s.magnetic_declination) >= 0 ? 'east' : 'west'}).` : ''}</p>
             <table><thead><tr><th>Place</th><th>Type</th><th>Lat, lon</th><th>MGRS</th><th>Notes</th></tr></thead>
               <tbody>
@@ -193,7 +217,7 @@ export default function Binder() {
 
         {on.cards && members.some((m: any) => !PETS.includes(m.kind)) && (
           <div className="binder-section">
-            <h2>Wallet cards</h2>
+            <h2>Wallet cards <Edit to="/household" /></h2>
             <p className="small muted">Cut out each card along the dashed line, fold it in the middle and laminate it or keep it in a wallet or backpack pocket. Credit-card size.</p>
             <div className="wallet-grid">
               {members.filter((m: any) => !PETS.includes(m.kind)).map((m: any) => <WalletCard key={m.id} m={m} meds={meds.filter((x: any) => x.member_id === m.id)} contacts={contacts} points={points} channels={channels} s={s} />)}
@@ -203,7 +227,7 @@ export default function Binder() {
 
         {on.log && (
           <div className="binder-section">
-            <h2>Crisis log</h2>
+            <h2>Crisis log <Edit to="/" /></h2>
             <p className="small muted">Write down times, decisions, who checked in and where, radio messages, damage and supplies used.</p>
             <table><thead><tr><th style={{ width: 90 }}>Time</th><th style={{ width: 90 }}>Who</th><th>What happened</th><th style={{ width: 110 }}>Where / channel</th></tr></thead>
               <tbody>
@@ -215,8 +239,8 @@ export default function Binder() {
 
         {on.reference && (
           <div className="binder-section small">
-            <h2>Quick reference</h2>
-            <p className="small">Water main: ____________ · Gas meter: ____________ · Electrical panel: ____________</p>
+            <h2>Quick reference <Edit to="/tools?t=reference" /></h2>
+            <p className="small">Water main: {s.water_shutoff || BLANK} · Gas shut-off: {s.gas_shutoff || BLANK} · Electrical panel: {s.electric_panel || BLANK}</p>
             <div style={{ columns: 2, columnGap: 24 }}>
               {ownRefs.map((r: any) => <div key={`own${r.id}`} style={{ breakInside: 'avoid', marginBottom: 10 }}><h3>{r.icon || '📘'} {r.title}</h3><div className="md" dangerouslySetInnerHTML={{ __html: refHtml(r.body || '') }} /></div>)}
               {REFERENCE.map((r) => <div key={r.key} style={{ breakInside: 'avoid', marginBottom: 10 }}><h3>{r.icon} {r.title}</h3><div className="md" dangerouslySetInnerHTML={{ __html: refHtml(r.body) }} /></div>)}

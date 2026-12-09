@@ -487,6 +487,8 @@ p { margin: 0; }
 .binder .box { display: inline-block; width: 12px; height: 12px; border: 1.5px solid var(--text); border-radius: 2px; vertical-align: -2px; margin-right: 6px; }
 .binder .box.on { background: var(--text); }
 .binder-section { padding: 8px 0 24px; }
+.binder-edit { float: right; display: inline-flex; align-items: center; gap: 4px; font-size: 12px; font-weight: 500; color: var(--accent); text-decoration: none; margin-top: 4px; }
+.binder-edit:hover { text-decoration: underline; }
 @media screen and (max-width: 860px) {
   .binder th, .binder td { overflow-wrap: anywhere; padding: 4px 5px; }
   .binder table { font-size: 12px; }

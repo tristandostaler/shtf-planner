@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.19.0
+
+- **Fill in the binder's blank lines.** The emergency number, poison control, utility outage line and the water, gas and electrical shut-off locations used to print as blanks. Fill them in under **Phone numbers and shut-offs** on the **Print binder** page, or in **Settings → Print binder**. Leave one empty to keep a blank line to write on.
+- **Edit links on every binder section.** Each section of the binder now has an **Edit** link to the page its content comes from, such as Household, Comms or a scenario. The links don't print and aren't in the offline copy.
+
 ## 1.18.6
 
 - **More room for check-in notes.** On the **Comms** page, each check-in's notes now wrap over several lines and grow as you type, so long instructions are readable without scrolling sideways.
