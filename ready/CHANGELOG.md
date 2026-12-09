@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.18.5
+
+- **Fixed check-in times set by the assistant showing up blank.** On the **Comms** page, the **Check-in schedule** now reads times like "08:00" and fills in the hour and minute, including schedules the assistant already saved.
+- **Notes on each check-in time.** Each time now has a notes line (what to report, who listens), and the channel field is wider so long fallback chains fit. Notes also print in the binder.
+
 ## 1.18.4
 
 - **Fixed the assistant sending a button's question twice.** Clicking a button such as **Review plan** (and the other **Ask the assistant** buttons across the app) now sends its message once.

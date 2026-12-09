@@ -64,6 +64,20 @@ test('assistant: calculate tool and settings it may not change', () => {
   assert.ok(tools.PAGES.includes('maps') && tools.PAGES.includes('tools'));
 });
 
+test('check-in schedule: other shapes are turned into the one the Comms page reads', () => {
+  const s = tools.runTool('update_settings', { changes: { checkins: [
+    { time: '08:00', label: 'Morning', channel: 'MeshCore → SMS', note: 'name / OK / place' },
+    { at: ':30', method: 'FRS 3', duration: '10' },
+    { every: 'day', hour: 19, minute: 15, channel: 'GMRS 20' },
+  ] } }, ctx());
+  assert.deepEqual(s.result.settings.checkins, [
+    { every: 'day', hour: 8, minute: 0, duration_min: 5, channel: 'MeshCore → SMS', notes: 'Morning — name / OK / place' },
+    { every: 'hour', minute: 30, duration_min: 10, channel: 'FRS 3', notes: '' },
+    { every: 'day', hour: 19, minute: 15, duration_min: 5, channel: 'GMRS 20', notes: '' },
+  ]);
+  crud.setSettings({ checkins: [] });
+});
+
 test('crisis mode remembers when it started', () => {
   const s = crud.create('scenarios', { name: 'Outage' }, ctx());
   assert.equal(s.activated_at, null);

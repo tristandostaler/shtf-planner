@@ -244,7 +244,7 @@ function CheckinSchedule({ channels }: { channels: any[] }) {
       <div className="row wrap"><h3 className="grow" style={{ whiteSpace: 'nowrap', flex: '1 0 auto' }}><Clock size={16} style={{ verticalAlign: -3 }} /> Check-in schedule</h3><NextCheckin /></div>
       <p className="tiny muted">When separated, everyone turns their radio on at these times. Short windows on the hour save batteries.</p>
       {draft.map((c, i) => (
-        <div key={i} className="row wrap" style={{ gap: 6, alignItems: 'flex-end' }}>
+        <div key={i} className="row wrap" style={{ gap: 6, alignItems: 'flex-end', paddingBottom: 8, borderBottom: i < draft.length - 1 ? '1px solid var(--border)' : undefined }}>
           <Seg value={c.every} onChange={(v) => upd(i, { every: v as any })} options={[{ value: 'hour', label: 'Hourly' }, { value: 'day', label: 'Daily' }]} />
           {c.every === 'day' && <input className="input sm" type="number" min={0} max={23} value={c.hour ?? 12} onChange={(e) => upd(i, { hour: Math.max(0, Math.min(23, Number(e.target.value))) })} style={{ width: 64 }} aria-label="Hour" />}
           <span className="small muted">at :</span>
@@ -252,8 +252,9 @@ function CheckinSchedule({ channels }: { channels: any[] }) {
           <span className="small muted">for</span>
           <input className="input sm" type="number" min={1} max={60} value={c.duration_min ?? 5} onChange={(e) => upd(i, { duration_min: Math.max(1, Number(e.target.value)) })} style={{ width: 60 }} aria-label="Minutes" />
           <span className="small muted">min on</span>
-          <input className="input sm" list="ch-names" value={c.channel || ''} onChange={(e) => upd(i, { channel: e.target.value })} placeholder="channel" style={{ width: 120 }} aria-label="Channel" />
+          <input className="input sm" list="ch-names" value={c.channel || ''} onChange={(e) => upd(i, { channel: e.target.value })} placeholder="channel" style={{ flex: '1 1 160px', minWidth: 120 }} aria-label="Channel" title={c.channel || ''} />
           <button className="icon-btn" aria-label="Remove" onClick={() => save(draft.filter((_, j) => j !== i))}><Trash2 size={15} /></button>
+          <input className="input sm" value={c.notes || ''} onChange={(e) => upd(i, { notes: e.target.value })} placeholder="notes (what to report, who listens…)" style={{ flex: '1 1 100%' }} aria-label="Notes" />
         </div>
       ))}
       <datalist id="ch-names">{channels.map((c: any) => <option key={c.id} value={c.name} />)}</datalist>

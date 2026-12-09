@@ -2,6 +2,7 @@ import { EventEmitter } from 'node:events';
 import { randomUUID } from 'node:crypto';
 import { getDb, tx } from './db.mjs';
 import { collections, SETTINGS } from './schema.mjs';
+import { normalizeCheckins } from './checkins.mjs';
 
 export const bus = new EventEmitter();
 bus.setMaxListeners(100);
@@ -315,6 +316,7 @@ export function getSettings() {
   const out = {};
   for (const [k, s] of Object.entries(SETTINGS)) out[k] = stored[k] ?? s.default;
   for (const [k, v] of Object.entries(stored)) if (!(k in out)) out[k] = v;
+  out.checkins = normalizeCheckins(out.checkins);
   return out;
 }
 
@@ -327,6 +329,7 @@ export function setSettings(patch, ctx = { source: 'user', batch: newBatch() }) 
       if (!s) throw new ValidationError(`Unknown setting "${k}". Valid: ${Object.keys(SETTINGS).join(', ')}`);
       let val = coerceValue(k, s, v);
       if (s.type === 'bool') val = !!val;
+      if (k === 'checkins') val = normalizeCheckins(val);
       clean[k] = val ?? s.default;
     }
     const stmt = getDb().prepare('INSERT INTO settings(key, value) VALUES(?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value');

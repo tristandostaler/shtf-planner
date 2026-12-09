@@ -15,7 +15,7 @@ import { KIND_ICON, logTime } from '../components/CrisisLog';
 
 const mgrs = (lat: any, lon: any) => { try { return lat == null || lon == null ? '' : C.toMgrs({ lat, lon }).mgrs; } catch { return ''; } };
 const ll = (lat: any, lon: any) => (lat == null || lon == null ? '' : `${Number(lat).toFixed(5)}, ${Number(lon).toFixed(5)}`);
-const checkinText = (c: Checkin) => `${c.every === 'day' ? `Daily ${String(c.hour ?? 12).padStart(2, '0')}:${String(c.minute || 0).padStart(2, '0')}` : `Every hour at :${String(c.minute || 0).padStart(2, '0')}`} for ${c.duration_min || 5} min${c.channel ? ` on ${c.channel}` : ''}`;
+const checkinText = (c: Checkin) => `${c.every === 'day' ? `Daily ${String(c.hour ?? 12).padStart(2, '0')}:${String(c.minute || 0).padStart(2, '0')}` : `Every hour at :${String(c.minute || 0).padStart(2, '0')}`} for ${c.duration_min || 5} min${c.channel ? ` on ${c.channel}` : ''}${c.notes ? ` — ${c.notes}` : ''}`;
 
 const SECTIONS = [
   ['household', 'Household & medical'], ['comms', 'Contacts & comms plan'], ['scenarios', 'Scenario action plans'], ['documents', 'Documents checklist'],

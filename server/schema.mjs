@@ -395,7 +395,7 @@ export const SETTINGS = {
   pace_contingency: { type: 'string', default: 'Out-of-area contact relays messages' },
   pace_emergency: { type: 'string', default: 'GMRS/FRS radio · note at home · meet at rally point' },
   comms_notes: { type: 'text', default: '' },
-  checkins: { type: 'json', default: [], desc: 'Radio check-in schedule: [{"every": "hour"|"day", "minute": 0-59, "hour": 0-23 (daily only), "duration_min": 5, "channel": "GMRS 20", "notes": ""}]' },
+  checkins: { type: 'json', default: [], desc: 'Radio check-in schedule, exactly these keys: [{"every": "hour"|"day", "minute": 0-59, "hour": 0-23 (daily only), "duration_min": 5, "channel": "GMRS 20", "notes": "what to report"}]. Daily 08:00 = {"every": "day", "hour": 8, "minute": 0}. Put labels and instructions in notes' },
   home_lat: { type: 'number', default: null, desc: 'Home latitude (decimal degrees): centers the offline map, sunrise times, distances to meeting points' },
   home_lon: { type: 'number', default: null, desc: 'Home longitude (decimal degrees)' },
   magnetic_declination: { type: 'number', default: null, desc: 'Local magnetic declination in degrees, east positive (14°W = -14), from a topographic map or NOAA' },
