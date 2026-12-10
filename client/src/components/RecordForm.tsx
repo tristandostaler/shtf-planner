@@ -8,7 +8,7 @@ const LABELS: Record<string, string> = {
   qty: 'Quantity', target_qty: 'Target quantity', calories_per_unit: 'Calories per unit (kcal)', volume_l: 'Liters per unit',
   battery_type: 'Battery type', expiry_date: 'Expiry date', purchased_date: 'Purchased', cost_per_unit: 'Cost per unit',
   birth_date: 'Date of birth', weight_kg: 'Weight (kg)', calories_per_day: 'Calories / day (override)', water_l_per_day: 'Water / day (L)', blood_type: 'Blood type', duration_days: 'Self-sufficient for (days)',
-  in_go_bag: 'Copy in go-bag', digital_backup: 'Encrypted digital backup', in_safe: 'Kept in a safe', not_needed: 'Checks that apply', last_reviewed: 'Last reviewed', is_ice: 'ICE contact (in case of emergency)',
+  in_go_bag: 'Copy in go-bag', digital_backup: 'Encrypted digital backup', in_safe: 'Kept in a safe', not_needed: 'Checks that apply', last_reviewed: 'Last reviewed', is_ice: 'ICE contact (in case of emergency)', card_contacts: 'Wallet card contacts',
   alt_phone: 'Alternate phone', waypoint_id: 'Map place', distance_km: 'Distance (km)', interval_days: 'Repeat every (days)', due_date: 'Due date', last_done: 'Last done',
   target_level: 'Target level (0–5)', level: 'Current level (0–5)', last_practiced: 'Last practiced', batteries_per_set: 'Batteries per set',
   capacity_wh: 'Capacity (Wh)', output_w: 'AC output (W)', surge_w: 'Surge / peak (W)', usable_percent: 'Usable after losses (%)',

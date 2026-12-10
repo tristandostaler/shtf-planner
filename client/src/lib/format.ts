@@ -78,3 +78,11 @@ export function groupBy<T>(rows: T[], key: (r: T) => string) {
   for (const r of rows) { const k = key(r) || 'Other'; if (!m.has(k)) m.set(k, []); m.get(k)!.push(r); }
   return m;
 }
+
+/** The (up to 3) contacts printed on a person's wallet card: the ones picked for them, in order, or else ICE contacts first, then A to Z. */
+export const CARD_CONTACTS_MAX = 3;
+export function cardContacts(m: any, contacts: any[]): any[] {
+  const picked = (Array.isArray(m?.card_contacts) ? m.card_contacts : []).map((id: any) => contacts.find((c) => c.id === Number(id))).filter(Boolean);
+  if (picked.length) return picked.slice(0, CARD_CONTACTS_MAX);
+  return contacts.filter((c) => c.is_ice).concat(contacts.filter((c) => !c.is_ice)).slice(0, CARD_CONTACTS_MAX);
+}

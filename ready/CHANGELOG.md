@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.22.0
+
+- **Choose who is on each wallet card.** Edit a person on **Household** and use **Wallet card contacts** to pick up to three contacts for the "If found or hurt, call" part of their wallet card, in the order you tap them. A child's card can list the parents and a school friend's family, an adult's card a partner and a sibling. Leave it empty to keep the automatic choice (ICE contacts first, then A to Z).
+
 ## 1.21.0
 
 - **Pick your family's radio channels.** On **Comms & radio**, the radio channel plan now has **Primary channel** and **Backup channel** pickers. The wallet cards print the primary channel (and the backup, if you pick one) instead of guessing from the list, and the binder's radio plan marks both. Leave the primary on **Automatic** to keep the old choice.

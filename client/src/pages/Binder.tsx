@@ -8,7 +8,7 @@ import { Link } from 'react-router-dom';
 import { SettingField } from './Household';
 import { useRows, useSettings, useDashboard } from '../lib/store';
 import { PageHead } from '../components/ui';
-import { fmtVolume, fmtNum, groupBy, todayStr, KIND_EMOJI, ageLabel } from '../lib/format';
+import { fmtVolume, fmtNum, groupBy, todayStr, KIND_EMOJI, ageLabel, cardContacts } from '../lib/format';
 import { usePageContext } from '../App';
 import * as C from '../../../shared/calculators.mjs';
 import { REFERENCE, refHtml } from '../lib/reference';
@@ -258,7 +258,7 @@ export default function Binder() {
 }
 
 function WalletCard({ m, meds, contacts, points, channels, s }: { m: any; meds: any[]; contacts: any[]; points: any[]; channels: any[]; s: any }) {
-  const ice = contacts.filter((c: any) => c.is_ice).concat(contacts.filter((c: any) => !c.is_ice)).slice(0, 3);
+  const ice = cardContacts(m, contacts);
   const { primary: ch, backup } = familyChannels(channels, s);
   const checkins: Checkin[] = Array.isArray(s.checkins) ? s.checkins : [];
   const times = checkins.slice(0, 2).map((c) => (c.every === 'day' ? `daily ${String(c.hour ?? 12).padStart(2, '0')}:${String(c.minute || 0).padStart(2, '0')}` : `every hour at :${String(c.minute || 0).padStart(2, '0')}`)).join(', ');

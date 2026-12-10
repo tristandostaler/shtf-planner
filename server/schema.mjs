@@ -30,6 +30,7 @@ export const collections = {
       medical: { type: 'text', desc: 'Conditions, mobility needs, devices (CPAP, glasses...)' },
       medications: { type: 'text', desc: 'Legacy free-text note about medications. Do not write new medications here: add one row per medication to the "medications" collection (with the quantity on hand) instead.' },
       allergies: { type: 'text' },
+      card_contacts: { type: 'json', desc: 'Contacts printed under "If found or hurt, call" on this person\'s wallet card in the binder: an array of up to 3 contact ids, in order, e.g. [4, 2]. Not set or [] = automatic (ICE contacts first, then A to Z)' },
       notes: { type: 'text' },
     },
   },
