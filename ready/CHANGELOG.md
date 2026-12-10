@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.23.1
+
+- **Simpler wallet cards.** The "If we get separated" side of the wallet cards now lists each meeting point by name and address only, without the MGRS grid reference. The binder's map places page still has the grid references for radio use.
+
 ## 1.23.0
 
 - **Contacts on every wallet card.** A new **Wallet cards** section on **Household** sets contacts that go on everyone's card, such as both parents. They are printed first, followed by the contacts picked for each person.

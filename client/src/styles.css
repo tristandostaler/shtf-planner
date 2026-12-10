@@ -560,5 +560,4 @@ body.map-full-open { overflow: hidden; }
 .wallet-card .wc-title { font-weight: 800; font-size: 6.4pt; letter-spacing: .04em; color: #b00; margin-bottom: 1mm; }
 .wallet-card .wc-name { font-weight: 800; font-size: 10pt; margin-bottom: .5mm; }
 .wallet-card .wc-sub { font-weight: 700; margin-top: 1mm; text-transform: uppercase; font-size: 5.8pt; letter-spacing: .05em; color: #444; }
-.wallet-card .wc-grid { font-family: ui-monospace, Menlo, monospace; font-size: 6pt; }
 .wallet-card .wc-foot { margin-top: 1mm; font-style: italic; color: #444; }

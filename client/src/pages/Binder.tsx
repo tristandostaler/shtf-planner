@@ -278,7 +278,7 @@ function WalletCard({ m, meds, contacts, points, channels, s }: { m: any; meds: 
       </div>
       <div className="face">
         <div className="wc-title">IF WE GET SEPARATED</div>
-        {points.slice(0, 3).map((p: any, i: number) => <div key={p.id}><b>{i + 1}. {p.name}</b>{p.address ? `, ${p.address}` : ''}{p.lat != null && p.lon != null ? <span className="wc-grid"> {mgrs(p.lat, p.lon)}</span> : null}</div>)}
+        {points.slice(0, 3).map((p: any, i: number) => <div key={p.id}><b>{i + 1}. {p.name}</b>{p.address ? `, ${p.address}` : ''}</div>)}
         {points.length === 0 && <div>Meet at: __________________</div>}
         <div className="wc-sub">Radio</div>
         <div>{ch ? <><b>{ch.name}</b> {channelLine(ch)}</> : 'Channel: ______'}{times ? ` · ${times}` : ''}</div>

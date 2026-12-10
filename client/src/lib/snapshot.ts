@@ -24,7 +24,7 @@ th, td { border: 1px solid #c9c6bc; padding: 5px 7px; text-align: left; vertical
 .wallet-card .face + .face { border-left: 1px dotted #999; }
 .wallet-card .wc-title { font-weight: 800; font-size: 6.4pt; letter-spacing: .04em; color: #b00; margin-bottom: 1mm; }
 .wallet-card .wc-name { font-weight: 800; font-size: 10pt; } .wallet-card .wc-sub { font-weight: 700; margin-top: 1mm; text-transform: uppercase; font-size: 5.8pt; color: #444; }
-.wallet-card .wc-grid { font-family: ui-monospace, Menlo, monospace; font-size: 6pt; } .wallet-card .wc-foot { margin-top: 1mm; font-style: italic; color: #444; }
+.wallet-card .wc-foot { margin-top: 1mm; font-style: italic; color: #444; }
 @media (max-width: 600px) { main { padding: 8px; } .binder-section { padding: 12px; } table { font-size: 12px; } }
 @media print { header.snap, nav.toc { display: none; } body { background: #fff; } .binder-section { border: 0; break-before: page; } }
 `;
