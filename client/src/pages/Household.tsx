@@ -4,7 +4,7 @@ import { Plus, Pencil, Users, Sparkles, Pill, Car } from 'lucide-react';
 import { useRows, useSettings, useMeta, saveSettings, useDashboard } from '../lib/store';
 import { PageHead, Empty, toast, toastError, Masonry } from '../components/ui';
 import { RecordForm } from '../components/RecordForm';
-import { KIND_EMOJI, fmtNum, fmtVolume, ageLabel, daysUntil, cardContacts, CARD_CONTACTS_MAX } from '../lib/format';
+import { KIND_EMOJI, fmtNum, fmtVolume, ageLabel, daysUntil, cardContacts, contactIds, CARD_CONTACTS_MAX } from '../lib/format';
 import { askAssistant, usePageContext } from '../App';
 
 export function SettingField({ k, label, type = 'text', options, hint, suffix, normalize }: { k: string; label: string; type?: string; options?: string[]; hint?: string; suffix?: string; normalize?: (v: string) => string }) {
@@ -69,29 +69,54 @@ function MedicationList({ meds, goalDays, onEdit, onAdd }: { meds: any[]; goalDa
 
 const PET_KINDS = ['dog', 'cat', 'other_pet'];
 
-// Pick which contacts go on this person's wallet card, in the order tapped. None picked = automatic.
-function CardContactsEditor({ draft, set, contacts }: { draft: any; set: (k: string, v: any) => void; contacts: any[] }) {
-  const picked: number[] = (Array.isArray(draft.card_contacts) ? draft.card_contacts : []).map(Number).filter((id: number) => contacts.some((c) => c.id === id));
+// Tap contacts to put them on wallet cards, in the order tapped. `fixed` are already on every card (household defaults).
+function ContactPicker({ value, onChange, contacts, fixed = [], hint }: { value: number[]; onChange: (ids: number[]) => void; contacts: any[]; fixed?: number[]; hint: string }) {
   if (!contacts.length) return <div className="small muted">Add contacts on the <Link to="/comms" style={{ color: 'var(--accent)' }}>Comms</Link> page first.</div>;
-  const full = picked.length >= CARD_CONTACTS_MAX;
-  const auto = picked.length ? null : cardContacts({}, contacts);
+  const order = [...fixed, ...value.filter((id) => !fixed.includes(id))];
+  const full = order.length >= CARD_CONTACTS_MAX;
   return (
     <div className="col" style={{ gap: 6 }}>
       <div className="chips">
         {contacts.map((c) => {
-          const i = picked.indexOf(c.id);
+          const isFixed = fixed.includes(c.id);
+          const i = order.indexOf(c.id);
           const on = i >= 0;
+          const off = isFixed || (!on && full);
+          const cut = i >= CARD_CONTACTS_MAX;
           return (
-            <button key={c.id} type="button" className={`chip ${on ? 'on' : ''}`} aria-pressed={on} disabled={!on && full} style={!on && full ? { opacity: 0.5, cursor: 'default' } : undefined}
-              onClick={() => set('card_contacts', on ? picked.filter((x) => x !== c.id) : [...picked, c.id])}>
-              {on && <span className="n">{i + 1}.</span>}{c.is_ice ? '★ ' : ''}{c.name}{c.relation ? ` (${c.relation})` : ''}
+            <button key={c.id} type="button" className={`chip ${on ? 'on' : ''}`} aria-pressed={on} disabled={off}
+              title={isFixed ? 'On every card: change this under Wallet cards on the Household page' : undefined}
+              style={off ? { opacity: isFixed ? 0.75 : 0.5, cursor: 'default' } : cut ? { opacity: 0.6, textDecoration: 'line-through' } : undefined}
+              onClick={() => onChange(on ? value.filter((x) => x !== c.id) : [...value, c.id])}>
+              {on && !cut && <span className="n">{i + 1}.</span>}{c.is_ice ? '★ ' : ''}{c.name}{c.relation ? ` (${c.relation})` : ''}{isFixed && <span className="n">everyone</span>}{cut && <span className="n">not printed</span>}
             </button>
           );
         })}
       </div>
-      <div className="tiny muted">{auto ? `Automatic: ${auto.map((c) => c.name).join(', ')} (ICE contacts first, then A to Z). Tap contacts to choose your own.` : `Printed in this order, up to ${CARD_CONTACTS_MAX}. Tap again to remove.`}</div>
+      <div className="tiny muted">{hint}</div>
     </div>
   );
+}
+
+function autoHint(contacts: any[], s: any) {
+  return `Automatic: ${cardContacts({}, contacts, { ...s, card_contacts_all: [] }).map((c) => c.name).join(', ')} (ICE contacts first, then A to Z).`;
+}
+
+function CardContactsEditor({ draft, set, contacts, s }: { draft: any; set: (k: string, v: any) => void; contacts: any[]; s: any }) {
+  const fixed = contactIds(s.card_contacts_all, contacts);
+  const own = contactIds(draft.card_contacts, contacts).filter((id) => !fixed.includes(id));
+  const hint = !fixed.length && !own.length ? `${autoHint(contacts, s)} Tap contacts to choose your own.`
+    : `Printed in this order, up to ${CARD_CONTACTS_MAX}.${fixed.length ? ' Contacts marked "everyone" are on every card.' : ''} Tap again to remove.`;
+  return <ContactPicker value={own} onChange={(ids) => set('card_contacts', ids)} contacts={contacts} fixed={fixed} hint={hint} />;
+}
+
+function HouseholdCardContacts({ contacts, s }: { contacts: any[]; s: any }) {
+  const value = contactIds(s.card_contacts_all, contacts);
+  const save = async (ids: number[]) => {
+    try { const { batch } = await saveSettings({ card_contacts_all: ids }); toast('Saved', { batch }); } catch (e) { toastError(e); }
+  };
+  return <ContactPicker value={value} onChange={save} contacts={contacts}
+    hint={value.length ? `Printed first on every person's card, in this order. Add more per person by editing them above (up to ${CARD_CONTACTS_MAX} in all).` : `${autoHint(contacts, s)} Tap contacts to put them on every person's card.`} />;
 }
 
 export default function Household() {
@@ -175,6 +200,12 @@ export default function Household() {
         </div>
       </div>
 
+      <div className="card mt-24">
+        <div className="card-head"><h2>Wallet cards</h2><Link to="/binder" className="btn sm">Print binder</Link></div>
+        <p className="small muted" style={{ marginTop: 0 }}>Contacts listed under "If found or hurt, call" on everyone's wallet card.</p>
+        <HouseholdCardContacts contacts={contacts} s={s} />
+      </div>
+
       <div className="card flush mt-24">
         <div className="card-head" style={{ padding: '16px 16px 4px' }}><h2>Vehicles</h2><button className="btn sm" onClick={() => setVehEdit({})}><Plus size={14} /> Add vehicle</button></div>
         {vehicles.length === 0 ? <p className="small muted" style={{ padding: '4px 16px 16px' }}>Add the vehicles you could evacuate in: fuel type, tank size and consumption.</p> : (
@@ -192,8 +223,8 @@ export default function Household() {
       {edit && <RecordForm collection="members" record={edit.id ? edit : undefined} onClose={() => setEdit(null)}
         fields={['name', 'kind', 'birth_date', ...(edit.age && !edit.birth_date ? ['age'] : []), 'sex', 'weight_kg', 'activity', 'blood_type', ...(edit.medications ? ['medications'] : []), 'medical', 'allergies', 'card_contacts', 'calories_per_day', 'water_l_per_day', 'notes']}
         visible={(f, draft) => !['sex', 'card_contacts'].includes(f) || !PET_KINDS.includes(draft.kind)}
-        custom={{ card_contacts: (draft, set) => <CardContactsEditor draft={draft} set={set} contacts={contacts} /> }}
-        hints={{ medications: 'Old free-text note. Add each medication with how much you have using Add on the member card, then clear this.', weight_kg: 'Daily calories are calculated from weight, age and activity. Leave empty to use a typical value.', birth_date: 'Age is worked out from this. An estimate is fine for a rescue pet.', calories_per_day: 'Only to override the calculated value.', card_contacts: 'Who is listed under "If found or hurt, call" on this person\'s wallet card in the binder.' }} />}
+        custom={{ card_contacts: (draft, set) => <CardContactsEditor draft={draft} set={set} contacts={contacts} s={s} /> }}
+        hints={{ medications: 'Old free-text note. Add each medication with how much you have using Add on the member card, then clear this.', weight_kg: 'Daily calories are calculated from weight, age and activity. Leave empty to use a typical value.', birth_date: 'Age is worked out from this. An estimate is fine for a rescue pet.', calories_per_day: 'Only to override the calculated value.', card_contacts: 'Who is listed under "If found or hurt, call" on this person\'s wallet card in the binder, after the contacts set for everyone.' }} />}
 
       {vehEdit && <RecordForm collection="vehicles" record={vehEdit.id ? vehEdit : undefined} onClose={() => setVehEdit(null)} />}
 

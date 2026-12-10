@@ -258,7 +258,7 @@ export default function Binder() {
 }
 
 function WalletCard({ m, meds, contacts, points, channels, s }: { m: any; meds: any[]; contacts: any[]; points: any[]; channels: any[]; s: any }) {
-  const ice = cardContacts(m, contacts);
+  const ice = cardContacts(m, contacts, s);
   const { primary: ch, backup } = familyChannels(channels, s);
   const checkins: Checkin[] = Array.isArray(s.checkins) ? s.checkins : [];
   const times = checkins.slice(0, 2).map((c) => (c.every === 'day' ? `daily ${String(c.hour ?? 12).padStart(2, '0')}:${String(c.minute || 0).padStart(2, '0')}` : `every hour at :${String(c.minute || 0).padStart(2, '0')}`)).join(', ');

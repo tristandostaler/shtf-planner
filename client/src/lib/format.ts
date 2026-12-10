@@ -79,10 +79,12 @@ export function groupBy<T>(rows: T[], key: (r: T) => string) {
   return m;
 }
 
-/** The (up to 3) contacts printed on a person's wallet card: the ones picked for them, in order, or else ICE contacts first, then A to Z. */
-export const CARD_CONTACTS_MAX = 3;
-export function cardContacts(m: any, contacts: any[]): any[] {
-  const picked = (Array.isArray(m?.card_contacts) ? m.card_contacts : []).map((id: any) => contacts.find((c) => c.id === Number(id))).filter(Boolean);
-  if (picked.length) return picked.slice(0, CARD_CONTACTS_MAX);
+/** The contacts printed on a person's wallet card: the household's defaults (card_contacts_all), then the person's own picks, up to 5; with neither, ICE contacts first, then A to Z. */
+export const CARD_CONTACTS_MAX = 5;
+export const contactIds = (v: any, contacts: any[]): number[] =>
+  [...new Set<number>((Array.isArray(v) ? v : []).map(Number))].filter((id) => contacts.some((c) => c.id === id));
+export function cardContacts(m: any, contacts: any[], s: any): any[] {
+  const ids = [...new Set([...contactIds(s?.card_contacts_all, contacts), ...contactIds(m?.card_contacts, contacts)])];
+  if (ids.length) return ids.slice(0, CARD_CONTACTS_MAX).map((id) => contacts.find((c) => c.id === id));
   return contacts.filter((c) => c.is_ice).concat(contacts.filter((c) => !c.is_ice)).slice(0, CARD_CONTACTS_MAX);
 }

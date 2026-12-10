@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.23.0
+
+- **Contacts on every wallet card.** A new **Wallet cards** section on **Household** sets contacts that go on everyone's card, such as both parents. They are printed first, followed by the contacts picked for each person.
+- **Up to five contacts per card.** Wallet cards now list up to five people under "If found or hurt, call", instead of three.
+
 ## 1.22.0
 
 - **Choose who is on each wallet card.** Edit a person on **Household** and use **Wallet card contacts** to pick up to three contacts for the "If found or hurt, call" part of their wallet card, in the order you tap them. A child's card can list the parents and a school friend's family, an adult's card a partner and a sibling. Leave it empty to keep the automatic choice (ICE contacts first, then A to Z).
