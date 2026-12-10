@@ -67,3 +67,15 @@ export function nextCheckin(list: Checkin[], now = new Date()) {
 }
 
 export const hhmm = (d: Date) => `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+
+/** The family's primary and backup radio channels. The primary falls back to a channel named or used for family/check-in, then to any non-NOAA channel, when none is picked (or the picked one was deleted). */
+export function familyChannels(channels: any[], s: any): { primary: any | null; backup: any | null; picked: boolean } {
+  const byId = (id: any) => (id == null ? null : channels.find((c) => c.id === id) || null);
+  const chosen = byId(s.radio_primary_channel);
+  const primary = chosen || channels.find((c) => /family|check/i.test(`${c.purpose || ''} ${c.name}`)) || channels.find((c) => c.service !== 'NOAA') || null;
+  const b = byId(s.radio_backup_channel);
+  return { primary, backup: b && b !== primary ? b : null, picked: !!chosen };
+}
+
+/** One-line radio settings for print: "GMRS20 462.6750 MHz tone 141.3". */
+export const channelLine = (c: any) => `${Number(c.mhz).toFixed(4)} MHz${c.tone_mode === 'DTCS' ? ` DCS ${c.dtcs}` : c.tone ? ` tone ${c.tone}` : ''}`;

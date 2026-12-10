@@ -5,7 +5,7 @@ import * as C from '../../../shared/calculators.mjs';
 import { api, uid, BASE } from '../lib/api';
 import { bulk, refresh } from '../lib/store';
 import { Modal, Seg, Check, confirmDialog, Masonry } from '../components/ui';
-import { PHONETIC, MORSE, toMorse, PROWORDS, CALL_SCRIPT, nextCheckin, hhmm, type Checkin } from '../lib/radio';
+import { PHONETIC, MORSE, toMorse, PROWORDS, CALL_SCRIPT, nextCheckin, hhmm, familyChannels, type Checkin } from '../lib/radio';
 import { useRows, useSettings, saveSettings } from '../lib/store';
 import { PageHead, Empty, toast, toastError } from '../components/ui';
 import { RecordForm } from '../components/RecordForm';
@@ -169,7 +169,37 @@ function ReferencePicker({ onClose }: { onClose: () => void }) {
   );
 }
 
+/** Picks the family's primary and backup channels (settings radio_primary_channel / radio_backup_channel). */
+function ChannelPicks({ channels }: { channels: any[] }) {
+  const s = useSettings();
+  const { primary, backup, picked } = familyChannels(channels, s);
+  const save = async (k: string, v: string, label: string) => {
+    try { const { batch } = await saveSettings({ [k]: v ? Number(v) : null }); toast(`${label} saved`, { batch }); } catch (e) { toastError(e); }
+  };
+  const opts = channels.map((c: any) => <option key={c.id} value={c.id}>{c.name} · {Number(c.mhz).toFixed(4)} MHz{c.purpose ? ` · ${c.purpose}` : ''}</option>);
+  return (
+    <div className="form-grid" style={{ padding: '4px 16px 12px' }}>
+      <div className="field">
+        <label htmlFor="ch-primary">Primary channel</label>
+        <select id="ch-primary" className="select" value={picked ? primary.id : ''} onChange={(e) => save('radio_primary_channel', e.target.value, 'Primary channel')}>
+          <option value="">{primary ? `Automatic (${primary.name})` : 'Automatic'}</option>{opts}
+        </select>
+        <span className="hint">Where the family talks first. Printed on the wallet cards.</span>
+      </div>
+      <div className="field">
+        <label htmlFor="ch-backup">Backup channel</label>
+        <select id="ch-backup" className="select" value={backup ? backup.id : ''} onChange={(e) => save('radio_backup_channel', e.target.value, 'Backup channel')}>
+          <option value="">None</option>{channels.filter((c: any) => c !== primary).map((c: any) => <option key={c.id} value={c.id}>{c.name} · {Number(c.mhz).toFixed(4)} MHz{c.purpose ? ` · ${c.purpose}` : ''}</option>)}
+        </select>
+        <span className="hint">Where to switch when the primary is busy or jammed.</span>
+      </div>
+    </div>
+  );
+}
+
 function ChannelPlan({ channels }: { channels: any[] }) {
+  const s = useSettings();
+  const fam = familyChannels(channels, s);
   const [edit, setEdit] = useState<any>(null);
   const [pick, setPick] = useState(false);
   const fileRef = useRef<HTMLInputElement>(null);
@@ -195,12 +225,13 @@ function ChannelPlan({ channels }: { channels: any[] }) {
         <a className={`btn sm ghost ${channels.length ? '' : 'disabled'}`} href={`${BASE ? `${BASE}/` : ''}api/radio/chirp.csv`} aria-disabled={!channels.length}><Download size={14} /> Export CHIRP CSV</a>
         <input ref={fileRef} type="file" accept=".csv,text/csv" hidden onChange={(e) => e.target.files?.[0] && doImport(e.target.files[0])} />
       </div>
+      {channels.length > 0 && <ChannelPicks channels={channels} />}
       {channels.length === 0 ? <Empty icon="📻" title="No channels yet" text="Pick a family channel (e.g. GMRS 20 with a tone), your local repeaters and NOAA weather. Export to CHIRP to program every radio the same way." /> : (
         <div className="table-wrap"><table className="table">
           <thead><tr><th>#</th><th>Name</th><th className="right">MHz</th><th>Offset</th><th>Tone</th><th>Mode</th><th>Service</th><th>Use</th></tr></thead>
           <tbody>{channels.map((c: any, i: number) => (
             <tr key={c.id} className="clickable" onClick={() => setEdit(c)}>
-              <td className="muted num">{i + 1}</td><td className="strong">{c.name}</td><td className="right num">{Number(c.mhz).toFixed(4)}</td><td className="num">{offset(c)}</td><td className="num">{tone(c)}</td><td>{c.mode}</td><td><span className="badge">{c.service}</span></td><td className="small">{c.purpose || c.notes || ''}</td>
+              <td className="muted num">{i + 1}</td><td className="strong" style={{ whiteSpace: 'nowrap' }}>{c.name}{c === fam.primary && <span className="badge green" style={{ marginLeft: 6 }}>Primary</span>}{c === fam.backup && <span className="badge blue" style={{ marginLeft: 6 }}>Backup</span>}</td><td className="right num">{Number(c.mhz).toFixed(4)}</td><td className="num">{offset(c)}</td><td className="num">{tone(c)}</td><td>{c.mode}</td><td><span className="badge">{c.service}</span></td><td className="small">{c.purpose || c.notes || ''}</td>
             </tr>
           ))}</tbody>
         </table></div>

@@ -12,7 +12,7 @@ import { fmtVolume, fmtNum, groupBy, todayStr, KIND_EMOJI, ageLabel } from '../l
 import { usePageContext } from '../App';
 import * as C from '../../../shared/calculators.mjs';
 import { REFERENCE, refHtml } from '../lib/reference';
-import { PHONETIC, type Checkin } from '../lib/radio';
+import { PHONETIC, familyChannels, channelLine, type Checkin } from '../lib/radio';
 import { KIND_ICON, logTime } from '../components/CrisisLog';
 
 const mgrs = (lat: any, lon: any) => { try { return lat == null || lon == null ? '' : C.toMgrs({ lat, lon }).mgrs; } catch { return ''; } };
@@ -63,6 +63,7 @@ export default function Binder() {
   const waypoints = useRows('waypoints');
   const log = useRows('crisis_log');
   const ownRefs = useRows('reference_cards');
+  const fam = familyChannels(channels, s);
   usePageContext('Print binder builder');
   const n = dash?.readiness.needs;
   const binderRef = useRef<HTMLDivElement>(null);
@@ -94,9 +95,12 @@ export default function Binder() {
             <button className="btn" onClick={saveOffline} disabled={saving} title="One HTML file with the whole plan that opens on a phone without the Ready server">{saving ? <Loader2 size={16} className="spin" /> : <Smartphone size={16} />} Offline copy for phones</button>
             <button className="btn primary" onClick={() => window.print()}><Printer size={16} /> Print / save PDF</button></div>} />
         <p className="small muted" style={{ marginTop: -6, marginBottom: 12 }}><b>Offline copy</b> saves the whole plan as one file that opens in any browser with no server or internet. Keep it in Files (iPhone) or Downloads (Android) on every phone, and save a new one after big changes.{savedAt ? ` Last saved on this device ${new Date(savedAt).toLocaleDateString()}.` : ''} It holds your household's personal and medical details, so only keep it on your own devices.</p>
-        <div className="chips" style={{ marginBottom: 16 }}>
+        <div className="chips" style={{ marginBottom: SECTIONS.some(([k]) => on[k]) ? 16 : 6, alignItems: 'center' }}>
+          <button className="btn ghost sm" onClick={() => setOn(Object.fromEntries(SECTIONS.map(([k]) => [k, true])))} disabled={SECTIONS.every(([k]) => on[k])}>All</button>
+          <button className="btn ghost sm" onClick={() => setOn(Object.fromEntries(SECTIONS.map(([k]) => [k, false])))} disabled={!SECTIONS.some(([k]) => on[k])}>None</button>
           {SECTIONS.map(([k, l]) => <button key={k} className={`chip ${on[k] ? 'on' : ''}`} onClick={() => setOn({ ...on, [k]: !on[k] })}>{l}</button>)}
         </div>
+        {!SECTIONS.some(([k]) => on[k]) && <p className="small muted" style={{ marginBottom: 16 }}>No sections picked: only the first page will print. Tap a section to add it.</p>}
         <details className="card" style={{ marginBottom: 16 }}>
           <summary className="strong" style={{ cursor: 'pointer' }}>Phone numbers and shut-offs</summary>
           <p className="small muted" style={{ margin: '8px 0 12px' }}>Printed on the first page and in Quick reference. Leave one empty to print a blank line to fill in by hand. Everything else in the binder comes from your plan: use <b>Edit</b> next to a section to change it.</p>
@@ -194,8 +198,9 @@ export default function Binder() {
             <h2>Radio plan <Edit to="/comms" /></h2>
             {Array.isArray(s.checkins) && s.checkins.length > 0 && <><h3>Check-in times</h3><ul className="small">{s.checkins.map((c: Checkin, i: number) => <li key={i}>{checkinText(c)}</li>)}</ul></>}
             {channels.length > 0 && <><h3>Channels</h3>
+              {(fam.primary || fam.backup) && <p className="small">{fam.primary && <>Primary: <b>{fam.primary.name}</b> {channelLine(fam.primary)}</>}{fam.primary && fam.backup && ' · '}{fam.backup && <>Backup: <b>{fam.backup.name}</b> {channelLine(fam.backup)}</>}</p>}
               <table><thead><tr><th>#</th><th>Name</th><th>MHz</th><th>Offset</th><th>Tone</th><th>Mode</th><th>Service</th><th>Use</th></tr></thead>
-                <tbody>{channels.map((c: any, i: number) => <tr key={c.id}><td>{i + 1}</td><td>{c.name}</td><td>{Number(c.mhz).toFixed(4)}</td><td>{c.duplex === '+' || c.duplex === '-' ? `${c.duplex}${c.offset_mhz}` : c.duplex === 'off' ? 'RX only' : c.duplex === 'split' ? `TX ${c.offset_mhz}` : ''}</td><td>{c.tone_mode === 'DTCS' ? `DCS ${c.dtcs}` : c.tone_mode ? c.tone : ''}</td><td>{c.mode}</td><td>{c.service}</td><td>{c.purpose || c.notes}</td></tr>)}</tbody></table></>}
+                <tbody>{channels.map((c: any, i: number) => <tr key={c.id}><td>{i + 1}</td><td>{c.name}{c === fam.primary ? ' ★ primary' : c === fam.backup ? ' · backup' : ''}</td><td>{Number(c.mhz).toFixed(4)}</td><td>{c.duplex === '+' || c.duplex === '-' ? `${c.duplex}${c.offset_mhz}` : c.duplex === 'off' ? 'RX only' : c.duplex === 'split' ? `TX ${c.offset_mhz}` : ''}</td><td>{c.tone_mode === 'DTCS' ? `DCS ${c.dtcs}` : c.tone_mode ? c.tone : ''}</td><td>{c.mode}</td><td>{c.service}</td><td>{c.purpose || c.notes}</td></tr>)}</tbody></table></>}
             <h3>Phonetic alphabet</h3>
             <p className="small" style={{ columns: 4 }}>{PHONETIC.slice(0, 26).map(([k, v]) => <span key={k} style={{ display: 'block' }}><b>{k}</b> {v}</span>)}</p>
             <p className="small">Distress: <b>MAYDAY</b> ×3 (life in danger), <b>PAN-PAN</b> ×3 (urgent). Listen first; give who, where, what, what you need; end with “out”.</p>
@@ -254,7 +259,7 @@ export default function Binder() {
 
 function WalletCard({ m, meds, contacts, points, channels, s }: { m: any; meds: any[]; contacts: any[]; points: any[]; channels: any[]; s: any }) {
   const ice = contacts.filter((c: any) => c.is_ice).concat(contacts.filter((c: any) => !c.is_ice)).slice(0, 3);
-  const ch = channels.find((c: any) => /family|check/i.test(`${c.purpose || ''} ${c.name}`)) || channels.find((c: any) => c.service !== 'NOAA') || null;
+  const { primary: ch, backup } = familyChannels(channels, s);
   const checkins: Checkin[] = Array.isArray(s.checkins) ? s.checkins : [];
   const times = checkins.slice(0, 2).map((c) => (c.every === 'day' ? `daily ${String(c.hour ?? 12).padStart(2, '0')}:${String(c.minute || 0).padStart(2, '0')}` : `every hour at :${String(c.minute || 0).padStart(2, '0')}`)).join(', ');
   const med = [m.blood_type && `Blood ${m.blood_type}`, m.allergies && `Allergies: ${m.allergies}`, m.medical].filter(Boolean).join(' · ');
@@ -269,14 +274,15 @@ function WalletCard({ m, meds, contacts, points, channels, s }: { m: any; meds: 
         {medList && <div><b>Takes:</b> {medList}</div>}
         <div className="wc-sub">If found or hurt, call:</div>
         {ice.length ? ice.map((c: any) => <div key={c.id}>{c.is_ice ? '★ ' : ''}{c.name}{c.relation ? ` (${c.relation})` : ''}: <b>{c.phone || c.alt_phone || '__________'}</b></div>) : <div>__________________ : __________</div>}
-        <div>Emergency: <b>911 / 112</b></div>
+        <div>Emergency: <b>{s.emergency_number || BLANK}</b></div>
       </div>
       <div className="face">
         <div className="wc-title">IF WE GET SEPARATED</div>
         {points.slice(0, 3).map((p: any, i: number) => <div key={p.id}><b>{i + 1}. {p.name}</b>{p.address ? `, ${p.address}` : ''}{p.lat != null && p.lon != null ? <span className="wc-grid"> {mgrs(p.lat, p.lon)}</span> : null}</div>)}
         {points.length === 0 && <div>Meet at: __________________</div>}
         <div className="wc-sub">Radio</div>
-        <div>{ch ? <><b>{ch.name}</b> {Number(ch.mhz).toFixed(4)} MHz{ch.tone_mode === 'DTCS' ? ` DCS ${ch.dtcs}` : ch.tone ? ` tone ${ch.tone}` : ''}</> : 'Channel: ______'}{times ? ` · ${times}` : ''}</div>
+        <div>{ch ? <><b>{ch.name}</b> {channelLine(ch)}</> : 'Channel: ______'}{times ? ` · ${times}` : ''}</div>
+        {backup && <div>Backup: <b>{backup.name}</b> {channelLine(backup)}</div>}
         <div className="wc-sub">Plan</div>
         <div>{[s.pace_primary, s.pace_alternate, s.pace_contingency].filter(Boolean).join(' → ')}</div>
         <div className="wc-foot">Text, don't call: texts get through when lines are busy.</div>

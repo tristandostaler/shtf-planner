@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.21.0
+
+- **Pick your family's radio channels.** On **Comms & radio**, the radio channel plan now has **Primary channel** and **Backup channel** pickers. The wallet cards print the primary channel (and the backup, if you pick one) instead of guessing from the list, and the binder's radio plan marks both. Leave the primary on **Automatic** to keep the old choice.
+- **Print only the part you need.** On **Print binder**, new **All** and **None** buttons sit next to the section picker. Tap **None**, then the one section you want (wallet cards, the crisis log sheet…) to see and print just that, without scrolling through the whole binder.
+- **Wallet cards use your emergency number.** The wallet cards in the Binder now show the emergency number set on the Binder page instead of always printing "911 / 112".
+
 ## 1.20.2
 
 - **No more doubled first message.** In a new conversation, the first message you send to the assistant no longer shows twice while it is answering.
