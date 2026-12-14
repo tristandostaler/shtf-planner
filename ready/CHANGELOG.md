@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.23.2
+
+- **Offline copy saves in the Home Assistant phone app.** On the Print binder page, "Offline copy for phones" now downloads the file to your phone's Downloads folder from the Home Assistant Android app too. Before, it said the file was saved but nothing arrived.
+
 ## 1.23.1
 
 - **Simpler wallet cards.** The "If we get separated" side of the wallet cards now lists each meeting point by name and address only, without the MGRS grid reference. The binder's map places page still has the grid references for radio use.

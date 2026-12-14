@@ -170,6 +170,31 @@ app.get('/api/export', wrap((req, res) => {
   return out;
 }));
 
+// Offline copy of the plan (built in the browser from the print binder). The browser posts it here and then
+// downloads it from a short-lived link, because the Home Assistant phone app cannot save files made in the page
+// (blob: links). The link works for a minute and may be fetched more than once (Android's download manager
+// requests it again after the app hands it over).
+const snapshots = new Map();
+app.post('/api/snapshot', wrap((req, res) => {
+  noStore(res);
+  const html = req.body?.html;
+  if (typeof html !== 'string' || !html.startsWith('<!DOCTYPE html>')) throw Object.assign(new Error('Nothing to save'), { status: 400 });
+  const name = String(req.body?.name || '').replace(/[^\w.-]+/g, '-').replace(/^[-.]+/, '').slice(0, 120) || 'ready-plan.html';
+  for (const [t, v] of snapshots) if (v.expires < Date.now()) snapshots.delete(t);
+  const ticket = randomBytes(32).toString('base64url');
+  snapshots.set(ticket, { html, name: name.endsWith('.html') ? name : `${name}.html`, expires: Date.now() + 60_000 });
+  return { ticket };
+}));
+app.get('/api/snapshot/:ticket', (req, res) => {
+  const v = snapshots.get(req.params.ticket);
+  if (!v || v.expires < Date.now()) return res.status(410).type('text').send('This download link has expired. Save the offline copy again.');
+  noStore(res);
+  res.setHeader('Content-Type', 'text/html; charset=utf-8');
+  res.setHeader('Content-Disposition', `attachment; filename="${v.name}"`);
+  res.setHeader('Content-Security-Policy', "default-src 'none'; style-src 'unsafe-inline'");
+  res.send(v.html);
+});
+
 app.get('/api/export/:collection.csv', wrap((req, res) => {
   const name = req.params.collection;
   const rows = crud.list(name, { limit: 100000 });

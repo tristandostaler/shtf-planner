@@ -1,3 +1,5 @@
+import { api, BASE } from './api';
+
 // Offline copy of the plan: one self-contained HTML file (no scripts, no server needed) built from the
 // rendered print binder, to keep on each phone for when the Ready server is down.
 
@@ -54,18 +56,23 @@ export function buildSnapshot(binder: HTMLElement, { household, savedAt }: { hou
 
 export const SNAPSHOT_KEY = 'ready.snapshotAt';
 
-/** Shares the file (phones: save to Files, AirDrop, messages) or downloads it. */
+/**
+ * Shares the file (phones: save to Files, AirDrop, messages) or downloads it. The download goes through a
+ * short-lived server link rather than a blob: link, because the Home Assistant phone app (an Android WebView)
+ * silently drops blob: downloads; a normal link is handed to Android's download manager like the JSON backup.
+ */
 export async function deliverSnapshot(html: string, filename: string) {
   const file = new File([html], filename, { type: 'text/html' });
   const nav: any = navigator;
   if (nav.canShare?.({ files: [file] }) && /Android|iPhone|iPad/i.test(navigator.userAgent)) {
     try { await nav.share({ files: [file], title: filename }); return 'shared'; } catch (e: any) { if (e?.name === 'AbortError') return 'cancelled'; }
   }
+  const { ticket } = await api<{ ticket: string }>('/snapshot', { body: { html, name: filename } });
   const a = document.createElement('a');
-  a.href = URL.createObjectURL(file);
+  a.href = `${BASE}/api/snapshot/${ticket}`;
   a.download = filename;
   document.body.appendChild(a);
   a.click();
-  setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
+  a.remove();
   return 'downloaded';
 }
