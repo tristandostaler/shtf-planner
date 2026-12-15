@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.27.0
+
+- **See an item's details without editing it.** On a list or kit (and on Shopping), click an item to open its details: quantity, category, priority and the full note, which the row cuts short. **Edit** in that window switches to the form. The checkbox still ticks the item, and double-clicking the name still renames it in place.
+
 ## 1.26.1
 
 - **Sidebar panel for everyone.** Ready's Home Assistant sidebar entry is no longer admin-only, so non-admin Home Assistant users can open it too.

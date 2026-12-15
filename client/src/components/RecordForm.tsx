@@ -1,8 +1,9 @@
 import { useMemo, useState } from 'react';
-import { Trash2, Sparkles, Loader2 } from 'lucide-react';
+import { Trash2, Sparkles, Loader2, Pencil } from 'lucide-react';
 import { api, uid } from '../lib/api';
 import { Modal, Switch, toast, toastError, confirmDialog } from './ui';
-import { createRow, updateRow, deleteRow, useMeta } from '../lib/store';
+import { createRow, updateRow, deleteRow, useMeta, useRows } from '../lib/store';
+import { relDate } from '../lib/format';
 
 const LABELS: Record<string, string> = {
   qty: 'Quantity', target_qty: 'Target quantity', calories_per_unit: 'Calories per unit (kcal)', volume_l: 'Liters per unit',
@@ -147,6 +148,55 @@ export function RecordForm({ collection, record, fields, title, onClose, onSaved
         })}
         <button type="submit" hidden />
       </form>
+    </Modal>
+  );
+}
+
+/**
+ * Read-only view of one record: every filled-in field, notes in full. "Edit" switches to the RecordForm with the same
+ * fields. Reads the live row by id, so it follows edits made meanwhile (by the assistant, another tab) and closes if the
+ * record is deleted.
+ */
+export function RecordView({ collection, record, fields, title, onClose, formFields }: {
+  collection: string; record: any; fields?: string[]; title?: React.ReactNode; onClose: () => void;
+  /** Fields for the edit form, when they differ from those shown. */
+  formFields?: string[];
+}) {
+  const meta = useMeta();
+  const def = meta.collections[collection];
+  const live = useRows(collection).find((r: any) => r.id === record.id);
+  const [editing, setEditing] = useState(false);
+  const row = live || record;
+  const keys = fields || Object.keys(def.fields).filter((k) => k !== 'sort' && !(def.parent && def.parent.field === k));
+  if (editing) return <RecordForm collection={collection} record={row} fields={formFields || fields} onClose={() => setEditing(false)} />;
+  const name = row.name || row.title || row.text || row.location || def.label.replace(/s$/, '');
+  const show = (k: string, f: any) => {
+    const v = row[k];
+    if (f.type === 'bool') return v ? 'Yes' : 'No';
+    if (f.type === 'enum') return pretty(String(v));
+    if (f.type === 'date') return `${v} (${relDate(v)})`;
+    return String(v);
+  };
+  const shown = keys.filter((k) => k !== 'name' && k !== 'title' && def.fields[k] && row[k] != null && row[k] !== '');
+  return (
+    <Modal title={title || name} onClose={onClose} footer={<>
+      <button className="btn ghost" onClick={onClose}>Close</button>
+      <button className="btn primary" onClick={() => setEditing(true)} autoFocus><Pencil size={16} /> Edit</button>
+    </>}>
+      {shown.length === 0 ? <div className="small muted">No details yet. Use Edit to add notes, a quantity or a category.</div> : (
+        <div className="form-grid">
+          {shown.map((k) => {
+            const f = def.fields[k];
+            const wide = f.type === 'text';
+            return (
+              <div key={k} className={`field ${wide ? 'full' : ''}`}>
+                <span className="label">{humanize(k)}</span>
+                <div style={wide ? { whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' } : { overflowWrap: 'anywhere' }}>{show(k, f)}</div>
+              </div>
+            );
+          })}
+        </div>
+      )}
     </Modal>
   );
 }

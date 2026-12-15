@@ -1,11 +1,11 @@
-import { useMemo, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { Plus, ListChecks, Pencil, Trash2, Sparkles, Printer, RotateCcw, CalendarCheck, Copy, BookmarkPlus, SlidersHorizontal } from 'lucide-react';
 import { TemplateEditor } from './Customize';
 import { useRows, useMeta, createRow, updateRow, deleteRow, refresh, bulk } from '../lib/store';
 import { api, uid } from '../lib/api';
 import { PageHead, Empty, Modal, Bar, Check, InlineEdit, Seg, toast, toastError, confirmDialog, Ring, Masonry } from '../components/ui';
-import { RecordForm } from '../components/RecordForm';
+import { RecordForm, RecordView } from '../components/RecordForm';
 import { QuickAdd } from './Scenarios';
 import { groupBy, relDate, todayStr, scoreColor, PRIORITY_ORDER } from '../lib/format';
 import { askAssistant, usePageContext } from '../App';
@@ -103,11 +103,25 @@ export default function Lists() {
   );
 }
 
+const ITEM_FIELDS = ['name', 'qty', 'unit', 'category', 'priority', 'checked', 'notes'];
+
 export function ItemRow({ it }: { it: any }) {
+  const [viewing, setViewing] = useState(false);
+  const timer = useRef<number | undefined>(undefined);
+  // A click anywhere on the row (outside its buttons) shows the details. On the name it waits a moment, so a
+  // double-click still renames in place instead.
+  const open = (e: React.MouseEvent) => {
+    const t = e.target as HTMLElement;
+    clearTimeout(timer.current);
+    if (e.detail > 1 || t.closest('button, a, input, textarea, select') || window.getSelection()?.toString()) return;
+    if (t.closest('.title')) timer.current = window.setTimeout(() => setViewing(true), 250);
+    else setViewing(true);
+  };
   return (
-    <div className={`item-row ${it.checked ? 'done' : ''}`}>
+    <div className={`item-row clickable ${it.checked ? 'done' : ''}`} onClick={open}>
       <Check on={it.checked} onChange={(v) => updateRow('list_items', it.id, { checked: v }).catch(toastError)} label={it.name} />
-      <div className="grow">
+      <div className="grow" tabIndex={0} role="button" aria-label={`Details for ${it.name}`}
+        onKeyDown={(e) => { if ((e.key === 'Enter' || e.key === ' ') && e.target === e.currentTarget) { e.preventDefault(); setViewing(true); } }}>
         <InlineEdit className="title" value={it.name} onSave={(v) => updateRow('list_items', it.id, { name: v }).catch(toastError)} />
         {(it.notes || it.qty > 1 || it.unit) && <div className="meta">{(it.qty !== 1 || it.unit) && <span>× {it.qty}{it.unit ? ` ${it.unit}` : ''}</span>}{it.notes && <span className="ellipsis" style={{ maxWidth: 360 }}>{it.notes}</span>}</div>}
       </div>
@@ -116,6 +130,7 @@ export function ItemRow({ it }: { it: any }) {
         <EditItemButton it={it} />
         <button className="icon-btn danger" aria-label="Delete item" onClick={async () => { try { const { batch } = await deleteRow('list_items', it.id); toast(`Removed ${it.name}`, { batch }); } catch (e) { toastError(e); } }}><Trash2 size={15} /></button>
       </div>
+      {viewing && <div onClick={(e) => e.stopPropagation()}><RecordView collection="list_items" record={it} fields={ITEM_FIELDS} onClose={() => setViewing(false)} /></div>}
     </div>
   );
 }
@@ -124,7 +139,7 @@ function EditItemButton({ it }: { it: any }) {
   const [open, setOpen] = useState(false);
   return <>
     <button className="icon-btn" aria-label="Edit item" onClick={() => setOpen(true)}><Pencil size={15} /></button>
-    {open && <RecordForm collection="list_items" record={it} onClose={() => setOpen(false)} fields={['name', 'qty', 'unit', 'category', 'priority', 'checked', 'notes']} />}
+    {open && <div onClick={(e) => e.stopPropagation()}><RecordForm collection="list_items" record={it} onClose={() => setOpen(false)} fields={ITEM_FIELDS} /></div>}
   </>;
 }
 
