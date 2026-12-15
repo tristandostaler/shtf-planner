@@ -9,6 +9,7 @@ import { RecordForm } from '../components/RecordForm';
 import { CrisisLog } from '../components/CrisisLog';
 import { pct, scoreColor, scoreBar, fmtNum } from '../lib/format';
 import { askAssistant, usePageContext } from '../App';
+import { printOrSave, pdfName } from '../lib/print';
 
 const PHASES = [
   { key: 'prepare', label: 'Prepare now', sub: 'Do these before anything happens' },
@@ -185,7 +186,7 @@ export function ScenarioDetail() {
         sub={s.description}
         actions={<>
           <button className="btn" onClick={() => askAssistant(`Review my "${s.name}" plan (scenario id ${s.id}). Add any important missing steps for my household and location, and point out what I should do first.`)}><Sparkles size={16} /> Improve plan</button>
-          <button className="btn icon" onClick={() => window.print()} aria-label="Print"><Printer size={16} /></button>
+          <button className="btn icon" onClick={() => printOrSave(null, pdfName(s.name))} aria-label="Print"><Printer size={16} /></button>
           <button className="btn icon" onClick={() => setAsTemplate(true)} aria-label="Save as template" title="Save as template for new scenarios"><BookmarkPlus size={16} /></button>
           <button className="btn icon" onClick={() => setEditing(true)} aria-label="Edit"><Pencil size={16} /></button>
           <button className="btn icon danger" onClick={remove} aria-label="Delete"><Trash2 size={16} /></button>

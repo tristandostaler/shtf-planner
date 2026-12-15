@@ -6,6 +6,7 @@ import { api, uid } from '../lib/api';
 import { PageHead, Empty, Bar, Seg, toast, toastError } from '../components/ui';
 import { RecordForm } from '../components/RecordForm';
 import { groupBy, PRIORITY_ORDER, relDate } from '../lib/format';
+import { printOrSave, pdfName } from '../lib/print';
 import { askAssistant, usePageContext } from '../App';
 import { choiceIcon } from '../lib/choices';
 import { useVault, uploadFiles } from '../lib/vault';
@@ -99,7 +100,7 @@ export default function Documents() {
       <PageHead eyebrow={<><FileText size={14} /> Stock</>} title="Documents" sub="What to print, keep in your go-bag, and back up digitally. Phones die and networks fail — paper doesn’t."
         actions={<>
           <button className="btn" onClick={() => askAssistant('Which documents should my household print and keep in the go-bag? Add any that are missing for our situation (kids, pets, medical needs, property).')}><Sparkles size={16} /> Tailor</button>
-          <button className="btn icon" onClick={() => window.print()} aria-label="Print checklist" title="Print checklist"><Printer size={16} /></button>
+          <button className="btn icon" onClick={() => printOrSave(null, pdfName('documents-checklist'))} aria-label="Print checklist" title="Print checklist"><Printer size={16} /></button>
           <button className="btn primary" onClick={() => setEdit({})}><Plus size={16} /> Add</button>
         </>} />
 

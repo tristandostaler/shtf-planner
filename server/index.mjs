@@ -43,7 +43,7 @@ const app = express();
 app.disable('x-powered-by');
 // Vault uploads are streamed (below), so their bodies must not be parsed here, even when the file is JSON.
 const jsonBody = express.json({ limit: '20mb' });
-const rawBody = (req) => (req.method === 'POST' && (req.path === '/api/vault/files' || req.path === '/api/maps')) || (req.method === 'PUT' && req.path.startsWith('/api/maps/uploads/'));
+const rawBody = (req) => (req.method === 'POST' && (req.path === '/api/vault/files' || req.path === '/api/maps' || req.path === '/api/snapshot/pdf')) || (req.method === 'PUT' && req.path.startsWith('/api/maps/uploads/'));
 app.use((req, res, next) => (rawBody(req) ? next() : jsonBody(req, res, next)));
 app.use((req, res, next) => {
   if (viaIngress(req) && normIp(req.socket.remoteAddress) !== INGRESS_PROXY_IP) return res.status(403).type('text').send('Forbidden');
@@ -182,17 +182,30 @@ app.post('/api/snapshot', wrap((req, res) => {
   const name = String(req.body?.name || '').replace(/[^\w.-]+/g, '-').replace(/^[-.]+/, '').slice(0, 120) || 'ready-plan.html';
   for (const [t, v] of snapshots) if (v.expires < Date.now()) snapshots.delete(t);
   const ticket = randomBytes(32).toString('base64url');
-  snapshots.set(ticket, { html, name: name.endsWith('.html') ? name : `${name}.html`, expires: Date.now() + 60_000 });
+  snapshots.set(ticket, { body: html, type: 'text/html; charset=utf-8', name: name.endsWith('.html') ? name : `${name}.html`, expires: Date.now() + 60_000 });
+  return { ticket };
+}));
+// A PDF made in the browser where window.print() does nothing (the Home Assistant Android app), downloaded the same way.
+app.post('/api/snapshot/pdf', express.raw({ type: 'application/pdf', limit: '80mb' }), wrap((req, res) => {
+  noStore(res);
+  const body = req.body;
+  if (!Buffer.isBuffer(body) || body.subarray(0, 5).toString('latin1') !== '%PDF-') throw Object.assign(new Error('Nothing to save'), { status: 400 });
+  let name = '';
+  try { name = decodeURIComponent(String(req.get('x-filename') || '')); } catch {}
+  name = name.replace(/[^\w.-]+/g, '-').replace(/^[-.]+/, '').slice(0, 120) || 'ready-plan.pdf';
+  for (const [t, v] of snapshots) if (v.expires < Date.now()) snapshots.delete(t);
+  const ticket = randomBytes(32).toString('base64url');
+  snapshots.set(ticket, { body, type: 'application/pdf', name: name.endsWith('.pdf') ? name : `${name}.pdf`, expires: Date.now() + 60_000 });
   return { ticket };
 }));
 app.get('/api/snapshot/:ticket', (req, res) => {
   const v = snapshots.get(req.params.ticket);
-  if (!v || v.expires < Date.now()) return res.status(410).type('text').send('This download link has expired. Save the offline copy again.');
+  if (!v || v.expires < Date.now()) return res.status(410).type('text').send('This download link has expired. Save it again in Ready.');
   noStore(res);
-  res.setHeader('Content-Type', 'text/html; charset=utf-8');
+  res.setHeader('Content-Type', v.type);
   res.setHeader('Content-Disposition', `attachment; filename="${v.name}"`);
   res.setHeader('Content-Security-Policy', "default-src 'none'; style-src 'unsafe-inline'");
-  res.send(v.html);
+  res.send(v.body);
 });
 
 app.get('/api/export/:collection.csv', wrap((req, res) => {

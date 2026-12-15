@@ -54,6 +54,10 @@ On **Settings → Home Assistant sensors**, link sensors to the plan. Ready read
 - **Air pressure** (a barometer) warns when the pressure falls fast, a sign that a storm is coming. Ready reads the last 3 hours from Home Assistant's history, so the trend is there right after a restart.
 - **Grid power** (an on/off or voltage sensor) alerts you to an outage and can turn on crisis mode for a scenario after the number of minutes you choose. Pick a sensor that keeps working during an outage (on a UPS or battery).
 
+## Printing
+
+In the Home Assistant Android app, which cannot open the print dialog, **Save PDF** on **Print binder** (and the print buttons on lists, scenarios and **Documents**) saves a PDF to Downloads instead; print it from there.
+
 ## When the server is down
 
 Ready runs on your Home Assistant, so it is unreachable when Home Assistant is off or the home network is down. On **Print binder**, use **Offline copy for phones** to save the whole plan as one file that opens in any browser without Ready. It includes the reference cards and the Field tools calculators. Keep it on every phone, and save a new copy after big changes. It contains your household's personal and medical details.

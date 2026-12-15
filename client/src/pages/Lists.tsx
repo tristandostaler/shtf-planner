@@ -9,6 +9,7 @@ import { RecordForm, RecordView } from '../components/RecordForm';
 import { QuickAdd } from './Scenarios';
 import { groupBy, relDate, todayStr, scoreColor, PRIORITY_ORDER } from '../lib/format';
 import { askAssistant, usePageContext } from '../App';
+import { printOrSave, pdfName } from '../lib/print';
 
 const KIND_LABEL: Record<string, string> = { kit: 'Kits & bags', checklist: 'Checklists', packing: 'Packing lists', shopping: 'Shopping', other: 'Other' };
 const LIST_FIELDS = ['name', 'icon', 'kind', 'description', 'owner', 'location', 'last_checked'];
@@ -204,7 +205,7 @@ export function ListDetail() {
         sub={list.description}
         actions={<>
           <button className="btn" onClick={() => askAssistant(`Review my list "${list.name}" (list id ${list.id}). Add anything important that is missing for my household, and remove duplicates.`)}><Sparkles size={16} /> Complete it</button>
-          <button className="btn icon" onClick={() => window.print()} aria-label="Print"><Printer size={16} /></button>
+          <button className="btn icon" onClick={() => printOrSave(null, pdfName(list.name))} aria-label="Print"><Printer size={16} /></button>
           <button className="btn icon" onClick={duplicate} aria-label="Duplicate" title="Duplicate"><Copy size={16} /></button>
           {list.kind !== 'shopping' && <button className="btn icon" onClick={() => setAsTemplate(true)} aria-label="Save as template" title="Save as template for new lists"><BookmarkPlus size={16} /></button>}
           <button className="btn icon" onClick={() => setEditing(true)} aria-label="Edit"><Pencil size={16} /></button>

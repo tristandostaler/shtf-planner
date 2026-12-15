@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.27.1
+
+- **Print / save PDF works in the Home Assistant Android app.** The app can't open the print dialog, so there the button on **Print binder** (now called **Save PDF**) and the print buttons on lists, scenarios and **Documents** save a PDF to your Downloads instead. Open it there to print or share it.
+
 ## 1.27.0
 
 - **See an item's details without editing it.** On a list or kit (and on Shopping), click an item to open its details: quantity, category, priority and the full note, which the row cuts short. **Edit** in that window switches to the form. The checkbox still ticks the item, and double-clicking the name still renames it in place.
