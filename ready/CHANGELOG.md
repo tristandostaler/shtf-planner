@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.26.1
+
+- **Sidebar panel for everyone.** Ready's Home Assistant sidebar entry is no longer admin-only, so non-admin Home Assistant users can open it too.
+
 ## 1.26.0
 
 - **Stored water per scenario.** Edit a scenario and set **Stored water for (days)** when you won't keep water for the whole duration and plan to switch to a sustainable source (well, rain catchment, filter) after that. The scenario's "Water for this" card and its readiness score then measure your stored water against those days instead of the full duration; food still uses the full duration. Leave it empty to keep the old behavior. New "Long-term grid down" scenarios start with 14 days of stored water; existing ones are unchanged until you set it. Scenario templates on the Customize page have the same field.
