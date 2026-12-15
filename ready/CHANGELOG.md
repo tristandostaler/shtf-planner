@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.24.0
+
+- **Field tools in the offline copy.** The offline copy for phones (Print binder → "Offline copy for phones") now has a **Field tools** section with the calculators: water treatment, unit converter, power and wire sizing, rationing, antenna builder, coordinates and bearings (with your GPS position), sun and moon, heat index and wind chill, rainwater and bug-out range. They use your plan's home location, meeting points, vehicles and supplies as of when the copy was saved, and work with no internet or server. The reference cards were already in the copy under Quick reference. Save a new offline copy to get the tools.
+
 ## 1.23.2
 
 - **Offline copy saves in the Home Assistant phone app.** On the Print binder page, "Offline copy for phones" now downloads the file to your phone's Downloads folder from the Home Assistant Android app too. Before, it said the file was saved but nothing arrived.

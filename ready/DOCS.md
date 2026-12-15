@@ -56,7 +56,7 @@ On **Settings → Home Assistant sensors**, link sensors to the plan. Ready read
 
 ## When the server is down
 
-Ready runs on your Home Assistant, so it is unreachable when Home Assistant is off or the home network is down. On **Print binder**, use **Offline copy for phones** to save the whole plan as one file that opens in any browser without Ready. Keep it on every phone, and save a new copy after big changes. It contains your household's personal and medical details.
+Ready runs on your Home Assistant, so it is unreachable when Home Assistant is off or the home network is down. On **Print binder**, use **Offline copy for phones** to save the whole plan as one file that opens in any browser without Ready. It includes the reference cards and the Field tools calculators. Keep it on every phone, and save a new copy after big changes. It contains your household's personal and medical details.
 
 ## Official alerts
 

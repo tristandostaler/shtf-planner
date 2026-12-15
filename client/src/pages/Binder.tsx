@@ -63,12 +63,28 @@ export default function Binder() {
   const waypoints = useRows('waypoints');
   const log = useRows('crisis_log');
   const ownRefs = useRows('reference_cards');
+  const stations = useRows('power_stations');
+  const loads = useRows('power_loads');
+  const vehicles = useRows('vehicles');
   const fam = familyChannels(channels, s);
   usePageContext('Print binder builder');
   const n = dash?.readiness.needs;
   const binderRef = useRef<HTMLDivElement>(null);
   const [saving, setSaving] = useState(false);
   const [savedAt, setSavedAt] = useState(() => localStorage.getItem(SNAPSHOT_KEY));
+  /** What the offline copy's Field tools need from the plan: the same inputs the Field tools page uses. */
+  const offlineToolsData = () => ({
+    units: s.units,
+    home: s.home_lat != null && s.home_lon != null ? { lat: s.home_lat, lon: s.home_lon } : null,
+    declination: s.magnetic_declination ?? null,
+    sunHours: s.solar_sun_hours ?? 4,
+    needs: n ? { days: n.days, household: n.household, food: n.food, water: n.water } : null,
+    stationWh: stations.reduce((t: number, x: any) => t + (x.capacity_wh || 0) * (x.quantity || 1), 0),
+    loadW: loads.filter((l: any) => l.source !== 'generator').reduce((t: number, l: any) => t + (l.watts || 0) * (l.quantity || 1), 0),
+    points: points.map((p: any) => ({ name: p.name, lat: p.lat ?? null, lon: p.lon ?? null, distance_km: p.distance_km ?? null })),
+    waypoints: waypoints.filter((w: any) => w.lat != null && w.lon != null).map((w: any) => ({ name: w.name, lat: w.lat, lon: w.lon })),
+    vehicles: vehicles.map((v: any) => ({ name: v.name, fuel: v.fuel, tank_l: v.tank_l, fuel_pct: v.fuel_pct, l_per_100km: v.l_per_100km, extra_l: v.extra_l })),
+  });
   const saveOffline = async () => {
     setSaving(true);
     const before = on;
@@ -76,7 +92,7 @@ export default function Binder() {
       setOn(Object.fromEntries(SECTIONS.map(([k]) => [k, true])));
       await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
       const now = new Date();
-      const html = buildSnapshot(binderRef.current!, { household: s.household_name || 'Household', savedAt: now });
+      const html = buildSnapshot(binderRef.current!, { household: s.household_name || 'Household', savedAt: now, tools: offlineToolsData() });
       const name = `${(s.household_name || 'ready').replace(/[^\w-]+/g, '-').replace(/^-|-$/g, '').toLowerCase() || 'ready'}-plan-${todayStr()}.html`;
       const how = await deliverSnapshot(html, name);
       if (how !== 'cancelled') {
