@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.28.0
+
+- **Export your contacts.** On **Comms & radio**, the Contacts card has a new **Export** button. Pick a format: **vCard (.vcf)** to import into an iPhone, Android phone, Outlook, Mac Contacts or Thunderbird; a **Google / Outlook CSV**; a **CSV** with every field; a **plain-text** list to print or paste; **Markdown**; or **JSON**. Tick "Only ICE contacts" to export just your emergency contacts.
+
 ## 1.27.1
 
 - **Print / save PDF works in the Home Assistant Android app.** The app can't open the print dialog, so there the button on **Print binder** (now called **Save PDF**) and the print buttons on lists, scenarios and **Documents** save a PDF to your Downloads instead. Open it there to print or share it.

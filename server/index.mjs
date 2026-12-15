@@ -18,6 +18,7 @@ import * as ha from './ha.mjs';
 import * as officialAlerts from './official-alerts.mjs';
 import { exportChirp, importChirp } from './chirp.mjs';
 import { geocode } from './geocode.mjs';
+import { FORMATS as CONTACT_FORMATS } from './contacts-export.mjs';
 
 const PORT = Number(process.env.PORT || 8787);
 const HOST = process.env.HOST || '127.0.0.1';
@@ -360,6 +361,18 @@ app.get('/api/radio/chirp.csv', wrap((req, res) => {
   res.send(exportChirp());
 }));
 app.post('/api/radio/chirp', wrap((req) => importChirp(String(req.body?.csv || ''), { replace: !!req.body?.replace }, userCtx(req))));
+
+// ---------------- contacts export ----------------
+app.get('/api/contacts/export/:format', wrap((req, res) => {
+  const f = Object.hasOwn(CONTACT_FORMATS, req.params.format) ? CONTACT_FORMATS[req.params.format] : null;
+  if (!f) throw Object.assign(new Error(`Unknown format. Use one of: ${Object.keys(CONTACT_FORMATS).join(', ')}`), { status: 400 });
+  let rows = crud.list('contacts', { limit: 100000 });
+  if (req.query.ice === '1') rows = rows.filter((c) => c.is_ice);
+  noStore(res);
+  res.setHeader('Content-Type', f.type);
+  res.setHeader('Content-Disposition', `attachment; filename="ready-contacts${f.suffix || ''}-${crud.today()}.${f.ext}"`);
+  res.send(f.build(rows));
+}));
 
 // ---------------- Home Assistant sensors ----------------
 app.get('/api/ha', wrap(() => ha.status()));

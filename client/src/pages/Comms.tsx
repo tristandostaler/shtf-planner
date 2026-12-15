@@ -20,6 +20,37 @@ const PACE = [
 ];
 const MP_ICON: Record<string, string> = { home: '🏠', neighborhood: '🌳', town: '🏛️', 'out-of-area': '🛣️', 'evacuation-destination': '🏕️' };
 
+const CONTACT_EXPORTS = [
+  { f: 'vcf', name: 'vCard (.vcf)', hint: 'Import into iPhone, Android, Outlook, Mac Contacts or Thunderbird' },
+  { f: 'google', name: 'Google / Outlook CSV', hint: 'Import at contacts.google.com or into Outlook' },
+  { f: 'csv', name: 'CSV, all fields', hint: 'Every field, for Excel, Numbers or Sheets' },
+  { f: 'txt', name: 'Plain text', hint: 'A simple list to print, text or paste' },
+  { f: 'md', name: 'Markdown', hint: 'A table for notes apps and wikis' },
+  { f: 'json', name: 'JSON', hint: 'For scripts and other tools' },
+];
+
+function ExportContacts({ count, iceCount, onClose }: { count: number; iceCount: number; onClose: () => void }) {
+  const [iceOnly, setIceOnly] = useState(false);
+  const base = `${BASE ? `${BASE}/` : ''}api/contacts/export/`;
+  return (
+    <Modal title="Export contacts" onClose={onClose} size="narrow">
+      <p className="small muted" style={{ marginTop: 0 }}>Save your contacts to a file, to load into your phone or keep a copy off the server. They hold personal details, so keep the file somewhere private.</p>
+      <label className="row" style={{ gap: 8, marginBottom: 12 }}>
+        <Check on={iceOnly} onChange={setIceOnly} label="Only ICE contacts" />
+        <span className="small">Only emergency (ICE) contacts ({iceCount})</span>
+      </label>
+      <div className="col" style={{ gap: 8 }}>
+        {CONTACT_EXPORTS.map((x) => (
+          <a key={x.f} className="btn" style={{ justifyContent: 'flex-start', textAlign: 'left', height: 'auto', padding: '10px 14px' }} href={`${base}${x.f}${iceOnly ? '?ice=1' : ''}`} onClick={onClose}>
+            <Download size={16} /><span className="col" style={{ gap: 2 }}><span className="strong">{x.name}</span><span className="tiny muted">{x.hint}</span></span>
+          </a>
+        ))}
+      </div>
+      <p className="tiny muted" style={{ marginBottom: 0 }}>{iceOnly ? iceCount : count} contact{(iceOnly ? iceCount : count) === 1 ? '' : 's'} will be exported.</p>
+    </Modal>
+  );
+}
+
 function PaceCard({ p }: { p: (typeof PACE)[number] }) {
   const s = useSettings();
   const [v, setV] = useState(s[p.k] || '');
@@ -45,6 +76,7 @@ export default function Comms() {
   const wps = useRows('waypoints');
   const navigate = useNavigate();
   const [placing, setPlacing] = useState<number | null>(null);
+  const [exporting, setExporting] = useState(false);
   const mapUrl = (m: any, p = m) => `/maps?lat=${p.lat}&lon=${p.lon}&place=mp${m.id}`;
   // An address but no coordinates: find it, add a waypoint there, then show it on the Maps page.
   const showOnMap = async (m: any) => {
@@ -65,9 +97,10 @@ export default function Comms() {
       <h2 style={{ marginBottom: 12 }}>PACE plan</h2>
       <div className="grid c4" style={{ marginBottom: 24 }}>{PACE.map((p) => <PaceCard key={p.k} p={p} />)}</div>
 
+      {exporting && <ExportContacts count={contacts.length} iceCount={contacts.filter((c: any) => c.is_ice).length} onClose={() => setExporting(false)} />}
       <Masonry className="c2">
         <div className="card flush">
-          <div className="card-head" style={{ padding: '16px 16px 4px' }}><h2>Contacts</h2><button className="btn sm" onClick={() => setEdit({ c: 'contacts', r: {} })}><Plus size={14} /> Add</button></div>
+          <div className="card-head" style={{ padding: '16px 16px 4px' }}><h2 className="grow">Contacts</h2>{contacts.length > 0 && <button className="btn sm ghost" onClick={() => setExporting(true)}><Download size={14} /> Export</button>}<button className="btn sm" onClick={() => setEdit({ c: 'contacts', r: {} })}><Plus size={14} /> Add</button></div>
           {!hasOOA && contacts.length > 0 && <div className="small" style={{ padding: '0 16px 10px', color: 'var(--accent)' }}>Add an out-of-area contact — long-distance calls often work when local ones don’t.</div>}
           {contacts.length === 0 ? <Empty icon="📇" title="No contacts" text="Family, an out-of-area relay contact, neighbors, doctor, utilities." /> : (
             <div className="rows">
