@@ -92,6 +92,8 @@ Once connected, every device using Ready shares the same assistant connection.
 
 **Models.** The **Model** and **Photo model** lists show the models DeepSeek offers your sign-in or API key. Use the refresh button next to **Model** to ask DeepSeek again, for example after a new model is released. If DeepSeek cannot be reached, the last list it sent is kept.
 
+**Conversations.** The history button lists your conversations; you can switch between them while others keep working. Buttons elsewhere in Ready that ask the assistant something ("What should I do next?", "Find gaps") start a new conversation. If you send messages while the assistant is busy, they wait and are sent together when it finishes.
+
 **Documents.** Click the paperclip in the assistant (or drag a file in, or paste it) to give it a PDF, Word (`.docx`) or text file: an insurance policy, a manual, a contact sheet. It reads the text and adds what is useful to your plan. Text is read on your device, so a scanned PDF with no real text needs to be sent as photos instead.
 
 **Internet.** The assistant can search the web and read public pages for facts like shelf life or local guidance. It cannot reach devices on your home network, including Home Assistant itself. Switch this off under **Settings → Assistant → Internet access**.

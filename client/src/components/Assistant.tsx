@@ -2,10 +2,11 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { marked } from 'marked';
 import DOMPurify from 'dompurify';
 import { X, Plus, Send, Square, Sparkles, Undo2, Check, Loader2, AlertTriangle, ChevronDown, History, Trash2, Brain, Camera, Paperclip, FileText, Globe } from 'lucide-react';
-import { api, streamPost, BASE } from '../lib/api';
+import { api, BASE } from '../lib/api';
 import { photosToDataUrls, MAX_PHOTOS } from '../lib/photos';
 import { fileToDoc, isDocument, isImage, DOCUMENT_ACCEPT, MAX_DOCUMENTS, type Doc } from '../lib/documents';
-import { undo, refresh, useSettings } from '../lib/store';
+import { undo, useSettings } from '../lib/store';
+import { useSessions, useActive, setActive, setChatHandlers, loadChat, forget, stopChat, unqueue, submit, isBusy, type Msg } from '../lib/chats';
 import { toast, toastError } from './ui';
 import { DeepSeekCard, useAiStatus } from '../pages/Settings';
 import { getPageContext, usePendingPrompt, takePendingPrompt, takePendingImages } from '../App';
@@ -13,9 +14,7 @@ import { getPageContext, usePendingPrompt, takePendingPrompt, takePendingImages 
 marked.setOptions({ gfm: true, breaks: true });
 const md = (s: string) => DOMPurify.sanitize(marked.parse(s || '') as string);
 
-type Msg = { id: number; role: string; content: string; reasoning?: string; batch?: string; meta?: any; tool_calls?: any[] };
 type Turn = { user: Msg; parts: Msg[] };
-type Live = { text: string; reasoning: string; tools: { id: string; label: string; status: string; error?: string; summary?: string }[]; error?: string; done?: boolean; batch?: string; changes?: number };
 
 function toTurns(msgs: Msg[]): Turn[] {
   const turns: Turn[] = [];
@@ -101,14 +100,16 @@ function Reasoning({ text, live }: { text: string; live?: boolean }) {
 
 export function Assistant({ onClose, onNavigate }: { onClose: () => void; onNavigate: (page: string, id?: number | null) => void }) {
   const [status, loadStatus] = useAiStatus();
-  const [chatId, setChatId] = useState<number | null>(() => Number(localStorage.getItem('ready-chat')) || null);
-  const [msgs, setMsgs] = useState<Msg[]>([]);
-  const [live, setLive] = useState<Live | null>(null);
-  const [liveUser, setLiveUser] = useState<string>('');
-  const [liveImages, setLiveImages] = useState<string[]>([]);
-  const [liveDocs, setLiveDocs] = useState<Doc[]>([]);
-  /** Newest saved message id when the live turn started; history past it is that turn, shown live instead. */
-  const [liveFrom, setLiveFrom] = useState<number | null>(null);
+  const chatId = useActive();
+  const sessions = useSessions();
+  const session = chatId ? sessions.get(chatId) : undefined;
+  const msgs = session?.msgs || [];
+  const live = session?.live || null;
+  const liveUser = session?.liveUser || '';
+  const liveImages = session?.liveImages || [];
+  const liveDocs = session?.liveDocs || [];
+  const liveFrom = session?.liveFrom ?? null;
+  const queue = session?.queue || [];
   const settings = useSettings();
   const [input, setInput] = useState('');
   const [photos, setPhotos] = useState<string[]>([]);
@@ -118,17 +119,21 @@ export function Assistant({ onClose, onNavigate }: { onClose: () => void; onNavi
   const docRef = useRef<HTMLInputElement>(null);
   const [chats, setChats] = useState<any[] | null>(null);
   const [undone, setUndone] = useState<Set<string>>(new Set());
-  const abortRef = useRef<AbortController | null>(null);
   const bodyRef = useRef<HTMLDivElement>(null);
   const taRef = useRef<HTMLTextAreaElement>(null);
   const pending = usePendingPrompt();
-  const running = !!live && !live.done;
+  const running = isBusy(session);
+  const othersBusy = [...sessions.values()].some((s) => s.id !== chatId && (isBusy(s) || s.queue.length > 0));
 
-  const loadChat = async (id: number) => {
-    try { const r = await api(`/chats/${id}`); setMsgs(r.messages); } catch { setChatId(null); localStorage.removeItem('ready-chat'); setMsgs([]); }
-  };
-  useEffect(() => { if (chatId) loadChat(chatId); }, [chatId]);
-  useEffect(() => { bodyRef.current?.scrollTo({ top: bodyRef.current.scrollHeight }); }, [msgs, live?.text, live?.tools.length, liveUser]);
+  useEffect(() => {
+    setChatHandlers({
+      onNavigate,
+      onTurnEnd: (error) => { if (error && /sign in|api key|expired/i.test(error)) loadStatus(); },
+    });
+  }, [onNavigate, loadStatus]);
+  // Show the saved messages when the panel opens or a conversation is picked; a busy one is already live in memory.
+  useEffect(() => { if (chatId && !isBusy(sessions.get(chatId))) loadChat(chatId); }, [chatId]);
+  useEffect(() => { bodyRef.current?.scrollTo({ top: bodyRef.current.scrollHeight }); }, [msgs, live?.text, live?.tools.length, liveUser, queue.length]);
   useEffect(() => {
     if (!status || status.active) return;
     const t = setInterval(() => loadStatus(), 2500); // pick up a sign-in done in the card or another tab
@@ -165,64 +170,28 @@ export function Assistant({ onClose, onNavigate }: { onClose: () => void; onNavi
     taRef.current?.focus();
   };
 
-  const send = async (text: string, images: string[] = photos, documents: Doc[] = docs) => {
+  /** Sends to the open conversation; while it is busy the message waits and goes out with the others queued. */
+  const send = (text: string, images: string[] = photos, documents: Doc[] = docs) => {
     text = text.trim();
-    if ((!text && !images.length && !documents.length) || running || readingPhotos) return;
-    let id = chatId;
-    if (!id) {
-      const c = await api('/chats', { body: {} });
-      id = c.id;
-      setChatId(id);
-      localStorage.setItem('ready-chat', String(id));
-    }
+    if ((!text && !images.length && !documents.length) || readingPhotos) return;
     setInput('');
     setPhotos([]);
     setDocs([]);
-    setLiveUser(text || (documents.length ? 'Here is a document. Read it, tell me what matters, and update my plan where it helps.' : 'Here is a photo of what I have. Identify it and update my plan.'));
-    setLiveImages(images);
-    setLiveDocs(documents);
-    setLiveFrom(id === chatId ? msgs.reduce((m, x) => Math.max(m, x.id), 0) : 0);
-    const l: Live = { text: '', reasoning: '', tools: [] };
-    setLive({ ...l });
-    const ac = new AbortController();
-    abortRef.current = ac;
-    const touched = new Set<string>();
-    try {
-      await streamPost(`/chats/${id}/messages`, { text, images, documents, context: getPageContext() || location.pathname }, (ev, data) => {
-        if (ev === 'text') l.text += data.delta;
-        else if (ev === 'reasoning') l.reasoning += data.delta;
-        else if (ev === 'tool') {
-          const i = l.tools.findIndex((t) => t.id === data.id);
-          if (i >= 0) l.tools[i] = data; else l.tools.push(data);
-          if (data.summary) touched.add(data.name);
-        } else if (ev === 'navigate') onNavigate(data.page, data.id);
-        else if (ev === 'error') l.error = data.message;
-        else if (ev === 'done') { l.done = true; l.batch = data.batch; l.changes = data.changes; }
-        setLive({ ...l, tools: [...l.tools] });
-      }, ac.signal);
-    } catch (e: any) {
-      if (e.name !== 'AbortError') l.error = e.message;
-    }
-    l.done = true;
-    setLive({ ...l });
-    await loadChat(id!);
-    setLive(null);
-    setLiveFrom(null);
-    setLiveUser('');
-    setLiveImages([]);
-    setLiveDocs([]);
-    if (l.error && /sign in|api key|expired/i.test(l.error)) loadStatus();
-    if (touched.size) refresh(['templates']);
+    if (taRef.current) taRef.current.style.height = 'auto';
+    submit(chatId, { text, images, docs: documents }, getPageContext() || location.pathname).catch(toastError);
   };
 
+  // Buttons elsewhere in the app ("What should I do next?", "Find gaps"…) each start a conversation of their own.
   useEffect(() => {
     if (!pending) return;
-    if (status?.active && !running) { const p = takePendingPrompt(); if (p) send(p, takePendingImages()); }
-    else if (status && !status.active) { const p = takePendingPrompt(); if (p) { setInput(p); setPhotos(takePendingImages()); } }
+    if (status?.active) {
+      const p = takePendingPrompt();
+      if (p) { setActive(null); submit(null, { text: p, images: takePendingImages(), docs: [] }, getPageContext() || location.pathname).catch(toastError); }
+    } else if (status && !status.active) { const p = takePendingPrompt(); if (p) { setInput(p); setPhotos(takePendingImages()); } }
   }, [pending, status?.active]);
 
-  const stop = () => { abortRef.current?.abort(); if (chatId) api(`/chats/${chatId}/stop`, { body: {} }).catch(() => {}); };
-  const newChat = () => { setChatId(null); localStorage.removeItem('ready-chat'); setMsgs([]); setChats(null); setTimeout(() => taRef.current?.focus(), 50); };
+  const stop = () => { if (chatId) stopChat(chatId); };
+  const newChat = () => { setActive(null); setChats(null); setInput(''); setPhotos([]); setDocs([]); setTimeout(() => taRef.current?.focus(), 50); };
   const doUndo = async (batch: string) => {
     try { const r = await undo(batch); setUndone(new Set([...undone, batch])); toast(`Undid ${r.undone} change${r.undone === 1 ? '' : 's'}`); } catch (e) { toastError(e); }
   };
@@ -238,7 +207,7 @@ export function Assistant({ onClose, onNavigate }: { onClose: () => void; onNavi
       <div className="ai-head">
         <div className="ai-avatar"><Sparkles size={17} /></div>
         <div className="grow"><div className="strong">Ready assistant</div><div className="tiny muted ellipsis">{status?.active ? `DeepSeek · ${status.active === 'account' ? 'your account' : 'API key'}` : 'Not connected'}</div></div>
-        <button className="icon-btn" onClick={openHistory} aria-label="Chat history" title="Chat history"><History size={18} /></button>
+        <button className="icon-btn" style={{ position: 'relative' }} onClick={openHistory} aria-label="Chat history" title="Chat history"><History size={18} />{othersBusy && <span className="badge-dot" style={{ position: 'absolute', top: 6, right: 6, width: 8, height: 8, borderRadius: 4, background: 'var(--accent)' }} />}</button>
         <button className="icon-btn" onClick={newChat} aria-label="New chat" title="New chat"><Plus size={18} /></button>
         <button className="icon-btn" onClick={onClose} aria-label="Close assistant"><X size={18} /></button>
       </div>
@@ -247,9 +216,10 @@ export function Assistant({ onClose, onNavigate }: { onClose: () => void; onNavi
         <div style={{ borderBottom: '1px solid var(--border)', maxHeight: '45%', overflowY: 'auto' }}>
           {chats.length === 0 && <div className="small muted" style={{ padding: 16 }}>No conversations yet.</div>}
           {chats.map((c) => (
-            <div key={c.id} className="item-row" style={{ cursor: 'pointer', minHeight: 44, padding: '8px 14px', background: c.id === chatId ? 'var(--surface-2)' : undefined }} onClick={() => { setChatId(c.id); localStorage.setItem('ready-chat', String(c.id)); setChats(null); }}>
-              <div className="grow"><div className="small strong ellipsis">{c.title || 'New conversation'}</div><div className="tiny muted">{new Date(c.updated_at).toLocaleString()}</div></div>
-              <button className="icon-btn danger" aria-label="Delete conversation" onClick={async (e) => { e.stopPropagation(); await api(`/chats/${c.id}`, { method: 'DELETE' }); if (c.id === chatId) newChat(); setChats(chats.filter((x) => x.id !== c.id)); }}><Trash2 size={14} /></button>
+            <div key={c.id} className="item-row" style={{ cursor: 'pointer', minHeight: 44, padding: '8px 14px', background: c.id === chatId ? 'var(--surface-2)' : undefined }} onClick={() => { setActive(c.id); setChats(null); }}>
+              {isBusy(sessions.get(c.id)) && <Loader2 size={14} className="spin" aria-label="Working" />}
+              <div className="grow"><div className="small strong ellipsis">{c.title || 'New conversation'}</div><div className="tiny muted">{isBusy(sessions.get(c.id)) ? 'Working…' : new Date(c.updated_at).toLocaleString()}</div></div>
+              <button className="icon-btn danger" aria-label="Delete conversation" onClick={async (e) => { e.stopPropagation(); forget(c.id); await api(`/chats/${c.id}`, { method: 'DELETE' }); if (c.id === chatId) newChat(); setChats(chats.filter((x) => x.id !== c.id)); }}><Trash2 size={14} /></button>
             </div>
           ))}
         </div>
@@ -311,6 +281,16 @@ export function Assistant({ onClose, onNavigate }: { onClose: () => void; onNavi
             </div>
           </div>
         )}
+
+        {queue.map((q, i) => (
+          <div key={i} className="msg user" style={{ opacity: 0.65 }}>
+            <Photos srcs={q.images} /><Docs docs={q.docs} />{q.text || (q.docs.length ? 'Document' : 'Photo')}
+            <div className="tiny" style={{ display: 'flex', alignItems: 'center', gap: 6, marginTop: 4 }}>
+              Queued · sent together when I'm done
+              <button type="button" className="doc-remove" onClick={() => unqueue(chatId!, i)} aria-label="Remove queued message"><X size={12} /></button>
+            </div>
+          </div>
+        ))}
       </div>
 
       <div className="ai-input">
@@ -321,17 +301,17 @@ export function Assistant({ onClose, onNavigate }: { onClose: () => void; onNavi
           onDrop={(e) => { if (e.dataTransfer.files.length) { e.preventDefault(); addFiles(e.dataTransfer.files); } }}>
           <input ref={fileRef} type="file" accept="image/*" multiple hidden onChange={(e) => { addPhotos(e.target.files); e.target.value = ''; }} />
           <input ref={docRef} type="file" accept={DOCUMENT_ACCEPT} multiple hidden onChange={(e) => { addFiles(e.target.files); e.target.value = ''; }} />
-          <button type="button" className="btn ghost icon sm" onClick={() => docRef.current?.click()} disabled={!status?.active || running || docs.length >= MAX_DOCUMENTS}
+          <button type="button" className="btn ghost icon sm" onClick={() => docRef.current?.click()} disabled={!status?.active || docs.length >= MAX_DOCUMENTS}
             aria-label="Attach documents" title="Attach a document (PDF, Word or text file)"><Paperclip size={16} /></button>
-          <button type="button" className="btn ghost icon sm" onClick={() => fileRef.current?.click()} disabled={!status?.active || running || photos.length >= MAX_PHOTOS}
+          <button type="button" className="btn ghost icon sm" onClick={() => fileRef.current?.click()} disabled={!status?.active || photos.length >= MAX_PHOTOS}
             aria-label="Add photos" title="Take or add a photo of your supplies">{readingPhotos ? <Loader2 size={16} className="spin" /> : <Camera size={16} />}</button>
-          <textarea ref={taRef} rows={1} value={input} placeholder={!status?.active ? 'Connect DeepSeek to chat' : photos.length || docs.length ? 'What should I do with these? (optional)' : 'Ask, attach a document, or snap a photo…'} disabled={!status?.active}
+          <textarea ref={taRef} rows={1} value={input} placeholder={!status?.active ? 'Connect DeepSeek to chat' : running ? 'Type to queue a message…' : photos.length || docs.length ? 'What should I do with these? (optional)' : 'Ask, attach a document, or snap a photo…'} disabled={!status?.active}
             onChange={(e) => { setInput(e.target.value); e.target.style.height = 'auto'; e.target.style.height = `${Math.min(160, e.target.scrollHeight)}px`; }}
             onPaste={(e) => { const f = [...e.clipboardData.files].filter((x) => isImage(x) || isDocument(x)); if (f.length) { e.preventDefault(); addFiles(f); } }}
             onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); send(input); } }} aria-label="Message the assistant" />
-          {running
-            ? <button type="button" className="btn icon sm" onClick={stop} aria-label="Stop"><Square size={14} fill="currentColor" /></button>
-            : <button className="btn primary icon sm" disabled={(!input.trim() && !photos.length && !docs.length) || readingPhotos || !status?.active} aria-label="Send"><Send size={15} /></button>}
+          {running && <button type="button" className="btn icon sm" onClick={stop} aria-label="Stop" title="Stop"><Square size={14} fill="currentColor" /></button>}
+          {(!running || input.trim() || photos.length > 0 || docs.length > 0) &&
+            <button className="btn primary icon sm" disabled={(!input.trim() && !photos.length && !docs.length) || readingPhotos || !status?.active} aria-label={running ? 'Queue message' : 'Send'} title={running ? 'Queue until the assistant is done' : 'Send'}><Send size={15} /></button>}
         </form>
         <div className="tiny muted" style={{ textAlign: 'center', marginTop: 6 }}>AI can make mistakes — double-check safety-critical advice.</div>
       </div>

@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.25.0
+
+- **Several assistant conversations at once.** Switch between conversations from the history button in the assistant while others keep working; a dot on the button shows when another one is busy. Closing the panel no longer interrupts a reply.
+- **Queue messages while the assistant works.** Keep typing and press Enter: your messages wait under the reply, and when it finishes they all go out together as one message. Remove a queued message with its ×.
+- **Suggestion buttons start a new conversation.** Buttons like "What should I do next?", "Find gaps" and "Suggest for me" now open a fresh conversation instead of adding to the one you had open. The "Ask Ready" button and the Assistant menu entry still reopen your current conversation.
+
 ## 1.24.0
 
 - **Field tools in the offline copy.** The offline copy for phones (Print binder → "Offline copy for phones") now has a **Field tools** section with the calculators: water treatment, unit converter, power and wire sizing, rationing, antenna builder, coordinates and bearings (with your GPS position), sun and moon, heat index and wind chill, rainwater and bug-out range. They use your plan's home location, meeting points, vehicles and supplies as of when the copy was saved, and work with no internet or server. The reference cards were already in the copy under Quick reference. Save a new offline copy to get the tools.

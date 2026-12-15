@@ -76,6 +76,8 @@ async function chat(req, res) {
   if (!authed(req)) return json(res, 401, { error: { message: 'Authentication Fails (mock)' } });
   const b = await body(req);
   const p = plan(b.messages, b.model || '');
+  // A user message containing "slow" makes the reply take ~4 s, to try queued messages and parallel chats.
+  if (/\bslow\b/i.test(textOf([...b.messages].reverse().find((m) => m.role === 'user')?.content))) await new Promise((r) => setTimeout(r, 4000));
   if (p.error) return json(res, 400, { error: { message: p.error } });
   res.writeHead(200, { 'content-type': 'text/event-stream' });
   const send = (delta, finish = null) => res.write(`data: ${JSON.stringify({ id: 'x', object: 'chat.completion.chunk', model: b.model, choices: [{ index: 0, delta, finish_reason: finish }] })}\n\n`);
