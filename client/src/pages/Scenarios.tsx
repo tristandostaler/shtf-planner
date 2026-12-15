@@ -37,7 +37,7 @@ export function AddScenario({ onClose }: { onClose: () => void }) {
       nav(`/scenarios/${r.scenario.id}`);
     } catch (e) { toastError(e); }
   };
-  if (blank) return <RecordForm collection="scenarios" onClose={onClose} onSaved={(r) => nav(`/scenarios/${r.id}`)} fields={['name', 'icon', 'category', 'description', 'likelihood', 'impact', 'duration_days', 'strategy', 'triggers', 'notes']} />;
+  if (blank) return <RecordForm collection="scenarios" onClose={onClose} onSaved={(r) => nav(`/scenarios/${r.id}`)} fields={['name', 'icon', 'category', 'description', 'likelihood', 'impact', 'duration_days', 'water_days', 'strategy', 'triggers', 'notes']} hints={WATER_HINT} />;
   return (
     <Modal title="Add a scenario" onClose={onClose} size="wide" footer={<>
       <Link className="btn ghost" style={{ marginRight: 'auto' }} to="/customize#templates" onClick={onClose}><SlidersHorizontal size={16} /> Edit templates</Link>
@@ -57,6 +57,8 @@ export function AddScenario({ onClose }: { onClose: () => void }) {
     </Modal>
   );
 }
+
+const WATER_HINT = { water_days: 'Leave empty to store water for the whole duration. Set fewer days if you will switch to a sustainable source (well, rain catchment, filter) after that.' };
 
 export default function Scenarios() {
   const scenarios = useRows('scenarios');
@@ -168,6 +170,7 @@ export function ScenarioDetail() {
   if (!s) return <div className="page"><Empty icon="🤷" title="Scenario not found" action={<Link className="btn" to="/scenarios">Back to scenarios</Link>} /></div>;
   const st = dash?.scenarios.find((x: any) => x.id === s.id) || {};
   const needs = dash?.readiness.needs;
+  const waterDays: number = s.water_days > 0 ? Math.min(s.water_days, s.duration_days) : s.duration_days;
   const linked = lists.filter((l: any) => l.scenario_id === s.id);
   const unlinked = lists.filter((l: any) => l.scenario_id !== s.id);
 
@@ -190,7 +193,7 @@ export function ScenarioDetail() {
       {asTemplate && <TemplateEditor type="scenario" onClose={() => setAsTemplate(false)} initial={{
         name: s.name, icon: s.icon, description: s.description || '',
         data: {
-          category: s.category, likelihood: s.likelihood, impact: s.impact, duration_days: s.duration_days, strategy: s.strategy, triggers: s.triggers || '',
+          category: s.category, likelihood: s.likelihood, impact: s.impact, duration_days: s.duration_days, water_days: s.water_days ?? undefined, strategy: s.strategy, triggers: s.triggers || '',
           steps: Object.fromEntries(PHASES.map((p) => [p.key, steps.filter((x: any) => x.phase === p.key).sort((a: any, b: any) => a.sort - b.sort).map((x: any) => ({ text: x.text, priority: x.priority }))])),
         },
       }} />}
@@ -210,7 +213,7 @@ export function ScenarioDetail() {
           <div className="stat"><div className="k">Readiness</div><div className="s">{st.prepDone}/{st.prepSteps} prep done</div></div>
         </div>
         <div className="card stat"><div className="k">Duration</div><div className="v">{s.duration_days}<small>days</small></div><div className="s">{STRATEGY[s.strategy]}</div></div>
-        <div className="card stat"><div className="k">Water for this</div><div className="v">{fmtNum(Math.min(needs?.water.daysCovered ?? 0, 999), 1)}<small>/ {s.duration_days} d</small></div><Bar thin value={(needs?.water.daysCovered ?? 0) / s.duration_days} cls={scoreBar((needs?.water.daysCovered ?? 0) / s.duration_days)} /></div>
+        <div className="card stat"><div className="k">Water for this</div><div className="v">{fmtNum(Math.min(needs?.water.daysCovered ?? 0, 999), 1)}<small>/ {waterDays} d</small></div><Bar thin value={(needs?.water.daysCovered ?? 0) / waterDays} cls={scoreBar((needs?.water.daysCovered ?? 0) / waterDays)} />{waterDays < s.duration_days && <div className="s">Stored water only · sustainable source after</div>}</div>
         <div className="card stat"><div className="k">Food for this</div><div className="v">{fmtNum(Math.min(needs?.food.daysCovered ?? 0, 999), 1)}<small>/ {s.duration_days} d</small></div><Bar thin value={(needs?.food.daysCovered ?? 0) / s.duration_days} cls={scoreBar((needs?.food.daysCovered ?? 0) / s.duration_days)} /></div>
       </div>
 
@@ -255,10 +258,10 @@ export function ScenarioDetail() {
             )}
           </div>
           {s.notes && <div className="card"><h3>Notes</h3><p className="small mt-8" style={{ whiteSpace: 'pre-wrap' }}>{s.notes}</p></div>}
-          <div className="card small muted"><Link2 size={14} /> Supply coverage uses your whole inventory against this scenario’s {s.duration_days}-day duration ({settings.units}).</div>
+          <div className="card small muted"><Link2 size={14} /> Supply coverage uses your whole inventory against this scenario’s {s.duration_days}-day duration{waterDays < s.duration_days ? `, with stored water counted for ${waterDays} days` : ''} ({settings.units}).</div>
         </div>
       </div>
-      {editing && <RecordForm collection="scenarios" record={s} onClose={() => setEditing(false)} fields={['name', 'icon', 'category', 'description', 'likelihood', 'impact', 'duration_days', 'strategy', 'triggers', 'notes']} />}
+      {editing && <RecordForm collection="scenarios" record={s} onClose={() => setEditing(false)} fields={['name', 'icon', 'category', 'description', 'likelihood', 'impact', 'duration_days', 'water_days', 'strategy', 'triggers', 'notes']} hints={WATER_HINT} />}
     </div>
   );
 }

@@ -167,7 +167,7 @@ export default function Binder() {
           <div key={sc.id} className="binder-section">
             <h2>{sc.icon} {sc.name} <Edit to={`/scenarios/${sc.id}`} /></h2>
             <p className="small">{sc.description}</p>
-            <p className="small mt-8"><b>Strategy:</b> {sc.strategy} · <b>Be self-sufficient for:</b> {sc.duration_days} days{sc.triggers ? <> · <b>Act when:</b> {sc.triggers}</> : null}</p>
+            <p className="small mt-8"><b>Strategy:</b> {sc.strategy} · <b>Be self-sufficient for:</b> {sc.duration_days} days{sc.water_days > 0 && sc.water_days < sc.duration_days ? <> (stored water for {sc.water_days}, then a sustainable source)</> : null}{sc.triggers ? <> · <b>Act when:</b> {sc.triggers}</> : null}</p>
             {['prepare', 'trigger', 'during', 'after'].map((ph) => {
               const ps = steps.filter((x: any) => x.scenario_id === sc.id && x.phase === ph);
               if (!ps.length) return null;

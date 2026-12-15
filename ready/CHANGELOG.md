@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.26.0
+
+- **Stored water per scenario.** Edit a scenario and set **Stored water for (days)** when you won't keep water for the whole duration and plan to switch to a sustainable source (well, rain catchment, filter) after that. The scenario's "Water for this" card and its readiness score then measure your stored water against those days instead of the full duration; food still uses the full duration. Leave it empty to keep the old behavior. New "Long-term grid down" scenarios start with 14 days of stored water; existing ones are unchanged until you set it. Scenario templates on the Customize page have the same field.
+
 ## 1.25.0
 
 - **Several assistant conversations at once.** Switch between conversations from the history button in the assistant while others keep working; a dot on the button shows when another one is busy. Closing the panel no longer interrupts a reply.

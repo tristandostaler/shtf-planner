@@ -70,7 +70,7 @@ export const TOOL_DEFS = [
       hidden: { type: 'boolean', description: 'true = stop offering it' },
       kind: { type: 'string', enum: ['kit', 'checklist', 'packing', 'other'], description: 'Lists only' },
       items: { type: 'array', description: 'Lists only', items: { type: 'object', properties: { name: { type: 'string' }, qty: { type: 'number' }, unit: { type: 'string' }, category: { type: 'string' }, priority: { type: 'string', enum: ['critical', 'high', 'normal', 'low'] }, notes: { type: 'string' } }, required: ['name'] } },
-      category: { type: 'string', description: 'Scenarios only' }, likelihood: { type: 'integer' }, impact: { type: 'integer' }, duration_days: { type: 'integer' },
+      category: { type: 'string', description: 'Scenarios only' }, likelihood: { type: 'integer' }, impact: { type: 'integer' }, duration_days: { type: 'integer' }, water_days: { type: 'integer', description: 'Days of stored water (empty = duration)' },
       strategy: { type: 'string', enum: ['shelter-in-place', 'evacuate', 'either'] }, triggers: { type: 'string' },
       steps: { type: 'object', description: 'Scenarios only: {"prepare": [{"text", "priority"}], "trigger": [...], "during": [...], "after": [...]}' },
     },

@@ -298,9 +298,9 @@ export function TemplateEditor({ type, tkey, initial, onClose }: { type: 'list' 
           <div className="field"><label htmlFor="tpl-strat">Strategy</label>
             <select id="tpl-strat" className="select" value={data.strategy || ''} onChange={(e) => setData({ strategy: e.target.value || undefined })}><option value="">—</option>{meta.collections.scenarios.fields.strategy.values.map((k: string) => <option key={k} value={k}>{pretty(k)}</option>)}</select>
           </div>
-          {(['likelihood', 'impact', 'duration_days'] as const).map((k) => (
+          {(['likelihood', 'impact', 'duration_days', 'water_days'] as const).map((k) => (
             <div key={k} className="field"><label htmlFor={`tpl-${k}`}>{humanize(k)}</label>
-              <input id={`tpl-${k}`} className="input" type="number" min={k === 'duration_days' ? 1 : 1} max={k === 'duration_days' ? undefined : 5} value={data[k] ?? ''} onChange={(e) => setData({ [k]: e.target.value === '' ? undefined : Number(e.target.value) })} />
+              <input id={`tpl-${k}`} className="input" type="number" min={1} max={k === 'duration_days' || k === 'water_days' ? undefined : 5} value={data[k] ?? ''} onChange={(e) => setData({ [k]: e.target.value === '' ? undefined : Number(e.target.value) })} />
             </div>
           ))}
           <div className="field full"><label htmlFor="tpl-trig">Triggers</label><textarea id="tpl-trig" className="textarea" rows={2} value={data.triggers || ''} onChange={(e) => setData({ triggers: e.target.value })} /></div>

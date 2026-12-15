@@ -37,6 +37,20 @@ test('household needs math', () => {
   assert.equal(n.food.haveKcal, 8 * 3600);
 });
 
+test('scenario water days cap stored-water coverage', () => {
+  assert.equal(calc.scenarioWaterDays({ duration_days: 90 }), 90);
+  assert.equal(calc.scenarioWaterDays({ duration_days: 90, water_days: 14 }), 14);
+  assert.equal(calc.scenarioWaterDays({ duration_days: 7, water_days: 30 }), 7);
+  const long = crud.create('scenarios', { name: 'Long', duration_days: 90 }, ctx());
+  const capped = crud.create('scenarios', { name: 'Capped', duration_days: 90, water_days: 14 }, ctx());
+  const rows = calc.scenarioReadiness();
+  assert.equal(rows.find((r) => r.id === long.id).waterDays, 90);
+  assert.equal(rows.find((r) => r.id === capped.id).waterDays, 14);
+  assert.equal(crud.create('scenarios', { name: 'Low', water_days: 0 }, ctx()).water_days, 1); // clamped to min
+  const g = templates.applyScenario('grid_down', ctx());
+  assert.equal(g.water_days, 14);
+});
+
 test('battery needs from devices', () => {
   crud.create('power_devices', { name: 'Lantern', battery_type: 'AA', batteries_per_set: 4, runtime_hours: 20, hours_per_day: 4, quantity: 1 }, ctx());
   const aa = calc.computeNeeds(10).batteries.find((b) => b.type === 'AA');

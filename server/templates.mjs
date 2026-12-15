@@ -138,7 +138,7 @@ export const SCENARIO_TEMPLATES = {
     },
   },
   grid_down: {
-    name: 'Long-term grid down (months)', icon: '🏚️', category: 'infrastructure', likelihood: 1, impact: 5, duration_days: 90, strategy: 'either',
+    name: 'Long-term grid down (months)', icon: '🏚️', category: 'infrastructure', likelihood: 1, impact: 5, duration_days: 90, water_days: 14, strategy: 'either',
     description: 'Prolonged collapse of power, fuel, and supply chains (EMP, solar storm, cyberattack). True SHTF.',
     triggers: 'Region-wide outage > 72h with no restoration plan; fuel deliveries stop.',
     steps: {
@@ -341,7 +341,7 @@ const DEVICE_TEMPLATES = [
 // ---------- household templates (custom_templates) ----------
 
 const LIST_ITEM_KEYS = ['name', 'qty', 'unit', 'category', 'priority', 'notes'];
-const SCENARIO_KEYS = ['category', 'likelihood', 'impact', 'duration_days', 'strategy', 'triggers'];
+const SCENARIO_KEYS = ['category', 'likelihood', 'impact', 'duration_days', 'water_days', 'strategy', 'triggers'];
 const PHASES = ['prepare', 'trigger', 'during', 'after'];
 const pick = (o, keys) => Object.fromEntries(keys.filter((k) => o[k] != null && o[k] !== '').map((k) => [k, o[k]]));
 

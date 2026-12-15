@@ -449,6 +449,12 @@ export function shortfalls() {
   return out;
 }
 
+/** Days of stored water a scenario plans for: water_days when set (capped at the duration), else the full duration. */
+export function scenarioWaterDays(s) {
+  const d = Math.max(1, s.duration_days || 3);
+  return s.water_days > 0 ? Math.min(s.water_days, d) : d;
+}
+
 export function scenarioReadiness() {
   const needs = computeNeeds();
   const rows = getDb().prepare(`SELECT s.id, COUNT(st.id) n, SUM(CASE WHEN st.done THEN 1 ELSE 0 END) c,
@@ -458,8 +464,9 @@ export function scenarioReadiness() {
   return rows.map((r) => {
     const s = scen[r.id];
     const d = Math.max(1, s.duration_days || 3);
-    const supply = needs.household.members ? (clamp01(needs.water.daysCovered / d) + clamp01(needs.food.daysCovered / d)) / 2 : 0;
+    const wd = scenarioWaterDays(s);
+    const supply = needs.household.members ? (clamp01(needs.water.daysCovered / wd) + clamp01(needs.food.daysCovered / d)) / 2 : 0;
     const prep = r.pn ? (r.pc || 0) / r.pn : 0;
-    return { id: r.id, steps: r.n, done: r.c || 0, prepSteps: r.pn || 0, prepDone: r.pc || 0, supply: round(supply, 3), score: round(r.pn ? prep * 0.6 + supply * 0.4 : supply, 3), risk: (s.likelihood || 3) * (s.impact || 3) };
+    return { id: r.id, steps: r.n, done: r.c || 0, prepSteps: r.pn || 0, prepDone: r.pc || 0, waterDays: wd, supply: round(supply, 3), score: round(r.pn ? prep * 0.6 + supply * 0.4 : supply, 3), risk: (s.likelihood || 3) * (s.impact || 3) };
   });
 }
