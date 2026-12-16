@@ -230,6 +230,8 @@ export function create(name, data, ctx = { source: 'user', batch: newBatch() }) 
     if (normalizers[name]) row = normalizers[name](row, null);
     if (name === 'scenarios' && row.active && !row.activated_at) row.activated_at = new Date().toISOString();
     if (name === 'crisis_log' && !row.at) row.at = new Date().toISOString();
+    // Medications count down from the day the quantity was counted.
+    if (name === 'medications' && !row.counted_on) row.counted_on = today();
     checkParent(name, row);
     const push = linkPlace(name, row, null, ctx);
     if (collections[name].fields.sort) row.sort = nextSort(name, row);
@@ -251,6 +253,8 @@ export function update(name, id, changes, ctx = { source: 'user', batch: newBatc
     if (normalizers[name]) patch = normalizers[name](patch, before);
     // Crisis mode: remember when it was turned on, for the crisis clock.
     if (name === 'scenarios' && patch.active === 1 && !before.active && !patch.activated_at) patch.activated_at = new Date().toISOString();
+    // Medications: a new quantity is a new count, so it counts down from today unless another date was given with it.
+    if (name === 'medications' && 'qty' in patch && patch.qty !== before.qty && (!('counted_on' in patch) || patch.counted_on === before.counted_on)) patch.counted_on = today();
     // Recurring tasks: completing one reschedules it instead of closing it.
     if (name === 'tasks' && patch.done === 1 && !before.done) {
       const interval = patch.interval_days ?? before.interval_days;

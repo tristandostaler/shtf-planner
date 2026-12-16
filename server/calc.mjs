@@ -51,13 +51,24 @@ const isExpired = (it, at = today()) => it.expiry_date && it.expiry_date < at;
 const clamp01 = (x) => Math.max(0, Math.min(1, x));
 const round = (x, d = 1) => Math.round(x * 10 ** d) / 10 ** d;
 
+/** Whole days from date a to date b (YYYY-MM-DD). */
+const daysBetween = (a, b) => Math.round((new Date(`${b}T12:00:00Z`) - new Date(`${a}T12:00:00Z`)) / 86400000);
+
+/** What is left of a medication today: qty counted on counted_on, less per_day for every day since (never below 0). */
+export function medicationOnHand(x, at = today()) {
+  const qty = x.qty || 0;
+  const perDay = x.per_day || 0;
+  if (!(perDay > 0) || !x.counted_on || x.counted_on >= at) return qty;
+  return Math.max(0, round(qty - perDay * daysBetween(x.counted_on, at), 2));
+}
+
 /** How long a medication on hand lasts at its daily use. daysCovered is null when it is not taken daily. */
 export function medicationSupply(x, goalDays) {
-  const qty = x.qty || 0;
+  const qty = medicationOnHand(x);
   const perDay = x.per_day || 0;
   const daysCovered = perDay > 0 ? round(qty / perDay) : null;
   const short = perDay > 0 ? Math.max(0, Math.ceil(perDay * goalDays - qty)) : 0;
-  return { id: x.id, name: x.name, dose: x.dose, qty, unit: x.unit, perDay, daysCovered, short, expiry_date: x.expiry_date || null, expired: !!isExpired(x) };
+  return { id: x.id, name: x.name, dose: x.dose, qty, counted: x.qty || 0, countedOn: x.counted_on || null, unit: x.unit, perDay, daysCovered, short, expiry_date: x.expiry_date || null, expired: !!isExpired(x) };
 }
 
 export function householdProfile() {
@@ -397,7 +408,7 @@ export function alerts() {
     const who = memberName[x.member_id] ? ` (${memberName[x.member_id]})` : '';
     if (x.expiry_date && x.expiry_date < now) out.push({ level: 'danger', type: 'expired', collection: 'medications', id: x.id, text: `${x.name}${who} expired ${x.expiry_date}` });
     else if (x.expiry_date && x.expiry_date <= soon) out.push({ level: 'warn', type: 'expiring', collection: 'medications', id: x.id, text: `${x.name}${who} expires ${x.expiry_date}` });
-    const days = x.per_day > 0 ? (x.qty || 0) / x.per_day : null;
+    const days = x.per_day > 0 ? medicationOnHand(x, now) / x.per_day : null;
     if (days != null && days < 7) out.push({ level: 'warn', type: 'medication-low', collection: 'medications', id: x.id, text: `${x.name}${who}: only ${round(days)} day${round(days) === 1 ? '' : 's'} left, refill soon` });
   }
   for (const t of list('tasks').filter((t) => !t.done && t.due_date)) {

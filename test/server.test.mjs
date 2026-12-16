@@ -471,6 +471,46 @@ test('medications: quantity on hand gives days of supply, a shortfall and low-su
   assert.equal(crud.list('medications').filter((x) => x.member_id === m.id).length, 0, 'medications are deleted with the member');
 });
 
+test('medications: on-hand quantity counts down from the day it was counted, fractions per day work', () => {
+  const c = () => ({ source: 'user', batch: crud.newBatch() });
+  const m = crud.create('members', { name: 'Countdown Person', kind: 'adult' }, c());
+  const today = crud.today();
+  const tenDaysAgo = crud.addDays(today, -10);
+
+  const fresh = crud.create('medications', { member_id: m.id, name: 'Fresh', qty: 30, per_day: 1 }, c());
+  assert.equal(fresh.counted_on, today, 'a new medication is counted today');
+  assert.equal(calc.medicationOnHand(fresh), 30);
+
+  const half = crud.create('medications', { member_id: m.id, name: 'Every other day', qty: 20, per_day: 0.5, counted_on: tenDaysAgo }, c());
+  assert.equal(half.per_day, 0.5);
+  assert.equal(calc.medicationOnHand(half), 15, '10 days at 0.5/day uses 5');
+  const item = calc.computeNeeds(14).medications.find((x) => x.memberId === m.id).items.find((x) => x.id === half.id);
+  assert.equal(item.qty, 15);
+  assert.equal(item.counted, 20);
+  assert.equal(item.daysCovered, 30);
+
+  const third = crud.create('medications', { member_id: m.id, name: 'Third', qty: 10, per_day: 0.25, counted_on: crud.addDays(today, -3) }, c());
+  assert.equal(calc.medicationOnHand(third), 9.25);
+
+  const out = crud.create('medications', { member_id: m.id, name: 'Run out', qty: 5, per_day: 2, counted_on: tenDaysAgo }, c());
+  assert.equal(calc.medicationOnHand(out), 0, 'never below zero');
+  assert.ok(calc.alerts().some((a) => a.type === 'medication-low' && a.id === out.id));
+
+  const prn = crud.create('medications', { member_id: m.id, name: 'As needed', qty: 4, per_day: 0, counted_on: tenDaysAgo }, c());
+  assert.equal(calc.medicationOnHand(prn), 4, 'as-needed does not count down');
+
+  // A new count restarts from today; editing other fields (or saving the same qty) keeps the date.
+  assert.equal(crud.update('medications', half.id, { notes: 'x', qty: 20, counted_on: tenDaysAgo }, c()).counted_on, tenDaysAgo);
+  const recounted = crud.update('medications', half.id, { qty: 12, counted_on: tenDaysAgo }, c());
+  assert.equal(recounted.counted_on, today);
+  assert.equal(calc.medicationOnHand(recounted), 12);
+  const backdated = crud.update('medications', half.id, { qty: 14, counted_on: crud.addDays(today, -2) }, c());
+  assert.equal(backdated.counted_on, crud.addDays(today, -2), 'an explicit date given with the count is kept');
+  assert.equal(calc.medicationOnHand(backdated), 13);
+
+  crud.remove('members', m.id, c());
+});
+
 test('custom supply categories: add, count toward food, rename moves records, undo', async () => {
   const choices = await import('../server/choices.mjs');
   choices.applyCustomizations();

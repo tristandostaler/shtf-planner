@@ -10,7 +10,7 @@ import { Link } from 'react-router-dom';
 import { SettingField } from './Household';
 import { useRows, useSettings, useDashboard } from '../lib/store';
 import { PageHead } from '../components/ui';
-import { fmtVolume, fmtNum, groupBy, todayStr, KIND_EMOJI, ageLabel, cardContacts } from '../lib/format';
+import { fmtVolume, fmtNum, medicationOnHand, groupBy, todayStr, KIND_EMOJI, ageLabel, cardContacts } from '../lib/format';
 import { usePageContext } from '../App';
 import * as C from '../../../shared/calculators.mjs';
 import { REFERENCE, refHtml } from '../lib/reference';
@@ -159,7 +159,7 @@ export default function Binder() {
           <div className="binder-section">
             <h2>Household & medical <Edit to="/household" /></h2>
             <table><thead><tr><th>Name</th><th>Type / age</th><th>Blood</th><th>Medications</th><th>Conditions / allergies</th></tr></thead>
-              <tbody>{members.map((m: any) => <tr key={m.id}><td>{KIND_EMOJI[m.kind]} {m.name}</td><td>{m.kind}{ageLabel(m) ? `, ${ageLabel(m)}` : ''}</td><td>{m.blood_type}</td><td>{meds.filter((x: any) => x.member_id === m.id).map((x: any) => <div key={x.id}>{x.name}{x.dose ? ` ${x.dose}` : ''}: {fmtNum(x.qty, 1)} {x.unit || ''}{x.expiry_date ? ` (exp. ${x.expiry_date})` : ''}</div>)}{m.medications}</td><td>{[m.medical, m.allergies && `Allergies: ${m.allergies}`].filter(Boolean).join(' · ')}</td></tr>)}</tbody></table>
+              <tbody>{members.map((m: any) => <tr key={m.id}><td>{KIND_EMOJI[m.kind]} {m.name}</td><td>{m.kind}{ageLabel(m) ? `, ${ageLabel(m)}` : ''}</td><td>{m.blood_type}</td><td>{meds.filter((x: any) => x.member_id === m.id).map((x: any) => <div key={x.id}>{x.name}{x.dose ? ` ${x.dose}` : ''}: {fmtNum(medicationOnHand(x), 1)} {x.unit || ''}{x.expiry_date ? ` (exp. ${x.expiry_date})` : ''}</div>)}{m.medications}</td><td>{[m.medical, m.allergies && `Allergies: ${m.allergies}`].filter(Boolean).join(' · ')}</td></tr>)}</tbody></table>
           </div>
         )}
 

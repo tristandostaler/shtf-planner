@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.30.0
+
+- **Medications count down by themselves.** On **Household**, each medication now remembers the day you counted it (**Counted on**, set to today whenever you enter a new quantity) and subtracts what is taken per day since then. The amount on hand, days of supply, shortfalls and the "refill soon" alert all use what is left today. **Taken per day** accepts fractions: 0.5 for one every other day, 0.25 for one every four days. Medications added before this update keep their quantity fixed until you set a **Counted on** date or enter a new count.
+
 ## 1.29.0
 
 - **Offline copy as Markdown or plain text.** On **Print binder**, pick the file type next to **Offline copy for phones**: **HTML** (the default, which opens in any browser and includes the Field tools calculators), **Markdown** for notes apps such as Obsidian or Joplin, or **plain text** for any phone, e-reader or text editor. All three hold the whole plan, with check boxes as [ ] / [x]. Ready remembers your choice on each device.

@@ -37,15 +37,16 @@ export const collections = {
 
   medications: {
     label: 'Medications',
-    desc: 'One row per medication a household member takes, with how much is on hand and how much is used per day. Days of supply = qty / per_day, compared with the self-sufficiency goal.',
+    desc: 'One row per medication a household member takes, with how much was on hand on a given day (qty, counted_on) and how much is used per day. What is left today = qty - per_day × days since counted_on (never below 0); days of supply = that / per_day, compared with the self-sufficiency goal. When you change qty, counted_on is set to today unless you give it.',
     parent: { field: 'member_id', collection: 'members' },
     fields: {
       member_id: { type: 'int', required: true },
       name: { type: 'string', required: true, desc: 'Medication name, e.g. Metformin' },
       dose: { type: 'string', desc: 'Strength and schedule, e.g. "500 mg twice a day"' },
-      qty: { type: 'number', default: 0, desc: 'How much is on hand, in the unit below (e.g. 60 tablets)' },
+      qty: { type: 'number', default: 0, desc: 'How much was on hand on counted_on, in the unit below (e.g. 60 tablets). It counts down by per_day each day after that' },
       unit: { type: 'string', default: 'tablets', desc: 'e.g. tablets, capsules, mL, doses, pens' },
-      per_day: { type: 'number', default: 1, desc: 'How many units are taken per day. Empty or 0 = not taken daily (as needed), so no days-of-supply is worked out' },
+      per_day: { type: 'number', default: 1, desc: 'How many units are taken per day; fractions allowed (0.5 = one every 2 days). Empty or 0 = not taken daily (as needed), so nothing counts down and no days-of-supply is worked out' },
+      counted_on: { type: 'date', desc: 'YYYY-MM-DD the qty was counted. Set to today automatically when qty is entered or changed. Empty = qty does not count down' },
       expiry_date: { type: 'date', desc: 'YYYY-MM-DD, of the bottle you will use first' },
       notes: { type: 'text' },
     },

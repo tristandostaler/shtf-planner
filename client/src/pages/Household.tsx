@@ -4,7 +4,7 @@ import { Plus, Pencil, Users, Sparkles, Pill, Car } from 'lucide-react';
 import { useRows, useSettings, useMeta, saveSettings, useDashboard } from '../lib/store';
 import { PageHead, Empty, toast, toastError, Masonry } from '../components/ui';
 import { RecordForm } from '../components/RecordForm';
-import { KIND_EMOJI, fmtNum, fmtVolume, ageLabel, daysUntil, cardContacts, contactIds, CARD_CONTACTS_MAX } from '../lib/format';
+import { KIND_EMOJI, fmtNum, fmtVolume, ageLabel, daysUntil, medicationOnHand, todayStr, cardContacts, contactIds, CARD_CONTACTS_MAX } from '../lib/format';
 import { askAssistant, usePageContext } from '../App';
 
 export function SettingField({ k, label, type = 'text', options, hint, suffix, normalize }: { k: string; label: string; type?: string; options?: string[]; hint?: string; suffix?: string; normalize?: (v: string) => string }) {
@@ -45,7 +45,8 @@ function MedicationList({ meds, goalDays, onEdit, onAdd }: { meds: any[]; goalDa
       </div>
       {meds.length === 0 && <div className="small muted">None listed yet.</div>}
       {meds.map((x) => {
-        const days = x.per_day > 0 ? (x.qty || 0) / x.per_day : null;
+        const onHand = medicationOnHand(x);
+        const days = x.per_day > 0 ? onHand / x.per_day : null;
         const left = daysUntil(x.expiry_date);
         const cls = days == null ? '' : days < 7 ? 'red' : days < goalDays ? 'yellow' : 'green';
         return (
@@ -53,8 +54,8 @@ function MedicationList({ meds, goalDays, onEdit, onAdd }: { meds: any[]; goalDa
             <div className="grow">
               <div className="title">{x.name}{x.dose ? <span className="muted small" style={{ fontWeight: 400 }}> · {x.dose}</span> : null}</div>
               <div className="meta">
-                <span>{fmtNum(x.qty, 1)} {x.unit || ''} on hand</span>
-                {x.per_day > 0 && <span>{fmtNum(x.per_day, 1)}/day</span>}
+                <span title={x.counted_on ? `${fmtNum(x.qty, 2)} counted on ${x.counted_on}` : undefined}>{fmtNum(onHand, 1)} {x.unit || ''} on hand</span>
+                {x.per_day > 0 && <span>{fmtNum(x.per_day, 2)}/day</span>}
                 {left != null && left < 0 && <span className="badge red">expired</span>}
                 {left != null && left >= 0 && left <= 30 && <span className="badge yellow">expires in {left} d</span>}
               </div>
@@ -174,7 +175,7 @@ export default function Household() {
                   <div className="stat"><div className="k">water/day</div><div className="num strong">{fmtVolume(water, s.units)}</div></div>
                 </div>
                 <MedicationList meds={medications.filter((x: any) => x.member_id === m.id)} goalDays={n?.days ?? s.target_days ?? 14}
-                  onEdit={(x) => setMedEdit({ record: x })} onAdd={() => setMedEdit({ defaults: { member_id: m.id } })} />
+                  onEdit={(x) => setMedEdit({ record: x })} onAdd={() => setMedEdit({ defaults: { member_id: m.id, counted_on: todayStr() } })} />
                 {(m.medications || m.medical || m.allergies) && (
                   <div className="col mt-16" style={{ gap: 4 }}>
                     {m.medications && <div className="small muted">💊 {m.medications}</div>}
@@ -229,7 +230,14 @@ export default function Household() {
       {vehEdit && <RecordForm collection="vehicles" record={vehEdit.id ? vehEdit : undefined} onClose={() => setVehEdit(null)} />}
 
       {medEdit && <RecordForm collection="medications" record={medEdit.record} defaults={medEdit.defaults || {}} onClose={() => setMedEdit(null)}
-        fields={['name', 'dose', 'qty', 'unit', 'per_day', 'expiry_date', 'notes']} />}
+        fields={['name', 'dose', 'qty', 'unit', 'per_day', 'counted_on', 'expiry_date', 'notes']}
+        hints={{
+          qty: medEdit.record?.id && medEdit.record.per_day > 0 && medEdit.record.counted_on
+            ? `About ${fmtNum(medicationOnHand(medEdit.record), 1)} left today. Enter what you count now to restart from today.`
+            : 'How much you have now. It goes down by the amount taken per day.',
+          per_day: 'Fractions work: 0.5 = one every 2 days.',
+          counted_on: 'The quantity counts down from this day. Set to today when you change the quantity.',
+        }} />}
     </div>
   );
 }

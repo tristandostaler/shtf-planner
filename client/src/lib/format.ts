@@ -88,3 +88,12 @@ export function cardContacts(m: any, contacts: any[], s: any): any[] {
   if (ids.length) return ids.slice(0, CARD_CONTACTS_MAX).map((id) => contacts.find((c) => c.id === id));
   return contacts.filter((c) => c.is_ice).concat(contacts.filter((c) => !c.is_ice)).slice(0, CARD_CONTACTS_MAX);
 }
+
+/** What is left of a medication today: qty counted on counted_on, less per_day for every day since (never below 0). Same rule as the server. */
+export function medicationOnHand(x: { qty?: number | null; per_day?: number | null; counted_on?: string | null }) {
+  const qty = x.qty || 0;
+  const perDay = x.per_day || 0;
+  const since = x.counted_on ? -(daysUntil(x.counted_on) ?? 0) : 0;
+  if (!(perDay > 0) || since <= 0) return qty;
+  return Math.max(0, Math.round((qty - perDay * since) * 100) / 100);
+}
