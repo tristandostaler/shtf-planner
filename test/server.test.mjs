@@ -642,3 +642,121 @@ test('shortfalls can be added to the shopping list one at a time', async () => {
   assert.ok(addShortfallsToShopping(ctx()).added > 0);
   assert.ok(names().includes('Rope'));
 });
+
+test('web search: settings validate, keep keys on the server, and pick the engine', async () => {
+  const search = await import('../server/search.mjs');
+  assert.equal(search.status().provider, 'duckduckgo');
+  assert.throws(() => search.setConfig({ provider: 'brave' }), /Brave Search API key/);
+  assert.throws(() => search.setConfig({ provider: 'google', googleKey: 'AIzaSyTestKey12345' }), /search engine ID/);
+  assert.throws(() => search.setConfig({ provider: 'searxng' }), /SearXNG/);
+  assert.throws(() => search.setConfig({ provider: 'bing' }), /Unknown/);
+  assert.throws(() => search.setConfig({ braveKey: 'has spaces in it' }), /Brave/);
+  const st = search.setConfig({ provider: 'brave', braveKey: 'BSAtestkey1234567890' });
+  assert.equal(st.provider, 'brave');
+  assert.deepEqual(st.brave, { set: true, hint: '…7890' });
+  assert.ok(!JSON.stringify(st).includes('BSAtestkey'), 'the key itself is never sent back');
+  assert.equal(search.normalizeSearxngUrl('192.168.1.20:8888/'), 'http://192.168.1.20:8888');
+  assert.equal(search.normalizeSearxngUrl('https://search.example.org/searx/search'), 'https://search.example.org/searx');
+  assert.throws(() => search.normalizeSearxngUrl('http://user:pw@host/'), /user name/);
+  assert.throws(() => search.normalizeSearxngUrl('http://host/?q=x'), /without/);
+  assert.throws(() => search.normalizeSearxngUrl('ftp://host/'), /http/);
+  search.setConfig({ provider: 'duckduckgo', braveKey: '' });
+  assert.equal(search.status().brave.set, false);
+});
+
+test('web search: only the configured SearXNG origin may reach the local network', async () => {
+  const web = await import('../server/web.mjs');
+  const search = await import('../server/search.mjs');
+  const http = (await import('node:http')).default;
+  let other;
+  const srv = http.createServer((req, res) => {
+    const u = new URL(req.url, 'http://x');
+    if (u.pathname === '/searx/search' && u.searchParams.get('format') === 'json') {
+      res.setHeader('content-type', 'application/json');
+      return res.end(JSON.stringify({ results: [{ title: '<b>Water</b> storage', url: 'https://ready.gov/water', content: 'Store 1 gal &amp; more' }, { title: 'bad', url: 'javascript:alert(1)' }] }));
+    }
+    if (u.pathname === '/escape') { res.writeHead(302, { location: `http://127.0.0.1:${other.address().port}/` }); return res.end(); }
+    res.writeHead(403); res.end();
+  });
+  other = http.createServer((req, res) => res.end('internal'));
+  await new Promise((r) => srv.listen(0, '127.0.0.1', r));
+  await new Promise((r) => other.listen(0, '127.0.0.1', r));
+  const base = `http://127.0.0.1:${srv.address().port}`;
+  try {
+    // without the setting, the same address is blocked like any local one
+    await assert.rejects(web.safeFetch(`${base}/searx/search?q=x&format=json`), (e) => e.code === 'BLOCKED');
+    const r = await web.searxngSearch('water', { base: `${base}/searx` });
+    assert.deepEqual(r.results, [{ title: 'Water storage', url: 'https://ready.gov/water', snippet: 'Store 1 gal & more' }]);
+    // a redirect from the trusted server to another local address is refused at the hop
+    await assert.rejects(web.safeFetch(`${base}/escape`, { trustedOrigin: base }), (e) => e.code === 'BLOCKED');
+    // JSON output switched off in SearXNG
+    assert.match((await web.searxngSearch('water', { base })).error, /json/);
+    // end to end through the assistant's tool
+    search.setConfig({ provider: 'searxng', searxngUrl: `${base}/searx` });
+    const c = { source: 'ai', batch: crud.newBatch(), chatId: 1, web: true };
+    const out = await tools.runTool('web_search', { query: 'water' }, c);
+    assert.equal(out.result.untrusted_web_content, true);
+    assert.equal(out.result.results[0].url, 'https://ready.gov/water');
+    // web_fetch still cannot reach it
+    const fetched = await tools.runTool('web_fetch', { url: `${base}/searx/search?q=x&format=json` }, c);
+    assert.match(fetched.result.error, /^Blocked/);
+  } finally {
+    search.setConfig({ provider: 'duckduckgo', searxngUrl: '' });
+    srv.close(); other.close();
+  }
+});
+
+test('web search: Brave, Google and DuckDuckGo answers are parsed and failures explained', async () => {
+  const web = await import('../server/web.mjs');
+  const https = (await import('node:https')).default;
+  const { EventEmitter } = await import('node:events');
+  const { Readable } = await import('node:stream');
+  const real = https.request;
+  let reply; const seen = [];
+  https.request = (u, o, cb) => {
+    seen.push({ url: String(u), headers: o.headers });
+    const req = new EventEmitter();
+    req.end = () => queueMicrotask(() => cb(Object.assign(Readable.from([Buffer.from(reply.body)]), { statusCode: reply.status, headers: { 'content-type': reply.type || 'application/json' } })));
+    return req;
+  };
+  try {
+    reply = { status: 200, body: JSON.stringify({ web: { results: [{ title: 'Water <strong>storage</strong>', url: 'https://ready.gov/water', description: 'Keep &quot;1 gal&quot;' }] } }) };
+    const b = await web.braveSearch('water', { key: 'k1234567890' });
+    assert.deepEqual(b.results, [{ title: 'Water storage', url: 'https://ready.gov/water', snippet: 'Keep "1 gal"' }]);
+    assert.equal(seen.at(-1).headers['x-subscription-token'], 'k1234567890');
+    assert.match(seen.at(-1).url, /^https:\/\/api\.search\.brave\.com\/res\/v1\/web\/search\?q=water/);
+    reply = { status: 401, body: '{}' };
+    assert.match((await web.braveSearch('water', { key: 'k' })).error, /API key/);
+    reply = { status: 429, body: '{}' };
+    assert.match((await web.braveSearch('water', { key: 'k' })).error, /rate limit|quota/);
+
+    reply = { status: 200, body: JSON.stringify({ items: [{ title: 'Water', link: 'https://ready.gov/water', snippet: 'Store it' }] }) };
+    const g = await web.googleSearch('water', { key: 'AIzaKey123', cx: 'abc123:def' });
+    assert.deepEqual(g.results, [{ title: 'Water', url: 'https://ready.gov/water', snippet: 'Store it' }]);
+    assert.match(seen.at(-1).url, /^https:\/\/www\.googleapis\.com\/customsearch\/v1\?key=AIzaKey123&cx=abc123%3Adef&q=water/);
+    reply = { status: 403, body: JSON.stringify({ error: { message: 'This project does not have access', errors: [{ reason: 'forbidden' }] } }) };
+    const ge = await web.googleSearch('water', { key: 'AIzaKey123', cx: 'abc123' });
+    assert.match(ge.error, /does not have access/);
+    assert.ok(!ge.error.includes('AIzaKey123'), 'the key never reaches the assistant');
+    reply = { status: 429, body: '{}' };
+    assert.match((await web.googleSearch('water', { key: 'k', cx: 'c' })).error, /quota/);
+
+    reply = { status: 202, type: 'text/html', body: '<html><div class="anomaly-modal">Unfortunately, bots use DuckDuckGo too.</div></html>' };
+    assert.match((await web.duckDuckGoSearch('water')).error, /blocking automated searches.*Settings/);
+  } finally { https.request = real; }
+});
+
+test('web search: the Settings test reports errors in plain words', async () => {
+  const search = await import('../server/search.mjs');
+  const https = (await import('node:https')).default;
+  const { EventEmitter } = await import('node:events');
+  const { Readable } = await import('node:stream');
+  const real = https.request;
+  https.request = (u, o, cb) => { const req = new EventEmitter(); req.end = () => queueMicrotask(() => cb(Object.assign(Readable.from([Buffer.from('<div class="anomaly-modal"></div>')]), { statusCode: 202, headers: { 'content-type': 'text/html' } }))); return req; };
+  try {
+    const r = await search.test();
+    assert.equal(r.ok, false);
+    assert.match(r.error, /^DuckDuckGo is blocking.*You can set up Brave Search, Google or your own SearXNG/);
+    assert.doesNotMatch(r.error, /web_fetch|Tell the user/);
+  } finally { https.request = real; }
+});

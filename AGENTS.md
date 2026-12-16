@@ -35,8 +35,10 @@ Several changes in one session can share one version bump; bump once before the 
 | `server/ai/agent.mjs` | The assistant loop: system prompt, history, photos/documents, tool calls, model choice |
 | `server/ai/tools.mjs` | Tool definitions the model sees and their implementations |
 | `server/vault.mjs` | Document vault: sealed-box encryption (X25519 + AES-GCM, private key wrapped by the scrypt-derived vault password), unlock tokens, files table `vault_files`, many-to-many `vault_links` to checklist documents; content in `vault_chunks` (format 2, chunked AES-GCM) |
+| `server/manuals.mjs` | User manuals: PDFs in `DATA_DIR/manuals` (table `manual_files`, deduplicated by SHA-256), page text in the FTS5 table `manual_text` (one row per page), search, page reading, downloads through `safeFetch`, pruning. `manuals` records point at a file via the app-only `file_id`. Text is extracted by `server/manual-worker.mjs` (pdf.js in a worker thread) |
 | `server/gdrive.mjs` | Google Drive folder sync into the vault (service-account JWT, read-only scope, scheduler) |
 | `server/web.mjs` | Internet access for the assistant, with the local network blocked (see below) |
+| `server/search.mjs` | Which engine `web_search` uses (DuckDuckGo, Brave, Google, SearXNG). Keys and the SearXNG address live in the secrets table so the assistant cannot change them; only that SearXNG origin may reach the local network (`trustedOrigin` in `safeFetch`) |
 | `server/deepseek/` | DeepSeek sign-in (PKCE, account token or API key) and streaming chat |
 | `client/src/` | React app. `lib/store.ts` holds data and settings; `lib/api.ts` the fetch helpers; `pages/*` one file per page; `components/Assistant.tsx` the chat panel |
 | `ready/` | Home Assistant app: `config.yaml`, `Dockerfile`, `ha-start.mjs` (entry point), `DOCS.md` (shown in Home Assistant), `CHANGELOG.md` |
@@ -72,8 +74,9 @@ Use a throwaway `DATA_DIR` for manual testing; the default `./data/ready.db` is 
 - **Restart the server after `npm run build`.** It reads `dist/index.html` once at startup, so a running server keeps
   pointing at the old bundle. The service worker (`client/public/sw.js`) can also serve stale assets in a browser
   that already had the app open; unregister it or hard-reload when checking UI changes.
-- **Runtime dependencies:** the server has one (`express`), and the Home Assistant image installs only runtime
-  dependencies. Anything used only by the client (React, pdf.js, etc.) goes in `devDependencies`, because Vite bundles it.
+- **Runtime dependencies:** the server has two: `express`, and `pdfjs-dist` (manual text extraction; the client uses it
+  too). The Home Assistant image installs only runtime dependencies, without optional ones (pdf.js's native canvas is not
+  needed for text). Anything used only by the client (React, jsQR, etc.) goes in `devDependencies`, because Vite bundles it.
   Prefer built-in Node modules (`node:sqlite`, `node:http`) on the server. Node 22.13+ is required.
 - **Paths under Home Assistant ingress:** the app is served below `/api/hassio_ingress/<token>/`. Client code must
   build URLs from `BASE` (`client/src/lib/api.ts`) or relative paths, never absolute `/...` ones. Vite uses `base: './'`.

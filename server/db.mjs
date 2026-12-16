@@ -116,6 +116,21 @@ function migrate() {
       data BLOB NOT NULL,
       PRIMARY KEY (file_id, idx)
     );
+    -- User manuals (server/manuals.mjs): the PDF is a file in DATA_DIR/manuals; its text is indexed per page.
+    CREATE TABLE IF NOT EXISTS manual_files (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      name TEXT NOT NULL,
+      size INTEGER NOT NULL DEFAULT 0,
+      sha256 TEXT NOT NULL,
+      pages INTEGER,
+      title TEXT,
+      outline TEXT,
+      status TEXT NOT NULL DEFAULT 'pending',
+      error TEXT,
+      created_at TEXT DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
+    );
+    CREATE UNIQUE INDEX IF NOT EXISTS manual_files_sha ON manual_files(sha256);
+    CREATE VIRTUAL TABLE IF NOT EXISTS manual_text USING fts5(text, file_id UNINDEXED, page UNINDEXED, tokenize = 'porter unicode61 remove_diacritics 2');
   `);
 
   // Columns added to vault_files after 1.3.0.

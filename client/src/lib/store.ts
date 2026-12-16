@@ -12,9 +12,11 @@ type State = {
   dashboard: any;
   maps: any[];
   ha: any;
+  /** Stored manual PDFs by file id: pages, index status, bookmarks (server/manuals.mjs). */
+  manualFiles: Record<number, any>;
 };
 
-let state: State = { loaded: false, offline: false, meta: null, settings: {}, data: {}, dashboard: null, maps: [], ha: null };
+let state: State = { loaded: false, offline: false, meta: null, settings: {}, data: {}, dashboard: null, maps: [], ha: null, manualFiles: {} };
 const listeners = new Set<() => void>();
 const set = (patch: Partial<State>) => { state = { ...state, ...patch }; listeners.forEach((l) => l()); };
 const subscribe = (l: () => void) => { listeners.add(l); return () => listeners.delete(l); };
@@ -29,6 +31,8 @@ export const useDashboard = () => useStore((s) => s.dashboard);
 export const useMeta = () => useStore((s) => s.meta);
 export const useMaps = () => useStore((s) => s.maps);
 export const useHa = () => useStore((s) => s.ha);
+export const useManualFiles = () => useStore((s) => s.manualFiles);
+export async function loadManualFiles() { try { set({ manualFiles: await api('/manuals/files') }); } catch {} }
 export async function loadMaps() { try { set({ maps: await api('/maps') }); } catch {} }
 export async function loadHa() { try { set({ ha: await api('/ha') }); } catch {} }
 const EMPTY: Row[] = [];
@@ -41,6 +45,7 @@ export async function bootstrap() {
     loadVault();
     loadMaps();
     loadHa();
+    loadManualFiles();
   } catch (e: any) {
     if (e.status === 503) set({ offline: true });
     throw e;
@@ -63,6 +68,7 @@ export async function refreshMeta() {
 export async function refresh(names: string[]) {
   const wanted = names.includes('templates') ? Object.keys(state.data) : names;
   if (names.includes('settings')) loadHa();
+  if (names.includes('manuals')) loadManualFiles();
   if (names.some((n) => ['settings', 'custom_templates', 'templates'].includes(n))) refreshMeta();
   await Promise.all(wanted.map(async (n) => {
     if (n === 'settings') { set({ settings: await api('/settings') }); return; }

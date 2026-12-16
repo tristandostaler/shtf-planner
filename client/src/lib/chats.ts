@@ -47,7 +47,7 @@ export const setActive = (id: number | null) => {
 export const useActive = () => useSyncExternalStore(subscribe, () => active);
 
 // ---- callbacks the panel provides ----
-type Handlers = { onNavigate?: (page: string, id?: number | null) => void; onTurnEnd?: (error?: string) => void };
+type Handlers = { onNavigate?: (page: string, id?: number | null, extra?: { pdf_page?: number }) => void; onTurnEnd?: (error?: string) => void };
 let handlers: Handlers = {};
 export const setChatHandlers = (h: Handlers) => { handlers = h; };
 
@@ -138,7 +138,7 @@ async function run(id: number, q: Queued) {
         const i = l.tools.findIndex((t) => t.id === data.id);
         if (i >= 0) l.tools[i] = data; else l.tools.push(data);
         if (data.summary) touched.add(data.name);
-      } else if (ev === 'navigate') { if (active === id) handlers.onNavigate?.(data.page, data.id); }
+      } else if (ev === 'navigate') { if (active === id) handlers.onNavigate?.(data.page, data.id, data); }
       else if (ev === 'error') l.error = data.message;
       else if (ev === 'done') { l.done = true; l.batch = data.batch; l.changes = data.changes; }
       patch(id, { live: { ...l, tools: [...l.tools] } });

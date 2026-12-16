@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { Settings as SettingsIcon, LogOut, KeyRound, ExternalLink, Download, Upload, RotateCcw, Wallet, Sparkles, Loader2, ShieldCheck, Trash2, Target, Home, Zap, Radio, SlidersHorizontal, MapPin, Crosshair, Plug, Plus, RefreshCw, Printer } from 'lucide-react';
+import { Settings as SettingsIcon, LogOut, KeyRound, ExternalLink, Download, Upload, RotateCcw, Wallet, Sparkles, Loader2, ShieldCheck, Trash2, Target, Home, Zap, Radio, SlidersHorizontal, MapPin, Crosshair, Plug, Plus, RefreshCw, Printer, Globe, CheckCircle2, AlertTriangle } from 'lucide-react';
 import { useSettings, saveSettings, bootstrap, useHa, useRows, loadHa } from '../lib/store';
 import { useGps } from './Tools';
 import * as C from '../../../shared/calculators.mjs';
@@ -241,6 +241,96 @@ export function DeepSeekCard() {
           )}
         </div>
       </details>
+
+      {s.ai_web !== false && <WebSearchSettings />}
+    </div>
+  );
+}
+
+type SearchStatus = { provider: 'duckduckgo' | 'brave' | 'google' | 'searxng'; brave: { set: boolean; hint: string | null }; google: { set: boolean; hint: string | null; cx: string }; searxng: { url: string } };
+type SearchTest = { ok: boolean; count: number; error: string | null; first: { title: string; url: string } | null };
+
+/** Which search engine the assistant's web search uses. */
+function WebSearchSettings() {
+  const [st, setSt] = useState<SearchStatus | null>(null);
+  const [key, setKey] = useState('');
+  const [url, setUrl] = useState('');
+  const [cx, setCx] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [result, setResult] = useState<SearchTest | null>(null);
+  useEffect(() => { api<SearchStatus>('/ai/search').then((r) => { setSt(r); setUrl(r.searxng.url); setCx(r.google.cx); }).catch(() => {}); }, []);
+  if (!st) return null;
+
+  const save = async (patch: Record<string, string>) => {
+    setBusy(true); setResult(null);
+    try { const r = await api<SearchStatus>('/ai/search', { method: 'PUT', body: patch }); setSt(r); setUrl(r.searxng.url); setCx(r.google.cx); setKey(''); return true; }
+    catch (e) { toastError(e); return false; }
+    finally { setBusy(false); }
+  };
+  const runTest = async () => {
+    setBusy(true); setResult(null);
+    try { setResult(await api<SearchTest>('/ai/search/test', { method: 'POST', body: {} })); }
+    catch (e) { toastError(e); }
+    finally { setBusy(false); }
+  };
+  const pick = (provider: string) => {
+    setKey(''); setResult(null);
+    if (provider === 'brave' && !st.brave.set) { setSt({ ...st, provider: 'brave' }); return; }
+    if (provider === 'google' && !(st.google.set && st.google.cx)) { setSt({ ...st, provider: 'google' }); return; }
+    if (provider === 'searxng' && !st.searxng.url) { setSt({ ...st, provider: 'searxng' }); return; }
+    save({ provider });
+  };
+
+  return (
+    <div className="col" style={{ gap: 12 }} id="web-search">
+      <div className="strong small"><Globe size={14} style={{ verticalAlign: -2 }} /> Web search</div>
+      <Seg value={st.provider} onChange={pick} options={[{ value: 'duckduckgo', label: 'DuckDuckGo' }, { value: 'brave', label: 'Brave Search' }, { value: 'google', label: 'Google' }, { value: 'searxng', label: 'SearXNG' }]} />
+      {st.provider === 'duckduckgo' && (
+        <p className="small muted">No setup needed, but DuckDuckGo often blocks searches from apps like this one, sometimes for days. If searches keep failing, switch to Brave Search, Google or your own SearXNG server.</p>
+      )}
+      {st.provider === 'brave' && (
+        <>
+          <p className="small muted">Uses the Brave Search API. Create a key at <a href="https://brave.com/search/api/" target="_blank" rel="noreferrer">brave.com/search/api <ExternalLink size={12} /></a>. Searches are sent to Brave; the key is stored only on the server running Ready.</p>
+          {st.brave.set ? (
+            <div className="row"><span className="grow small">API key ending in <b>{st.brave.hint}</b></span><button className="btn sm danger" disabled={busy} onClick={() => save({ provider: 'duckduckgo', braveKey: '' })}><Trash2 size={14} /> Remove</button></div>
+          ) : (
+            <form className="row" onSubmit={(e) => { e.preventDefault(); save({ braveKey: key, provider: 'brave' }); }}>
+              <input className="input" type="password" autoComplete="off" placeholder="Brave Search API key" value={key} onChange={(e) => setKey(e.target.value)} aria-label="Brave Search API key" />
+              <button className="btn" disabled={busy || key.trim().length < 10}>Save</button>
+            </form>
+          )}
+        </>
+      )}
+      {st.provider === 'google' && (
+        <>
+          <p className="small muted">Uses Google’s Custom Search JSON API with your API key and the ID of a <a href="https://programmablesearchengine.google.com/" target="_blank" rel="noreferrer">Programmable Search Engine <ExternalLink size={12} /></a> set to search the entire web. Searches are sent to Google; the key is stored only on the server running Ready. Google has closed this API to new customers and plans to retire it, so an existing key may stop working; Brave Search is the longer-term choice.</p>
+          <form className="row wrap" onSubmit={(e) => { e.preventDefault(); save({ ...(key ? { googleKey: key } : {}), googleCx: cx, provider: 'google' }); }}>
+            {st.google.set
+              ? <span className="small grow">API key ending in <b>{st.google.hint}</b></span>
+              : <input className="input" type="password" autoComplete="off" placeholder="Google API key" value={key} onChange={(e) => setKey(e.target.value)} aria-label="Google API key" />}
+            <input className="input" autoComplete="off" placeholder="Search engine ID (cx)" value={cx} onChange={(e) => setCx(e.target.value)} aria-label="Google search engine ID" />
+            <button className="btn" disabled={busy || !cx.trim() || (!st.google.set && key.trim().length < 10) || (st.google.set && cx.trim() === st.google.cx)}>Save</button>
+            {st.google.set && <button type="button" className="btn sm danger" disabled={busy} onClick={() => save({ provider: 'duckduckgo', googleKey: '', googleCx: '' })}><Trash2 size={14} /> Remove</button>}
+          </form>
+        </>
+      )}
+      {st.provider === 'searxng' && (
+        <>
+          <p className="small muted">Uses your own SearXNG server, which can be on your home network. In its <code>settings.yml</code>, add <code>json</code> under <code>search: formats</code>, and turn the <code>limiter</code> off or allow Ready’s address.</p>
+          <form className="row" onSubmit={(e) => { e.preventDefault(); save({ searxngUrl: url, provider: 'searxng' }); }}>
+            <input className="input grow" inputMode="url" autoComplete="off" placeholder="http://192.168.1.20:8888" value={url} onChange={(e) => setUrl(e.target.value)} aria-label="SearXNG address" />
+            <button className="btn" disabled={busy || !url.trim() || url.trim() === st.searxng.url}>Save</button>
+          </form>
+        </>
+      )}
+      {(st.provider === 'duckduckgo' || (st.provider === 'brave' && st.brave.set) || (st.provider === 'google' && st.google.set && st.google.cx) || (st.provider === 'searxng' && st.searxng.url)) && (
+        <div className="row wrap">
+          <button className="btn sm" disabled={busy} onClick={runTest}>{busy ? <Loader2 size={14} className="spin" /> : <Globe size={14} />} Test search</button>
+          {result && (result.ok
+            ? <span className="small"><CheckCircle2 size={14} style={{ verticalAlign: -2, color: 'var(--green)' }} /> Working: {result.count} results{result.first ? <>, first: {result.first.title}</> : null}</span>
+            : <span className="small"><AlertTriangle size={14} style={{ verticalAlign: -2, color: 'var(--yellow)' }} /> {result.error}</span>)}
+        </div>
+      )}
     </div>
   );
 }
@@ -422,6 +512,7 @@ function HomeAssistantCard() {
   const stations = useRows('power_stations');
   const scenarios = useRows('scenarios');
   const [url, setUrl] = useState('');
+  const [cx, setCx] = useState('');
   const [token, setToken] = useState('');
   const [busy, setBusy] = useState(false);
   const [ents, setEnts] = useState<any[] | null>(null);

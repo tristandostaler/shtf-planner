@@ -1,0 +1,106 @@
+import { useEffect, useRef, useState } from 'react';
+import { ChevronLeft, ChevronRight, ZoomIn, ZoomOut, Maximize2, Loader2 } from 'lucide-react';
+
+/**
+ * A PDF shown one page at a time with pdf.js, so it works the same everywhere, including phones and the
+ * Home Assistant app, whose browsers cannot show PDFs inline. `page` is controlled by the parent, so a table of
+ * contents, a search hit or the assistant can jump to a page.
+ */
+export function PdfViewer({ url, page, onPage, onPages }: { url: string; page: number; onPage: (p: number) => void; onPages?: (n: number) => void }) {
+  const wrap = useRef<HTMLDivElement>(null);
+  const canvas = useRef<HTMLCanvasElement>(null);
+  const doc = useRef<any>(null);
+  const loadingTask = useRef<any>(null);
+  const task = useRef<any>(null);
+  const [pages, setPages] = useState(0);
+  const [zoom, setZoom] = useState(1);
+  const [width, setWidth] = useState(0);
+  const [err, setErr] = useState('');
+  const [busy, setBusy] = useState(true);
+  const [typed, setTyped] = useState(String(page));
+  useEffect(() => setTyped(String(page)), [page]);
+
+  useEffect(() => {
+    let dead = false;
+    setErr(''); setPages(0); setBusy(true);
+    (async () => {
+      try {
+        const pdfjs = await import('pdfjs-dist');
+        const worker = (await import('pdfjs-dist/build/pdf.worker.min.mjs?url')).default;
+        pdfjs.GlobalWorkerOptions.workerSrc = worker;
+        const loading = pdfjs.getDocument({ url, withCredentials: true });
+        loadingTask.current = loading;
+        const d = await loading.promise;
+        if (dead) { loading.destroy(); return; }
+        doc.current = d;
+        setPages(d.numPages);
+        onPages?.(d.numPages);
+      } catch (e: any) {
+        if (!dead) { setErr(/Failed to fetch dynamically|Importing a module/i.test(e?.message || '') ? 'Could not load the PDF reader. Check your connection and try again.' : e?.message || 'Could not open the PDF'); setBusy(false); }
+      }
+    })();
+    return () => { dead = true; task.current?.cancel?.(); loadingTask.current?.destroy?.(); loadingTask.current = null; doc.current = null; };
+  }, [url]);
+
+  useEffect(() => {
+    if (!wrap.current) return;
+    const ro = new ResizeObserver(([e]) => setWidth(Math.floor(e.contentRect.width)));
+    ro.observe(wrap.current);
+    return () => ro.disconnect();
+  }, []);
+
+  useEffect(() => {
+    const d = doc.current;
+    if (!d || !canvas.current || !width || !pages) return;
+    const n = Math.min(Math.max(1, page), pages);
+    let dead = false;
+    (async () => {
+      setBusy(true);
+      try {
+        task.current?.cancel?.();
+        const p = await d.getPage(n);
+        if (dead) return;
+        const base = p.getViewport({ scale: 1 });
+        const dpr = Math.min(2, window.devicePixelRatio || 1);
+        let scale = ((width - 2) / base.width) * zoom;
+        if (base.width * scale * dpr > 6000) scale = 6000 / dpr / base.width;
+        const v = p.getViewport({ scale });
+        const hi = p.getViewport({ scale: scale * dpr });
+        const c = canvas.current!;
+        c.width = Math.floor(hi.width); c.height = Math.floor(hi.height);
+        c.style.width = `${Math.floor(v.width)}px`; c.style.height = `${Math.floor(v.height)}px`;
+        task.current = p.render({ canvasContext: c.getContext('2d')!, viewport: hi, canvas: c });
+        await task.current.promise;
+        if (!dead) wrap.current?.scrollTo({ top: 0 });
+      } catch (e: any) {
+        if (e?.name !== 'RenderingCancelledException' && !dead) setErr(e?.message || 'Could not show this page');
+      }
+      if (!dead) setBusy(false);
+    })();
+    return () => { dead = true; };
+  }, [page, pages, width, zoom]);
+
+  const go = (n: number) => { if (pages) onPage(Math.min(Math.max(1, n), pages)); };
+  return (
+    <div className="col pdf-viewer" style={{ gap: 8 }}>
+      <div className="row wrap pdf-toolbar" style={{ gap: 6 }}>
+        <button className="btn sm" onClick={() => go(page - 1)} disabled={page <= 1} aria-label="Previous page"><ChevronLeft size={15} /></button>
+        <form onSubmit={(e) => { e.preventDefault(); go(Number(typed) || 1); }} className="row" style={{ gap: 4 }}>
+          <input className="input" style={{ width: 64, height: 32, textAlign: 'center' }} inputMode="numeric" value={typed} onChange={(e) => setTyped(e.target.value.replace(/\D/g, ''))} onBlur={() => go(Number(typed) || page)} aria-label="Page number" />
+          <span className="small muted">/ {pages || '…'}</span>
+        </form>
+        <button className="btn sm" onClick={() => go(page + 1)} disabled={!pages || page >= pages} aria-label="Next page"><ChevronRight size={15} /></button>
+        <span className="spacer" />
+        {busy && <Loader2 size={15} className="spin muted" />}
+        <button className="btn sm" onClick={() => setZoom((z) => Math.max(0.5, z / 1.25))} aria-label="Zoom out"><ZoomOut size={15} /></button>
+        <button className="btn sm" onClick={() => setZoom(1)} aria-label="Fit width" title="Fit width"><Maximize2 size={14} /></button>
+        <button className="btn sm" onClick={() => setZoom((z) => Math.min(5, z * 1.25))} aria-label="Zoom in"><ZoomIn size={15} /></button>
+      </div>
+      {err && <div className="small" style={{ color: 'var(--red)' }}>{err}</div>}
+      <div ref={wrap} className="pdf-page" tabIndex={0} aria-label={`PDF page ${page} of ${pages}`}
+        onKeyDown={(e) => { if (e.key === 'ArrowRight' || e.key === 'PageDown') { e.preventDefault(); go(page + 1); } else if (e.key === 'ArrowLeft' || e.key === 'PageUp') { e.preventDefault(); go(page - 1); } }}>
+        <canvas ref={canvas} />
+      </div>
+    </div>
+  );
+}

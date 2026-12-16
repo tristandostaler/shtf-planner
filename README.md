@@ -16,6 +16,7 @@ A self-hosted planner for getting a household ready for anything from a weekend 
 | **Power & batteries** | Power stations and home batteries (EcoFlow, Jackery, Bluetti, Anker SOLIX presets) with the appliances you would run (pick each from a list, run from battery or generator): days of stored power for essentials and for everything, solar recharge per day, overload warnings and recharge reminders. Batteries needed per type from your devices and target days; generator fuel (appliances plus stations set to recharge from the generator), with a solar / stored / generator energy split a "what if I add more panels" simulation, generators (inverter or not, dual-fuel ratings, presets) with a running and charging plan, and links to the matching Supplies items |
 | **Cash** | Stashes and a cash goal |
 | **Comms & radio** | PACE plan, contacts (ICE, radio; export as vCard, CSV, text, Markdown or JSON), meeting points linked to map waypoints (or placed on the map from their address), a radio channel plan with standard FRS/GMRS, MURS, NOAA, CB and ham channels and **CHIRP** CSV import/export, a pick of the family's primary and backup channels (printed on the wallet cards), a check-in schedule, and a cheat sheet (phonetic alphabet, Morse player, prowords) |
+| **Manuals** | PDF user manuals for your equipment, kept on the server and readable offline in a built-in page-by-page viewer, with contents (the PDF's bookmarks or one the assistant writes) and full-text search inside one or all manuals. The assistant answers questions from them with links to the page, writes summaries, finds manuals online for your equipment, and follows the QR code on a device's label |
 | **Offline maps** | MBTiles and PMTiles served by Ready itself, map PDFs with GeoPDF georeferencing and your GPS position, waypoints, meeting points and home on the map. Viewed areas are cached for offline use |
 | **Field tools** | Offline calculators: water treatment, units, power/wire/solar sizing, rationing, rainwater, heat index and wind chill, sun and moon, UTM/MGRS coordinates and bearings, vehicle range, and an **antenna builder** (dipole, ground plane, J-pole, end-fed) with build directions. Reference cards for first aid, water, CO, utilities, signaling, knots and navigation, plus your own cards |
 | **Home Assistant sensors** | Live power-station charge, freezer/fridge/tank alerts, a barometer that warns when pressure falls fast, and a grid-power sensor that can turn on crisis mode during an outage |
@@ -86,10 +87,15 @@ npm test             # server tests (throwaway database)
 | `DATA_DIR` | `./data` | Where the database lives |
 | `DEEPSEEK_PLATFORM_ORIGIN` / `DEEPSEEK_API_ORIGIN` | DeepSeek's | Override for testing (see the mock below) |
 | `MAPS_MAX_FILE_MB` | `16384` | Largest offline map file accepted (stored in `DATA_DIR/maps`) |
+| `MANUAL_MAX_MB` | `200` | Largest manual PDF accepted (stored in `DATA_DIR/manuals`; downloads by the assistant stop at 80 MB) |
 | `HA_POLL_SECONDS` | `60` | How often linked Home Assistant sensors are read |
 | `HA_SYNC` | on | Set to `0` to stop reading Home Assistant sensors |
 | `ALERTS_POLL_MINUTES` | `10` | How often official alerts are checked (when turned on in Settings) |
 | `ALERTS_SYNC` | on | Set to `0` to never check official alerts |
+
+### Manuals
+
+Manual PDFs are kept in `DATA_DIR/manuals`, not encrypted (unlike the vault), so the assistant can read them; they are not part of the JSON export. When a PDF arrives, a worker thread reads the text of each page and the PDF's bookmarks with pdf.js, and the text goes into an SQLite FTS5 index, one row per page (stemmed words, BM25 ranking). The assistant searches that index (`search_manuals`) and reads pages by number (`read_manual`), so it never re-reads a whole manual to answer a question and every hit has a page to open. There are no embeddings: DeepSeek offers no embedding API and a local model would be a heavy dependency; the assistant compensates by searching with the manual's own words and synonyms. Scans without a text layer can be viewed but not searched. The assistant downloads manuals (`save_manual_from_url`) through the same guarded fetch as its other web tools, so it cannot reach your local network. QR codes are decoded in the browser (BarcodeDetector where available, else jsQR).
 
 ### Offline maps
 
@@ -141,7 +147,20 @@ You can choose the model, whether "thinking" is used and, with thinking on, the 
 
 **Documents.** Use the paperclip (or drag and drop, or paste) to give the assistant PDFs, Word (`.docx`) and text-like files (`.txt`, `.md`, `.csv`, `.json`, `.html`, `.ics`, `.vcf`…): an insurance policy, an appliance manual, a contact sheet, a medication list. Text is extracted in your browser (so scanned PDFs without text won't work; send photos of the pages instead) and only that text is sent, up to 5 files per message and 150,000 characters each. The assistant reads it, summarises it and adds what is useful to your plan. In later messages it is told the document exists and re-reads it on demand rather than carrying it in every request. Documents are kept in the local database with the chat and deleted with it.
 
-**Internet access.** The assistant can search the web (DuckDuckGo, no account needed) and read public pages, for things like shelf life, product specs, local rules and current official guidance. Turn it off under **Settings → Assistant → Internet access**. It cannot reach your local network: the server resolves every host name itself and refuses any address that is not public (loopback, `10/8`, `172.16/12`, `192.168/16`, link-local including `169.254.169.254`, CGNAT, unique-local and link-local IPv6, IPv4-mapped forms, and so on). The check runs on the address actually being connected to, redirects are re-checked at every hop, and IP-literal, `.local`/`.lan`/`.internal` and single-label names, credentials in URLs and unusual ports are refused too (see `server/web.mjs`). Page and document text is passed to the model as untrusted data, and the assistant is told never to put your details into a search or address. This is enforced inside Ready; it is not a firewall, so if you need a hard guarantee for the whole container, also block its access to your LAN at your router.
+**Internet access.** The assistant can search the web and read public pages, for things like shelf life, product specs, local rules and current official guidance. Turn it off under **Settings → Assistant → Internet access**.
+
+Pick the search engine under **Settings → Assistant → Web search**:
+
+| Engine | Setup | Notes |
+|---|---|---|
+| DuckDuckGo | none (default) | Reads DuckDuckGo's results page. DuckDuckGo often blocks automated requests, sometimes for days. |
+| Brave Search | API key from [brave.com/search/api](https://brave.com/search/api/) | Searches go one at a time, about a second apart, to stay within the plan's rate limit. |
+| Google | API key plus a [Programmable Search Engine](https://programmablesearchengine.google.com/) ID set to search the entire web | Custom Search JSON API. Google has closed it to new customers and plans to retire it, so this is only for existing keys. |
+| SearXNG | address of your own server | Enable JSON output (`search: formats: [html, json]` in `settings.yml`) and turn the `limiter` off or allow Ready's address. This one address may be on your local network; nothing else may. |
+
+Keys and the SearXNG address are kept in the server's secrets table (like the DeepSeek API key), not in settings, so the assistant can neither read the keys nor change where searches go.
+
+Apart from a SearXNG address you set, the assistant cannot reach your local network: the server resolves every host name itself and refuses any address that is not public (loopback, `10/8`, `172.16/12`, `192.168/16`, link-local including `169.254.169.254`, CGNAT, unique-local and link-local IPv6, IPv4-mapped forms, and so on). The check runs on the address actually being connected to, redirects are re-checked at every hop, and IP-literal, `.local`/`.lan`/`.internal` and single-label names, credentials in URLs and unusual ports are refused too (see `server/web.mjs`). Page and document text is passed to the model as untrusted data, and the assistant is told never to put your details into a search or address. This is enforced inside Ready; it is not a firewall, so if you need a hard guarantee for the whole container, also block its access to your LAN at your router.
 
 > The account sign-in follows the DeepSeek Harness's own (unpublished, early-release) protocol, reconstructed from its npm packages. It could change or be limited to official clients at any time. If it fails, use an API key.
 

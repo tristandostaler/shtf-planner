@@ -1,9 +1,11 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { marked } from 'marked';
 import DOMPurify from 'dompurify';
-import { X, Plus, Send, Square, Sparkles, Undo2, Check, Loader2, AlertTriangle, ChevronDown, History, Trash2, Brain, Camera, Paperclip, FileText, Globe } from 'lucide-react';
+import { useNavigate } from 'react-router-dom';
+import { X, Plus, Send, Square, Sparkles, Undo2, Check, Loader2, AlertTriangle, ChevronDown, History, Trash2, Brain, Camera, Paperclip, FileText, Globe, QrCode } from 'lucide-react';
 import { api, BASE } from '../lib/api';
 import { photosToDataUrls, MAX_PHOTOS } from '../lib/photos';
+import { decodeQr, qrLabel } from '../lib/qr';
 import { fileToDoc, isDocument, isImage, DOCUMENT_ACCEPT, MAX_DOCUMENTS, type Doc } from '../lib/documents';
 import { undo, useSettings } from '../lib/store';
 import { useSessions, useActive, setActive, setChatHandlers, loadChat, forget, stopChat, unqueue, submit, isBusy, type Msg } from '../lib/chats';
@@ -36,6 +38,8 @@ const SUGGESTIONS: Record<string, string[]> = {
   List: ['What is missing from this list for my household?', 'Check off everything critical on this list that I already have in supplies.', 'Split this list into two kits for two people.'],
   Scenario: ['What should I do first for this scenario?', 'Add steps specific to my location to this plan.', 'Create a go-bag checklist linked to this scenario.'],
   Documents: ['Mark passports, licenses and insurance cards as printed and in the go-bag.', 'Which documents am I missing for kids and pets?'],
+  Manuals: ['Find the user manuals for my generator, power stations and other gear.', 'Which of my equipment has no manual yet?', 'Add maintenance tasks from my manuals\' schedules.'],
+  Manual: ['Summarize this manual and build its table of contents.', 'What maintenance does this need, and how often?', 'What are the most important safety warnings?'],
 };
 
 function Photos({ srcs, onRemove }: { srcs: string[]; onRemove?: (i: number) => void }) {
@@ -98,7 +102,8 @@ function Reasoning({ text, live }: { text: string; live?: boolean }) {
   );
 }
 
-export function Assistant({ onClose, onNavigate }: { onClose: () => void; onNavigate: (page: string, id?: number | null) => void }) {
+export function Assistant({ onClose, onNavigate }: { onClose: () => void; onNavigate: (page: string, id?: number | null, extra?: { pdf_page?: number }) => void }) {
+  const nav = useNavigate();
   const [status, loadStatus] = useAiStatus();
   const chatId = useActive();
   const sessions = useSessions();
@@ -113,6 +118,8 @@ export function Assistant({ onClose, onNavigate }: { onClose: () => void; onNavi
   const settings = useSettings();
   const [input, setInput] = useState('');
   const [photos, setPhotos] = useState<string[]>([]);
+  // QR codes found in the photos above (same order); sent as text so the assistant can open the link.
+  const [qrs, setQrs] = useState<(string | null)[]>([]);
   const [docs, setDocs] = useState<Doc[]>([]);
   const [readingPhotos, setReadingPhotos] = useState(false);
   const fileRef = useRef<HTMLInputElement>(null);
@@ -145,7 +152,13 @@ export function Assistant({ onClose, onNavigate }: { onClose: () => void; onNavi
     const room = MAX_PHOTOS - photos.length;
     if (room <= 0) { toast(`Up to ${MAX_PHOTOS} photos per message`); return; }
     setReadingPhotos(true);
-    try { const urls = await photosToDataUrls([...files].slice(0, room)); setPhotos((p) => [...p, ...urls].slice(0, MAX_PHOTOS)); } catch (e) { toastError(e); }
+    try {
+      const picked = [...files].slice(0, room);
+      const [urls, codes] = await Promise.all([photosToDataUrls(picked), Promise.all(picked.map((f) => decodeQr(f).catch(() => null)))]);
+      setPhotos((p) => [...p, ...urls].slice(0, MAX_PHOTOS));
+      setQrs((q) => [...q, ...codes].slice(0, MAX_PHOTOS));
+      if (codes.some(Boolean)) toast('Found a QR code in the photo: I will send its link along');
+    } catch (e) { toastError(e); }
     setReadingPhotos(false);
     taRef.current?.focus();
   };
@@ -174,8 +187,11 @@ export function Assistant({ onClose, onNavigate }: { onClose: () => void; onNavi
   const send = (text: string, images: string[] = photos, documents: Doc[] = docs) => {
     text = text.trim();
     if ((!text && !images.length && !documents.length) || readingPhotos) return;
+    const codes = images === photos ? qrs.map((q, i) => (q ? `[QR code in photo ${i + 1}: ${q.replace(/[\r\n\]]+/g, ' ').slice(0, 2000)}]` : '')).filter(Boolean) : [];
+    if (codes.length) text = `${text || 'I scanned this QR code. Find out what it leads to; if it is for my equipment, find its user manual and save it to my manuals.'}\n\n${codes.join('\n')}`;
     setInput('');
     setPhotos([]);
+    setQrs([]);
     setDocs([]);
     if (taRef.current) taRef.current.style.height = 'auto';
     submit(chatId, { text, images, docs: documents }, getPageContext() || location.pathname).catch(toastError);
@@ -191,7 +207,7 @@ export function Assistant({ onClose, onNavigate }: { onClose: () => void; onNavi
   }, [pending, status?.active]);
 
   const stop = () => { if (chatId) stopChat(chatId); };
-  const newChat = () => { setActive(null); setChats(null); setInput(''); setPhotos([]); setDocs([]); setTimeout(() => taRef.current?.focus(), 50); };
+  const newChat = () => { setActive(null); setChats(null); setInput(''); setPhotos([]); setQrs([]); setDocs([]); setTimeout(() => taRef.current?.focus(), 50); };
   const doUndo = async (batch: string) => {
     try { const r = await undo(batch); setUndone(new Set([...undone, batch])); toast(`Undid ${r.undone} change${r.undone === 1 ? '' : 's'}`); } catch (e) { toastError(e); }
   };
@@ -200,7 +216,17 @@ export function Assistant({ onClose, onNavigate }: { onClose: () => void; onNavi
   // Creating a chat (or reopening it) reloads history mid-stream, which already holds the message being answered.
   const turns = useMemo(() => toTurns(liveFrom == null ? msgs : msgs.filter((m) => m.id <= liveFrom)), [msgs, liveFrom]);
   const ctx = getPageContext();
-  const sugKey = ctx.startsWith('Supplies') ? 'Supplies' : ctx.startsWith('List "') ? 'List' : ctx.startsWith('Scenario "') ? 'Scenario' : ctx.startsWith('Documents') ? 'Documents' : 'default';
+  const sugKey = ctx.startsWith('Supplies') ? 'Supplies' : ctx.startsWith('List "') ? 'List' : ctx.startsWith('Scenario "') ? 'Scenario' : ctx.startsWith('Documents') ? 'Documents' : ctx.startsWith('Manual "') ? 'Manual' : ctx.startsWith('Manuals') ? 'Manuals' : 'default';
+  // Links the assistant writes to pages of the app (e.g. a manual page) open in place instead of reloading the app.
+  const openInternal = (e: React.MouseEvent) => {
+    const a = (e.target as HTMLElement).closest?.('a');
+    if (!a || e.metaKey || e.ctrlKey || e.shiftKey) return;
+    let u: URL;
+    try { u = new URL(a.href); } catch { return; }
+    if (u.origin !== location.origin || u.pathname.startsWith(`${BASE}/api/`)) return;
+    e.preventDefault();
+    nav((u.pathname.startsWith(BASE) ? u.pathname.slice(BASE.length) : u.pathname) + u.search);
+  };
 
   return (
     <aside className="ai-panel no-print" aria-label="Assistant">
@@ -225,7 +251,7 @@ export function Assistant({ onClose, onNavigate }: { onClose: () => void; onNavi
         </div>
       )}
 
-      <div className="ai-body" ref={bodyRef}>
+      <div className="ai-body" ref={bodyRef} onClick={openInternal}>
         {status && !status.active && (
           <div className="col" style={{ gap: 12 }}>
             <p className="small muted">Connect your DeepSeek account to let the assistant plan with you and edit anything in Ready. Requests are billed to your DeepSeek credits.</p>
@@ -294,7 +320,8 @@ export function Assistant({ onClose, onNavigate }: { onClose: () => void; onNavi
       </div>
 
       <div className="ai-input">
-        <Photos srcs={photos} onRemove={(i) => setPhotos(photos.filter((_, j) => j !== i))} />
+        <Photos srcs={photos} onRemove={(i) => { setPhotos(photos.filter((_, j) => j !== i)); setQrs(qrs.filter((_, j) => j !== i)); }} />
+        {qrs.some(Boolean) && <div className="doc-strip">{qrs.map((q, i) => q && <span key={i} className="doc-chip" title={q}><QrCode size={13} /><span className="ellipsis">QR: {qrLabel(q)}</span></span>)}</div>}
         <Docs docs={docs} onRemove={(i) => setDocs(docs.filter((_, j) => j !== i))} />
         <form className="ai-compose" onSubmit={(e) => { e.preventDefault(); send(input); }}
           onDragOver={(e) => { if (e.dataTransfer.types.includes('Files')) e.preventDefault(); }}

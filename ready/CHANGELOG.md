@@ -1,5 +1,17 @@
 # Changelog
 
+## 1.35.0
+
+- **Manuals.** A new **Manuals** page (menu → Stock) keeps the PDF user manuals of your equipment (generator, power station, radios, water filter, vehicles…) in Ready, readable offline. Open one to read it page by page on any device, jump to a section from its **Contents** (the PDF's bookmarks, or a table of contents the assistant writes), and search inside it or across all manuals; each result opens the right page.
+- **The assistant reads your manuals.** Ask it how often to change the oil or what an error code means: it searches your manuals, reads the matching pages and answers with links that open the manual at that page. **Read and summarize** on a new manual has it fill in the brand and model, link it to the equipment in your plan and write a summary (specs, maintenance schedule, safety warnings, troubleshooting).
+- **Find manuals online.** **Find manuals** asks the assistant to look up and save the manuals for the equipment in your plan that has none yet, preferring the manufacturer's site. It asks you which model you have when it is not sure, and gives you the link when a site needs you to download the file yourself. Needs internet access to be on in **Settings → Assistant**.
+- **QR codes.** **Scan QR code** on the Manuals page (or a photo with a QR code sent to the assistant) reads the code on your device's label and has the assistant follow it to the manual. The code is read on your phone or computer.
+
+## 1.34.0
+
+- **Choose the assistant's search engine.** Web searches often failed because DuckDuckGo blocks automated searches, sometimes for days. Under **Settings → Assistant → Web search** you can now pick **Brave Search** (paste a Brave Search API key), **Google** (paste your Google API key and Programmable Search Engine ID) or **SearXNG** (the address of your own SearXNG server, which may be on your home network). DuckDuckGo stays the default and needs no setup. **Test search** checks that the engine you picked works.
+- **Clearer search errors.** When the search engine refuses, the assistant now says why (blocked, wrong key, quota used up) and points you to the setting, instead of asking you to try again in a minute.
+
 ## 1.33.0
 
 - **Add one shortfall at a time.** Each item under **Shortfalls** on the **Dashboard** and **Current shortfalls** on **Shopping** now has its own **+** button that puts just that item on the shopping list (you can undo it from the message that appears). Items already on the list show a check mark instead. **Add all to shopping** still adds everything at once.

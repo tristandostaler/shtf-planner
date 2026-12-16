@@ -164,6 +164,23 @@ export const collections = {
     },
   },
 
+  manuals: {
+    label: 'Manuals',
+    desc: 'User manuals for the household\'s equipment (generator, power station, radio, water filter, stove, vehicle…), kept as PDFs in the app so they can be read offline. The text of each PDF is indexed: use search_manuals and read_manual to answer questions from it, save_manual_from_url to download one, and write summary and toc yourself after reading it.',
+    fields: {
+      name: { type: 'string', required: true, desc: 'What the manual is, e.g. "Honda EU2200i owner\'s manual"' },
+      brand: { type: 'string', desc: 'Manufacturer' },
+      model: { type: 'string', desc: 'Model name / number the manual covers' },
+      item_collection: { type: 'enum', values: ['inventory', 'power_stations', 'generators', 'power_devices', 'vehicles'], desc: 'Collection of the piece of equipment this manual is for (with item_id)' },
+      item_id: { type: 'int', desc: 'id of that equipment record in item_collection' },
+      source_url: { type: 'string', desc: 'Where the PDF came from (manufacturer page or PDF address)' },
+      summary: { type: 'text', desc: 'Short summary written after reading the manual (Markdown): what it covers, key specs, maintenance schedule, safety warnings, troubleshooting highlights' },
+      toc: { type: 'json', desc: 'Table of contents: [{"title": "Oil change", "page": 34, "level": 1}], page = page number in the PDF (1 = first page of the file, not the printed number), level 1-3. Leave empty when the PDF has its own bookmarks (read_manual shows them as outline)' },
+      notes: { type: 'text' },
+      file_id: { type: 'int', appOnly: true, desc: 'The stored PDF. Set by the app: never set or change it yourself' },
+    },
+  },
+
   power_devices: {
     label: 'Battery-powered devices',
     desc: 'Devices that need batteries; used to calculate how many batteries to store.',

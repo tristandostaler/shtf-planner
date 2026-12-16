@@ -2,7 +2,7 @@ import { lazy, Suspense, useEffect, useState, useSyncExternalStore } from 'react
 import { BrowserRouter, NavLink, Route, Routes, useLocation, useNavigate, Link } from 'react-router-dom';
 import {
   LayoutDashboard, Users, Siren, Package, ListChecks, FileText, BatteryCharging, Banknote, Radio, CalendarCheck,
-  GraduationCap, ShoppingCart, Printer, History, Settings as SettingsIcon, Sparkles, Menu, WifiOff, Lock, Vault as VaultIcon, SlidersHorizontal, Map as MapIcon, Calculator,
+  GraduationCap, ShoppingCart, Printer, History, Settings as SettingsIcon, Sparkles, Menu, WifiOff, Lock, Vault as VaultIcon, SlidersHorizontal, Map as MapIcon, Calculator, BookOpen,
 } from 'lucide-react';
 import { bootstrap, connectLive, useStore, useDashboard } from './lib/store';
 import { api, setUnauthorizedHandler, BASE } from './lib/api';
@@ -28,6 +28,7 @@ import More from './pages/More';
 import Customize from './pages/Customize';
 import Onboarding from './pages/Onboarding';
 import ToolsPage from './pages/Tools';
+import Manuals, { ManualDetail } from './pages/Manuals';
 // The map viewer (MapLibre) is large: load it only when the Maps page opens.
 const MapsPage = lazy(() => import('./pages/Maps'));
 
@@ -44,6 +45,7 @@ export const NAV = [
     { to: '/lists', label: 'Lists & kits', icon: ListChecks },
     { to: '/documents', label: 'Documents', icon: FileText },
     { to: '/vault', label: 'Document vault', icon: VaultIcon },
+    { to: '/manuals', label: 'Manuals', icon: BookOpen },
     { to: '/power', label: 'Power & batteries', icon: BatteryCharging },
     { to: '/cash', label: 'Cash', icon: Banknote },
     { to: '/shopping', label: 'Shopping', icon: ShoppingCart },
@@ -83,11 +85,12 @@ export const usePendingPrompt = () => useSyncExternalStore((l) => { pL.add(l); r
 /** Reads and clears the pending prompt in one step, so an effect that runs twice (re-render, status reload) cannot send it twice. */
 export const takePendingPrompt = () => { const p = pendingPrompt; pendingPrompt = null; return p; };
 
-export const ROUTE_FOR: Record<string, (id?: number | null) => string> = {
+export const ROUTE_FOR: Record<string, (id?: number | null, extra?: { pdf_page?: number }) => string> = {
   dashboard: () => '/', household: () => '/household', scenarios: () => '/scenarios', scenario: (id) => (id ? `/scenarios/${id}` : '/scenarios'),
   supplies: () => '/supplies', lists: () => '/lists', list: (id) => (id ? `/lists/${id}` : '/lists'), documents: () => '/documents', vault: () => '/vault', power: () => '/power',
   cash: () => '/cash', comms: () => '/comms', tasks: () => '/tasks', skills: () => '/skills', shopping: () => '/shopping', binder: () => '/binder',
   settings: () => '/settings', history: () => '/history', customize: () => '/customize', tools: () => '/tools', maps: () => '/maps',
+  manuals: () => '/manuals', manual: (id, extra) => (id ? `/manuals/${id}${extra?.pdf_page ? `?page=${extra.pdf_page}` : ''}` : '/manuals'),
 };
 
 function useTheme() {
@@ -190,12 +193,14 @@ function Shell() {
           <Route path="/settings" element={<SettingsPage />} />
           <Route path="/customize" element={<Customize />} />
           <Route path="/tools" element={<ToolsPage />} />
+          <Route path="/manuals" element={<Manuals />} />
+          <Route path="/manuals/:id" element={<ManualDetail />} />
           <Route path="/maps" element={<Suspense fallback={<div className="page"><div className="card muted">Loading maps…</div></div>}><MapsPage /></Suspense>} />
           <Route path="/more" element={<More />} />
           <Route path="*" element={<Dashboard />} />
         </Routes>
       </main>
-      {open && <Assistant onClose={() => setAiOpen(false)} onNavigate={(p, id) => nav(ROUTE_FOR[p]?.(id) || '/')} />}
+      {open && <Assistant onClose={() => setAiOpen(false)} onNavigate={(p, id, extra) => nav(ROUTE_FOR[p]?.(id, extra) || '/')} />}
       {!open && <button className="fab no-print" onClick={() => setAiOpen(true)}><Sparkles size={19} /> Ask Ready</button>}
       <nav className="tabbar no-print">
         <Link to="/" className={tab('/') ? 'active' : ''}><LayoutDashboard size={21} />Home</Link>

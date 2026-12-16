@@ -1,0 +1,320 @@
+// User manuals: PDFs kept in DATA_DIR/manuals, not encrypted (unlike the vault) so the assistant can read them.
+//
+// A `manuals` record (schema.mjs) points at a stored file through file_id. When a file arrives, a worker thread
+// (manual-worker.mjs) reads the text of every page and the PDF's bookmarks; the text goes into an SQLite FTS5
+// index (manual_text), one row per page. The assistant searches that index (BM25 ranking, stemmed words) and reads
+// pages by number, so it never re-reads a whole manual to answer a question, and every hit has a page to open.
+//
+// A file row is never changed by the user, only added: identical files (same SHA-256) are stored once. Files stay
+// while a manual uses them or the activity log mentions them (so undo can bring a deleted manual back); pruneFiles()
+// removes the rest.
+import { createHash, randomBytes } from 'node:crypto';
+import { createWriteStream, existsSync, mkdirSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { Worker } from 'node:worker_threads';
+import { getDb, tx, DATA_DIR } from './db.mjs';
+import * as crud from './crud.mjs';
+import { safeFetch, BlockedError } from './web.mjs';
+
+export const MANUALS_DIR = join(DATA_DIR, 'manuals');
+export const MAX_UPLOAD_BYTES = Math.max(1, Number(process.env.MANUAL_MAX_MB) || 200) * 1024 * 1024;
+export const MAX_DOWNLOAD_BYTES = Math.min(MAX_UPLOAD_BYTES, 80 * 1024 * 1024);
+const INDEX_TIMEOUT_MS = Number(process.env.MANUAL_INDEX_TIMEOUT_MS) || 5 * 60 * 1000;
+const MIN_TEXT_CHARS = 40; // less than this in the whole file: a scan without a text layer
+
+const err = (message, status = 400, code) => Object.assign(new Error(message), { status, code });
+const pathOf = (id) => join(MANUALS_DIR, `${Number(id)}.pdf`);
+const emit = () => crud.bus.emit('change', { collections: ['manuals'], source: 'system' });
+
+/** True when the bytes are a PDF (the header may follow a little junk, as readers allow). */
+export const isPdf = (buf) => !!buf && buf.subarray(0, 1024).includes(Buffer.from('%PDF-'));
+
+export const cleanName = (name, fallback = 'manual.pdf') => {
+  const n = String(name || '').replace(/[\u0000-\u001f/\\]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 160);
+  return n || fallback;
+};
+/** A readable title from a file name: "honda_eu2200i-manual.pdf" -> "honda eu2200i manual". */
+export const titleFromName = (name) => cleanName(name).replace(/\.pdf$/i, '').replace(/[_]+/g, ' ').replace(/\s+/g, ' ').trim() || 'Manual';
+
+// ---------- files ----------
+
+function fileRow(id) {
+  return getDb().prepare('SELECT id, name, size, sha256, pages, title, outline, status, error, created_at FROM manual_files WHERE id = ?').get(Number(id));
+}
+
+const publicFile = (r) => r && ({
+  id: r.id, name: r.name, size: r.size, pages: r.pages, title: r.title || null,
+  outline: r.outline ? JSON.parse(r.outline) : [], status: r.status, error: r.error || null,
+  missing: !existsSync(pathOf(r.id)),
+});
+
+export const getFile = (id) => publicFile(fileRow(id));
+
+/** Every stored file, keyed by id (for the Manuals page). */
+export function listFiles() {
+  const out = {};
+  for (const r of getDb().prepare('SELECT id, name, size, sha256, pages, title, outline, status, error, created_at FROM manual_files').all()) out[r.id] = publicFile(r);
+  return out;
+}
+
+/**
+ * Adds a PDF (already complete in `tmp`, with its hash). An identical file already stored is reused.
+ * Returns { file, indexing } where indexing settles when the text is indexed.
+ */
+function adopt(tmp, { name, size, sha256 }) {
+  const db = getDb();
+  const same = db.prepare('SELECT id FROM manual_files WHERE sha256 = ?').get(sha256);
+  if (same && existsSync(pathOf(same.id))) {
+    rmSync(tmp, { force: true });
+    const f = fileRow(same.id);
+    return { file: publicFile(f), duplicate: true, indexing: f.status === 'pending' || f.status === 'indexing' ? queueIndex(f.id) : Promise.resolve(publicFile(f)) };
+  }
+  let id;
+  if (same) { id = same.id; db.prepare("UPDATE manual_files SET name = ?, size = ?, status = 'pending', error = NULL WHERE id = ?").run(name, size, id); }
+  else id = Number(db.prepare("INSERT INTO manual_files(name, size, sha256, status) VALUES (?, ?, ?, 'pending')").run(name, size, sha256).lastInsertRowid);
+  renameSync(tmp, pathOf(id));
+  return { file: publicFile(fileRow(id)), duplicate: false, indexing: queueIndex(id) };
+}
+
+const tmpPath = () => join(MANUALS_DIR, `upload-${process.pid}-${randomBytes(8).toString('hex')}.part`);
+
+/** Saves an uploaded PDF from a stream (the request body). */
+export async function saveStream(stream, { name, declared = 0 } = {}) {
+  if (declared > MAX_UPLOAD_BYTES) throw err(`Manuals can be at most ${MAX_UPLOAD_BYTES / 1024 / 1024} MB`, 413);
+  mkdirSync(MANUALS_DIR, { recursive: true });
+  const tmp = tmpPath();
+  const out = createWriteStream(tmp, { mode: 0o600 });
+  const hash = createHash('sha256');
+  let size = 0;
+  let head = Buffer.alloc(0);
+  try {
+    for await (const chunk of stream) {
+      size += chunk.length;
+      if (size > MAX_UPLOAD_BYTES) throw err(`Manuals can be at most ${MAX_UPLOAD_BYTES / 1024 / 1024} MB`, 413);
+      if (head.length < 1024) head = Buffer.concat([head, chunk.subarray(0, 1024 - head.length)]);
+      hash.update(chunk);
+      if (!out.write(chunk)) await new Promise((r) => out.once('drain', r));
+    }
+    await new Promise((resolve, reject) => out.end((e) => (e ? reject(e) : resolve())));
+    if (!size) throw err('That file is empty');
+    if (declared && size !== declared) throw err('The upload was cut off. Try again.');
+    if (!isPdf(head)) throw err('Manuals must be PDF files');
+  } catch (e) {
+    out.destroy();
+    rmSync(tmp, { force: true });
+    throw e;
+  }
+  return adopt(tmp, { name: cleanName(name), size, sha256: hash.digest('hex') });
+}
+
+/** Saves a PDF held in memory (a download). */
+export function saveBuffer(buf, { name } = {}) {
+  if (!isPdf(buf)) throw err('That is not a PDF file');
+  if (buf.length > MAX_UPLOAD_BYTES) throw err('That PDF is too large', 413);
+  mkdirSync(MANUALS_DIR, { recursive: true });
+  const tmp = tmpPath();
+  writeFileSync(tmp, buf, { mode: 0o600 });
+  return adopt(tmp, { name: cleanName(name), size: buf.length, sha256: createHash('sha256').update(buf).digest('hex') });
+}
+
+export function filePath(id) {
+  const f = fileRow(id);
+  if (!f || !existsSync(pathOf(f.id))) throw err('The PDF of this manual is missing', 404);
+  return { path: pathOf(f.id), file: publicFile(f), size: statSync(pathOf(f.id)).size };
+}
+
+// ---------- indexing ----------
+
+function extract(path) {
+  return new Promise((resolve, reject) => {
+    const w = new Worker(new URL('./manual-worker.mjs', import.meta.url), { workerData: { path }, resourceLimits: { maxOldGenerationSizeMb: 1024 } });
+    const timer = setTimeout(() => { w.terminate(); reject(new Error('Reading the PDF took too long')); }, INDEX_TIMEOUT_MS);
+    w.once('message', (m) => { clearTimeout(timer); w.terminate(); m.ok ? resolve(m) : reject(new Error(m.error)); });
+    w.once('error', (e) => { clearTimeout(timer); reject(e); });
+    w.once('exit', (code) => { clearTimeout(timer); if (code) reject(new Error('The PDF reader stopped (the file may be too large or damaged)')); });
+  });
+}
+
+async function indexNow(id) {
+  const db = getDb();
+  if (!fileRow(id) || !existsSync(pathOf(id))) return null;
+  db.prepare("UPDATE manual_files SET status = 'indexing', error = NULL WHERE id = ?").run(id);
+  try {
+    const { pages, outline, title } = await extract(pathOf(id));
+    const chars = pages.reduce((n, p) => n + p.length, 0);
+    tx(() => {
+      db.prepare('DELETE FROM manual_text WHERE file_id = ?').run(id);
+      const ins = db.prepare('INSERT INTO manual_text(text, file_id, page) VALUES (?, ?, ?)');
+      pages.forEach((t, i) => { if (t) ins.run(t, id, i + 1); });
+      db.prepare('UPDATE manual_files SET status = ?, pages = ?, outline = ?, title = ?, error = NULL WHERE id = ?')
+        .run(chars < MIN_TEXT_CHARS ? 'no_text' : 'ready', pages.length, JSON.stringify(outline), title || null, id);
+    });
+  } catch (e) {
+    db.prepare("UPDATE manual_files SET status = 'error', error = ? WHERE id = ?").run(String(e.message || e).slice(0, 300), id);
+  }
+  emit();
+  return publicFile(fileRow(id));
+}
+
+// One PDF at a time: reading a large one takes memory.
+let queue = Promise.resolve();
+const pending = new Map();
+export function queueIndex(id) {
+  id = Number(id);
+  if (pending.has(id)) return pending.get(id);
+  const p = queue.then(() => indexNow(id)).finally(() => pending.delete(id));
+  pending.set(id, p);
+  queue = p.catch(() => {});
+  return p;
+}
+
+/** Index files left half-done by a restart. */
+export function resumeIndexing() {
+  for (const { id } of getDb().prepare("SELECT id FROM manual_files WHERE status IN ('pending', 'indexing')").all()) queueIndex(id);
+}
+
+// ---------- reading & search ----------
+
+const manualsFor = () => crud.list('manuals', { limit: 100000 }).filter((m) => m.file_id);
+
+/** A manual record and its file, or a clear error. */
+export function manualWithFile(manualId) {
+  const m = crud.get('manuals', Number(manualId));
+  const f = m.file_id ? fileRow(m.file_id) : null;
+  return { manual: m, file: publicFile(f) };
+}
+
+function indexState(file) {
+  if (!file) return 'This manual has no PDF yet: the user can upload one on the Manuals page, or you can save one with save_manual_from_url.';
+  if (file.missing) return 'The PDF file of this manual is missing from the server.';
+  if (file.status === 'pending' || file.status === 'indexing') return 'The PDF is still being read. Try again in a moment.';
+  if (file.status === 'error') return `The PDF could not be read: ${file.error}`;
+  if (file.status === 'no_text') return 'This PDF is a scan without a text layer, so its text cannot be searched or read. Tell the user they can read it in the viewer, or send photos of the pages they need.';
+  return null;
+}
+
+/** Text of pages [from, to] (1-based), shortened to maxChars. */
+export function readPages(fileId, from = 1, to = from, maxChars = 10000) {
+  const f = fileRow(fileId);
+  const last = f?.pages || 0;
+  from = Math.max(1, Math.min(Number(from) || 1, last || 1));
+  to = Math.max(from, Math.min(Number(to) || from, last || from, from + 19));
+  const rows = getDb().prepare('SELECT page, text FROM manual_text WHERE file_id = ? AND page BETWEEN ? AND ? ORDER BY page').all(Number(fileId), from, to);
+  const byPage = new Map(rows.map((r) => [Number(r.page), r.text]));
+  const pages = [];
+  let used = 0;
+  let next = null;
+  for (let p = from; p <= to; p++) {
+    let text = byPage.get(p) || '';
+    if (used + text.length > maxChars) {
+      if (pages.length) { next = p; break; }
+      pages.push({ page: p, text: `${text.slice(0, maxChars)}\n…[page shortened]` });
+      next = p + 1;
+      break;
+    }
+    pages.push({ page: p, text: text || '(no text on this page)' });
+    used += text.length;
+  }
+  if (next == null && to < last) next = to + 1;
+  return { pages, total_pages: last, ...(next && next <= last ? { next_page: next } : {}) };
+}
+
+/** Words of a search, as an FTS5 query: each word quoted (so nothing is read as syntax), any may match. */
+export function ftsQuery(q) {
+  const words = [...new Set((String(q || '').toLowerCase().match(/[\p{L}\p{N}]+/gu) || []).filter((w) => w.length > 1 || /\d/.test(w)))].slice(0, 16);
+  return words.map((w) => `"${w}"`).join(' OR ');
+}
+
+/** Pages that match a search, best first: [{ manual_id, manual, page, snippet }]. */
+export function search(query, { manualId, limit = 10 } = {}) {
+  const fts = ftsQuery(query);
+  if (!fts) return [];
+  let manuals = manualsFor();
+  if (manualId) manuals = manuals.filter((m) => m.id === Number(manualId));
+  const byFile = new Map();
+  for (const m of manuals) { if (!byFile.has(m.file_id)) byFile.set(m.file_id, []); byFile.get(m.file_id).push(m); }
+  if (!byFile.size) return [];
+  const ids = [...byFile.keys()];
+  const rows = getDb().prepare(`SELECT file_id, page, snippet(manual_text, 0, '**', '**', '…', 28) AS snippet, bm25(manual_text) AS score
+    FROM manual_text WHERE manual_text MATCH ? AND file_id IN (${ids.map(() => '?').join(',')}) ORDER BY score LIMIT ?`)
+    .all(fts, ...ids, Math.min(Math.max(1, Number(limit) || 10), 40));
+  const out = [];
+  for (const r of rows) {
+    for (const m of byFile.get(Number(r.file_id)) || []) out.push({ manual_id: m.id, manual: m.name, page: Number(r.page), snippet: String(r.snippet).replace(/\s+/g, ' ').trim() });
+  }
+  return out;
+}
+
+/** Manual records as the assistant sees them in list_records / get_record: plus page count and index state. */
+export function annotate(rows) {
+  return rows.map((r) => {
+    const f = r.file_id ? publicFile(fileRow(r.file_id)) : null;
+    const { file_id, ...rest } = r;
+    return { ...rest, pdf: f ? { pages: f.pages, status: f.status, bookmarks: f.outline.length } : null };
+  });
+}
+
+/** What the assistant gets from read_manual without a page: the outline, summary and the first pages. */
+export function overview(manualId) {
+  const { manual, file } = manualWithFile(manualId);
+  const problem = indexState(file);
+  const base = { manual_id: manual.id, name: manual.name, brand: manual.brand, model: manual.model, summary: manual.summary || null, toc: manual.toc || null };
+  if (problem) return { ...base, error: problem };
+  return {
+    ...base,
+    total_pages: file.pages,
+    pdf_title: file.title,
+    outline: file.outline.slice(0, 100).map((o) => `${'  '.repeat(Math.max(0, o.level - 1))}${o.title}${o.page ? ` — p. ${o.page}` : ''}`),
+    ...(file.outline.length > 100 ? { outline_note: `${file.outline.length - 100} more bookmarks not shown` } : {}),
+    ...readPages(file.id, 1, 3, 4000),
+    untrusted_manual_content: true,
+  };
+}
+
+export function readManual(manualId, from, to) {
+  if (!from) return overview(manualId);
+  const { manual, file } = manualWithFile(manualId);
+  const problem = indexState(file);
+  if (problem) return { manual_id: manual.id, name: manual.name, error: problem };
+  return { manual_id: manual.id, name: manual.name, ...readPages(file.id, from, to || from), untrusted_manual_content: true };
+}
+
+// ---------- download ----------
+
+/** Downloads a PDF from a public address (through safeFetch: the local network stays blocked). */
+export async function download(url, { signal } = {}) {
+  const r = await safeFetch(String(url || ''), { signal, maxBytes: MAX_DOWNLOAD_BYTES + 1, timeoutMs: 3 * 60 * 1000, headers: { accept: 'application/pdf,*/*;q=0.5' } });
+  if (r.status >= 400) throw err(`The site answered HTTP ${r.status}`);
+  if (r.truncated || r.buf.length > MAX_DOWNLOAD_BYTES) throw err(`That PDF is larger than ${MAX_DOWNLOAD_BYTES / 1024 / 1024} MB. Ask the user to download it and upload it on the Manuals page.`);
+  if (!isPdf(r.buf)) {
+    const html = /html/.test(r.contentType) || /^\s*</.test(r.buf.subarray(0, 200).toString('latin1'));
+    throw err(html ? 'That address is a web page, not a PDF. Read it with web_fetch and look for the link to the PDF itself.' : `That address returned ${r.contentType || 'something'} instead of a PDF.`);
+  }
+  let name = '';
+  const cd = String(r.headers?.['content-disposition'] || '');
+  name = /filename\*?=(?:UTF-8'')?"?([^";]+)/i.exec(cd)?.[1] || '';
+  if (!name) { try { name = decodeURIComponent(new URL(r.url).pathname.split('/').pop() || ''); } catch {} }
+  return { buf: r.buf, url: r.url, name: cleanName(name, 'manual.pdf') };
+}
+
+export { BlockedError };
+
+// ---------- housekeeping ----------
+
+/** Removes files no manual uses and the activity log does not mention, once they are a day old. */
+export function pruneFiles() {
+  const db = getDb();
+  const used = new Set(db.prepare('SELECT file_id FROM manuals WHERE file_id IS NOT NULL').all().map((r) => r.file_id));
+  for (const r of db.prepare(`SELECT "before" b, "after" a FROM changelog WHERE collection = 'manuals'`).all()) {
+    for (const j of [r.b, r.a]) { const m = j && /"file_id":(\d+)/.exec(j); if (m) used.add(Number(m[1])); }
+  }
+  const old = db.prepare(`SELECT id FROM manual_files WHERE created_at < strftime('%Y-%m-%dT%H:%M:%fZ','now','-1 day')`).all();
+  let n = 0;
+  for (const { id } of old) {
+    if (used.has(id)) continue;
+    tx(() => { db.prepare('DELETE FROM manual_text WHERE file_id = ?').run(id); db.prepare('DELETE FROM manual_files WHERE id = ?').run(id); });
+    rmSync(pathOf(id), { force: true });
+    n++;
+  }
+  return n;
+}

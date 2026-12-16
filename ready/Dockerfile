@@ -20,7 +20,8 @@ ARG BUILD_ARCH
 
 WORKDIR /app
 COPY --from=build /src/package.json /src/package-lock.json ./
-RUN npm ci --omit=dev --no-audit --no-fund && npm cache clean --force
+# --omit=optional: pdf.js only reads text on the server, so it needs no native canvas.
+RUN npm ci --omit=dev --omit=optional --no-audit --no-fund && npm cache clean --force
 COPY --from=build /src/server ./server
 COPY --from=build /src/shared ./shared
 COPY --from=build /src/dist ./dist

@@ -9,7 +9,6 @@ import http from 'node:http';
 import https from 'node:https';
 import dns from 'node:dns';
 import net from 'node:net';
-import { setTimeout as sleep } from 'node:timers/promises';
 
 const UA = 'Mozilla/5.0 (compatible; ReadyPlanner/1.0; +self-hosted)';
 const MAX_BYTES = 2 * 1024 * 1024;
@@ -91,12 +90,18 @@ function checkUrl(u) {
   if (/(^|\.)(localhost|local|internal|lan|home|home\.arpa|localdomain|intranet|corp)$/i.test(host)) throw new BlockedError(`${host} is a local-network name`);
 }
 
-function once(u, { method = 'GET', headers = {}, body, signal }) {
+/** The one address the household chose for their own search engine may be on the local network. */
+function checkTrustedUrl(u) {
+  if (!/^https?:$/.test(u.protocol)) throw new BlockedError('Only http and https links can be opened');
+  if (u.username || u.password) throw new BlockedError('Links with a user name or password are not allowed');
+}
+
+function once(u, { method = 'GET', headers = {}, body, signal, trusted = false }) {
   return new Promise((resolve, reject) => {
     const lib = u.protocol === 'https:' ? https : http;
     const req = lib.request(u, {
       method,
-      lookup: guardedLookup,
+      lookup: trusted ? dns.lookup : guardedLookup,
       agent: false, // never reuse a socket that was opened for another host
       headers: { 'user-agent': UA, accept: 'text/html,application/xhtml+xml,text/plain,application/json;q=0.9,*/*;q=0.5', 'accept-language': 'en', 'accept-encoding': 'identity', ...headers },
       timeout: TIMEOUT_MS,
@@ -108,13 +113,13 @@ function once(u, { method = 'GET', headers = {}, body, signal }) {
   });
 }
 
-async function readBody(res) {
+async function readBody(res, max = MAX_BYTES) {
   const chunks = [];
   let size = 0;
   let truncated = false;
   for await (const c of res) {
     size += c.length;
-    if (size > MAX_BYTES) { chunks.push(c.subarray(0, c.length - (size - MAX_BYTES))); truncated = true; res.destroy(); break; }
+    if (size > max) { chunks.push(c.subarray(0, c.length - (size - max))); truncated = true; res.destroy(); break; }
     chunks.push(c);
   }
   return { buf: Buffer.concat(chunks), truncated };
@@ -122,20 +127,23 @@ async function readBody(res) {
 
 /**
  * GET (or POST) a public web page. Follows redirects itself so every hop is checked.
- * Returns { url, status, contentType, buf, truncated }.
+ * Returns { url, status, contentType, buf, truncated }. `maxBytes` raises the 2 MB body limit (manual PDFs).
+ * `trustedOrigin` (set only by the app, never by the assistant) lets requests to that exact origin reach the
+ * local network: it is the household's own SearXNG server. A redirect to any other origin is checked as usual.
  */
 export async function safeFetch(url, opts = {}) {
   let u;
   try { u = new URL(url); } catch { throw new BlockedError('That is not a valid web address'); }
-  const deadline = AbortSignal.timeout(TIMEOUT_MS * 2);
+  const deadline = AbortSignal.timeout(opts.timeoutMs || TIMEOUT_MS * 2);
   const signal = opts.signal ? AbortSignal.any([opts.signal, deadline]) : deadline;
   let method = opts.method || 'GET';
   let body = opts.body;
   const headers = { ...(opts.headers || {}) };
   for (let hop = 0; hop <= MAX_REDIRECTS; hop++) {
-    checkUrl(u);
+    const trusted = !!opts.trustedOrigin && u.origin === opts.trustedOrigin;
+    if (trusted) checkTrustedUrl(u); else checkUrl(u);
     let res;
-    try { res = await once(u, { method, headers, body, signal }); } catch (e) {
+    try { res = await once(u, { method, headers, body, signal, trusted }); } catch (e) {
       const blocked = e instanceof BlockedError ? e : e.cause instanceof BlockedError ? e.cause : null;
       if (blocked) throw blocked;
       throw Object.assign(new Error(e.code === 'TIMEOUT' ? e.message : `Could not reach ${u.hostname}: ${e.code || e.message}`), { code: e.code || 'NETWORK' });
@@ -146,8 +154,8 @@ export async function safeFetch(url, opts = {}) {
       if (res.statusCode === 303 || ((res.statusCode === 301 || res.statusCode === 302) && method === 'POST')) { method = 'GET'; body = undefined; delete headers['content-type']; }
       continue;
     }
-    const { buf, truncated } = await readBody(res);
-    return { url: u.href, status: res.statusCode, contentType: String(res.headers['content-type'] || '').split(';')[0].trim().toLowerCase(), charset: /charset=([\w-]+)/i.exec(String(res.headers['content-type'] || ''))?.[1], buf, truncated };
+    const { buf, truncated } = await readBody(res, opts.maxBytes || MAX_BYTES);
+    return { url: u.href, status: res.statusCode, headers: res.headers, contentType: String(res.headers['content-type'] || '').split(';')[0].trim().toLowerCase(), charset: /charset=([\w-]+)/i.exec(String(res.headers['content-type'] || ''))?.[1], buf, truncated };
   }
   throw new Error('The site redirected too many times');
 }
@@ -159,7 +167,7 @@ const decodeEntities = (s) => s.replace(/&(#x?[0-9a-f]+|[a-z]+);/gi, (m, e) => {
 });
 
 /** Readable plain text from HTML: drops scripts/styles/navigation, keeps headings, lists, links and table rows. */
-export function htmlToText(html) {
+export function htmlToText(html, base) {
   const title = decodeEntities((/<title[^>]*>([\s\S]*?)<\/title>/i.exec(html)?.[1] || '').replace(/\s+/g, ' ').trim());
   let body = /<body[\s\S]*<\/body>/i.exec(html)?.[0] || html;
   body = body
@@ -167,7 +175,10 @@ export function htmlToText(html) {
     .replace(/<(script|style|noscript|svg|template|iframe|nav|footer|form|select|button)\b[\s\S]*?<\/\1>/gi, ' ')
     .replace(/<a\b[^>]*?href\s*=\s*["']([^"'#][^"']*)["'][^>]*>([\s\S]*?)<\/a>/gi, (m, href, inner) => {
       const text = inner.replace(/<[^>]+>/g, '').trim();
-      return text && /^https?:\/\//i.test(href) ? `${text} (${href})` : text;
+      if (text && /^https?:\/\//i.test(href)) return `${text} (${href})`;
+      // Relative links are kept only when they look like a document to download (a manual's PDF).
+      if (text && base && /\.pdf(?:[?#]|$)|manual|download/i.test(href)) { try { return `${text} (${new URL(decodeEntities(href), base).href})`; } catch {} }
+      return text;
     })
     .replace(/<h([1-6])\b[^>]*>/gi, (m, n) => `\n\n${'#'.repeat(Number(n))} `)
     .replace(/<li\b[^>]*>/gi, '\n- ')
@@ -187,11 +198,11 @@ export async function fetchPage(url, { maxChars = 10000, signal } = {}) {
   const r = await safeFetch(url, { signal });
   if (r.status >= 400) return { url: r.url, error: `The site answered HTTP ${r.status}` };
   const type = r.contentType;
-  if (type === 'application/pdf') return { url: r.url, error: 'That link is a PDF. Ask the user to upload the file with the paperclip button instead.' };
+  if (type === 'application/pdf' || r.buf.subarray(0, 5).toString('latin1') === '%PDF-') return { url: r.url, error: 'That link is a PDF. If it is a user manual, keep it with save_manual_from_url (then read it with read_manual); otherwise ask the user to upload the file with the paperclip button.' };
   if (type && !/^(text\/|application\/(json|xml|xhtml\+xml|ld\+json|rss\+xml|atom\+xml))/.test(type)) return { url: r.url, error: `Cannot read ${type} content` };
   const raw = decodeBody(r.buf, r.charset);
   const isHtml = /html/.test(type) || /^\s*(<!doctype html|<html)/i.test(raw);
-  const { title, text } = isHtml ? htmlToText(raw) : { title: '', text: raw.trim() };
+  const { title, text } = isHtml ? htmlToText(raw, r.url) : { title: '', text: raw.trim() };
   const out = text.length > maxChars ? `${text.slice(0, maxChars)}\n…[page shortened]` : text;
   return { url: r.url, ...(title ? { title } : {}), content: out, ...(r.truncated || text.length > maxChars ? { shortened: true } : {}) };
 }
@@ -217,21 +228,78 @@ export function parseSearchResults(html, limit = 8) {
   return results;
 }
 
-export async function webSearch(query, { signal } = {}) {
-  const q = String(query || '').trim().slice(0, 300);
-  if (!q) throw new Error('Give a search query');
-  let r;
-  for (let attempt = 0; attempt < 2; attempt++) {
-    r = await safeFetch('https://html.duckduckgo.com/html/', {
-      method: 'POST',
-      headers: { 'content-type': 'application/x-www-form-urlencoded' },
-      body: `q=${encodeURIComponent(q)}`,
-      signal,
-    });
-    if (r.status === 200) break;
-    await sleep(600, undefined, { signal });
+const stripTags = (s) => decodeEntities(String(s || '').replace(/<[^>]+>/g, '')).replace(/\s+/g, ' ').trim();
+const SEARCH_LIMIT = 8;
+const SETUP_HINT = 'Tell the user they can set up Brave Search, Google or their own SearXNG server in Settings → Assistant → Web search. Meanwhile you can open a specific web address with web_fetch.';
+
+function parseJson(r) {
+  try { return JSON.parse(decodeBody(r.buf, r.charset)); } catch { return null; }
+}
+
+/** DuckDuckGo's HTML results page: no account needed, but it often refuses automated requests outright. */
+export async function duckDuckGoSearch(q, { signal } = {}) {
+  const r = await safeFetch('https://html.duckduckgo.com/html/', {
+    method: 'POST',
+    headers: { 'content-type': 'application/x-www-form-urlencoded' },
+    body: `q=${encodeURIComponent(q)}`,
+    signal,
+  });
+  const html = r.status === 200 ? decodeBody(r.buf, r.charset) : '';
+  const results = parseSearchResults(html, SEARCH_LIMIT);
+  if (!results.length && (r.status !== 200 || /anomaly-modal|challenge-form|captcha/i.test(html))) {
+    return { query: q, error: `DuckDuckGo is blocking automated searches from this network (HTTP ${r.status}); waiting will not help. ${SETUP_HINT}` };
   }
-  if (r.status >= 400 || r.status === 202) return { query: q, error: 'The search engine is limiting requests right now. Try again in a minute, or open a specific web address with web_fetch.' };
-  const results = parseSearchResults(decodeBody(r.buf, r.charset));
+  return results.length ? { query: q, results } : { query: q, results: [], message: 'No results' };
+}
+
+/** Brave Search API (needs the household's API key). */
+export async function braveSearch(q, { key, signal } = {}) {
+  const r = await safeFetch(`https://api.search.brave.com/res/v1/web/search?q=${encodeURIComponent(q)}&count=${SEARCH_LIMIT}`, {
+    headers: { accept: 'application/json', 'x-subscription-token': key },
+    signal,
+  });
+  if (r.status === 401 || r.status === 403) return { query: q, error: 'Brave Search refused the API key. Tell the user to check it in Settings → Assistant → Web search.' };
+  if (r.status === 429) return { query: q, error: 'Brave Search says the plan\'s rate limit or monthly quota is used up. Wait a moment and try once more, or tell the user to check their Brave Search plan.' };
+  const data = r.status === 200 ? parseJson(r) : null;
+  if (!data) return { query: q, error: `Brave Search answered HTTP ${r.status}` };
+  const results = (data.web?.results || []).slice(0, SEARCH_LIMIT)
+    .filter((x) => /^https?:\/\//i.test(x?.url || ''))
+    .map((x) => ({ title: stripTags(x.title), url: x.url, snippet: stripTags(x.description) }));
+  return results.length ? { query: q, results } : { query: q, results: [], message: 'No results' };
+}
+
+/** Google's Custom Search JSON API (needs an API key and a Programmable Search Engine id). */
+export async function googleSearch(q, { key, cx, signal } = {}) {
+  const r = await safeFetch(`https://www.googleapis.com/customsearch/v1?key=${encodeURIComponent(key)}&cx=${encodeURIComponent(cx)}&q=${encodeURIComponent(q)}&num=${SEARCH_LIMIT}`, {
+    headers: { accept: 'application/json' },
+    signal,
+  });
+  const data = parseJson(r);
+  if (r.status === 429 || (r.status === 403 && /quota|rateLimit/i.test(JSON.stringify(data?.error || '')))) return { query: q, error: 'Google says the daily search quota is used up. Tell the user to wait until tomorrow or raise the quota in Google Cloud.' };
+  if (r.status === 400 || r.status === 401 || r.status === 403) {
+    const why = String(data?.error?.message || '').slice(0, 200);
+    return { query: q, error: `Google refused the search${why ? ` (${why})` : ''}. Tell the user to check the API key and search engine ID in Settings → Assistant → Web search, and that the Custom Search API is enabled for the key's project.` };
+  }
+  if (r.status !== 200 || !data) return { query: q, error: `Google answered HTTP ${r.status}` };
+  const results = (data.items || []).slice(0, SEARCH_LIMIT)
+    .filter((x) => /^https?:\/\//i.test(x?.link || ''))
+    .map((x) => ({ title: stripTags(x.title), url: x.link, snippet: stripTags(x.snippet) }));
+  return results.length ? { query: q, results } : { query: q, results: [], message: 'No results' };
+}
+
+/** The household's own SearXNG server (JSON output must be enabled in its settings.yml). */
+export async function searxngSearch(q, { base, signal } = {}) {
+  const r = await safeFetch(`${base}/search?q=${encodeURIComponent(q)}&format=json`, {
+    headers: { accept: 'application/json' },
+    trustedOrigin: new URL(base).origin,
+    signal,
+  });
+  if (r.status === 403) return { query: q, error: 'SearXNG refused to answer in JSON. Tell the user to add json under search → formats in SearXNG\'s settings.yml and restart it.' };
+  if (r.status === 429) return { query: q, error: 'SearXNG\'s rate limiter is blocking Ready. Tell the user to turn off the limiter in SearXNG\'s settings.yml (or allow Ready\'s address).' };
+  const data = r.status === 200 ? parseJson(r) : null;
+  if (!data || !Array.isArray(data.results)) return { query: q, error: `SearXNG did not return search results (HTTP ${r.status}). Tell the user to check its address in Settings → Assistant → Web search.` };
+  const results = data.results.slice(0, SEARCH_LIMIT)
+    .filter((x) => /^https?:\/\//i.test(x?.url || ''))
+    .map((x) => ({ title: stripTags(x.title), url: x.url, snippet: stripTags(x.content) }));
   return results.length ? { query: q, results } : { query: q, results: [], message: 'No results' };
 }

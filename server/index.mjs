@@ -15,10 +15,12 @@ import * as vault from './vault.mjs';
 import * as photos from './photos.mjs';
 import * as gdrive from './gdrive.mjs';
 import * as maps from './maps.mjs';
+import * as manuals from './manuals.mjs';
 import * as ha from './ha.mjs';
 import * as officialAlerts from './official-alerts.mjs';
 import { exportChirp, importChirp } from './chirp.mjs';
 import { geocode } from './geocode.mjs';
+import * as search from './search.mjs';
 import { FORMATS as CONTACT_FORMATS } from './contacts-export.mjs';
 
 const PORT = Number(process.env.PORT || 8787);
@@ -41,12 +43,13 @@ const DIST = resolve(new URL('../dist', import.meta.url).pathname);
 openDb();
 applyCustomizations();
 try { photos.prunePhotos(); } catch (e) { console.error('[photos] prune failed:', e.message); }
+try { manuals.pruneFiles(); manuals.resumeIndexing(); } catch (e) { console.error('[manuals] startup failed:', e.message); }
 
 const app = express();
 app.disable('x-powered-by');
 // Vault uploads are streamed (below), so their bodies must not be parsed here, even when the file is JSON.
 const jsonBody = express.json({ limit: '20mb' });
-const rawBody = (req) => (req.method === 'POST' && (req.path === '/api/vault/files' || req.path === '/api/photos' || req.path === '/api/maps' || req.path === '/api/snapshot/pdf')) || (req.method === 'PUT' && req.path.startsWith('/api/maps/uploads/'));
+const rawBody = (req) => (req.method === 'POST' && (req.path === '/api/vault/files' || req.path === '/api/photos' || req.path === '/api/maps' || req.path === '/api/manuals' || req.path === '/api/snapshot/pdf')) || (req.method === 'PUT' && req.path.startsWith('/api/maps/uploads/'));
 app.use((req, res, next) => (rawBody(req) ? next() : jsonBody(req, res, next)));
 app.use((req, res, next) => {
   if (viaIngress(req) && normIp(req.socket.remoteAddress) !== INGRESS_PROXY_IP) return res.status(403).type('text').send('Forbidden');
@@ -375,6 +378,42 @@ app.get('/api/maps/:id/file', wrap((req, res) => {
   return new Promise((resolve, reject) => res.sendFile(path, { headers: { 'Content-Type': 'application/pdf', 'Cache-Control': 'private, max-age=86400' } }, (e) => (e && !res.headersSent ? reject(e) : resolve())));
 }));
 
+// ---------------- user manuals ----------------
+// Upload: the body is the raw PDF (streamed to disk); name in x-file-name (URI-encoded). Creates the manual record too.
+app.get('/api/manuals/files', wrap(() => manuals.listFiles()));
+app.post('/api/manuals', wrap(async (req) => {
+  let name = 'manual.pdf';
+  try { name = decodeURIComponent(req.get('x-file-name') || name); } catch {}
+  let saved;
+  try { saved = await manuals.saveStream(req, { name, declared: Number(req.get('content-length') || 0) }); } catch (e) { req.resume(); throw e; }
+  const existing = crud.list('manuals', { filter: { file_id: saved.file.id }, limit: 1 })[0];
+  if (existing) return { manual: existing, file: saved.file, duplicate: true };
+  const ctx = userCtx(req);
+  const manual = crud.create('manuals', { name: manuals.titleFromName(name), file_id: saved.file.id }, ctx);
+  return { manual, file: saved.file, batch: ctx.batch };
+}));
+app.get('/api/manuals/search', wrap((req) => manuals.search(String(req.query.q || ''), { manualId: req.query.manual_id, limit: Number(req.query.limit) || 25 })));
+app.post('/api/manuals/:id/reindex', wrap(async (req) => {
+  const { manual } = manuals.manualWithFile(req.params.id);
+  if (!manual.file_id) throw Object.assign(new Error('This manual has no PDF'), { status: 400 });
+  manuals.queueIndex(manual.file_id);
+  return { ok: true };
+}));
+app.get('/api/manuals/:id/file', wrap((req, res) => {
+  const { manual } = manuals.manualWithFile(req.params.id);
+  if (!manual.file_id) throw Object.assign(new Error('This manual has no PDF'), { status: 404 });
+  const { path } = manuals.filePath(manual.file_id);
+  const download = req.query.download === '1';
+  const fname = `${manual.name.replace(/[^\w .()-]+/g, '').trim().slice(0, 100) || 'manual'}.pdf`;
+  // Opened in a tab, the browser's own PDF viewer shows it (Chrome will not render a PDF in a sandboxed document; PDFs run no page script).
+  if (download) res.setHeader('Content-Security-Policy', "sandbox; default-src 'none'");
+  return new Promise((resolve, reject) => res.sendFile(path, { headers: {
+    'Content-Type': 'application/pdf',
+    'Cache-Control': 'private, max-age=3600',
+    'Content-Disposition': `${download ? 'attachment' : 'inline'}; filename*=UTF-8''${encodeURIComponent(fname)}`,
+  } }, (e) => (e && !res.headersSent ? reject(e) : resolve())));
+}));
+
 // ---------------- radio (CHIRP) ----------------
 app.get('/api/radio/chirp.csv', wrap((req, res) => {
   res.setHeader('Content-Type', 'text/csv; charset=utf-8');
@@ -429,6 +468,9 @@ app.post('/api/ai/fill', wrap((req) => suggestFields(req.body || {})));
 app.put('/api/ai/api-key', wrap((req) => { ds.setApiKey(req.body?.key); return ds.status(); }));
 app.delete('/api/ai/api-key', wrap(() => { ds.setApiKey(''); return ds.status(); }));
 app.put('/api/ai/preference', wrap((req) => { ds.setAuthPreference(req.body?.preference); return ds.status(); }));
+app.get('/api/ai/search', wrap(() => search.status()));
+app.put('/api/ai/search', wrap((req) => search.setConfig(req.body || {})));
+app.post('/api/ai/search/test', wrap(() => search.test()));
 app.get('/api/ai/balance', wrap(() => ds.balance()));
 app.get('/api/ai/models', wrap((req) => ds.discoverModels({ refresh: req.query.refresh === '1' })));
 

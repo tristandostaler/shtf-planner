@@ -54,6 +54,11 @@ function plan(messages, model) {
       const ids = (r.records || []).slice(0, 3).map((x) => x.id);
       return { tool: { name: 'update_records', arguments: { collection: 'list_items', updates: ids.map((id) => ({ id, changes: { checked: true } })) } } };
     }
+    // "manual oil": search the manuals, then answer with a link to the best page.
+    if (firstUser.includes('manual oil') && prevCall === 'search_manuals') {
+      const hit = JSON.parse(toolMsgs[0].content).results?.[0];
+      return { text: hit ? `The oil is covered on [page ${hit.page}](manuals/${hit.manual_id}?page=${hit.page}) of ${hit.manual}: ${hit.snippet}` : 'No manual mentions oil.' };
+    }
     if (firstUser.includes('delete rice') && prevCall === 'search_everything') {
       const r = JSON.parse(toolMsgs[0].content);
       return { tool: { name: 'delete_records', arguments: { collection: 'inventory', ids: (r.inventory || []).map((x) => x.id) } } };
@@ -66,6 +71,7 @@ function plan(messages, model) {
     return { tool: { name: 'create_records', arguments: { collection: 'inventory', records: [{ name: 'Rice (mock)', category: 'Food', qty: 10, unit: 'kg', calories_per_unit: 3600, location: 'Pantry' }] } } };
   }
   if (firstUser.includes('pack')) return { tool: { name: 'list_records', arguments: { collection: 'list_items', filter: { list_id: 1 }, limit: 5 } } };
+  if (firstUser.includes('manual oil')) return { tool: { name: 'search_manuals', arguments: { query: 'oil change' } } };
   if (firstUser.includes('documents')) return { tool: { name: 'navigate', arguments: { page: 'documents' } } };
   if (firstUser.includes('overview')) return { tool: { name: 'get_overview', arguments: {} } };
   if (firstUser.includes('fail')) return { tool: { name: 'create_records', arguments: { collection: 'inventory', records: [{ category: 'Food' }] } } };
