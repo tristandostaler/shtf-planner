@@ -95,9 +95,9 @@ export function RecordForm({ collection, record, fields, title, onClose, onSaved
 
   return (
     <Modal title={title || `${isNew ? 'New' : 'Edit'} ${def.label.replace(/s$/, '').toLowerCase()}`} onClose={onClose} footer={<>
-      {!isNew && <button className="btn ghost danger" onClick={remove} style={{ marginRight: 'auto' }}><Trash2 size={16} /> Delete</button>}
-      <button className="btn ghost" onClick={suggest} disabled={suggesting} title="Ask the assistant to fill in the empty fields from what you typed" style={isNew ? { marginRight: 'auto' } : undefined}>
-        {suggesting ? <Loader2 size={16} className="spin" /> : <Sparkles size={16} />} Suggest
+      {!isNew && <button className="btn ghost danger" onClick={remove} style={{ marginRight: 'auto' }} aria-label="Delete" title="Delete"><Trash2 size={16} /><span className="btn-label">Delete</span></button>}
+      <button className="btn ghost" onClick={suggest} disabled={suggesting} aria-label="Suggest" title="Ask the assistant to fill in the empty fields from what you typed" style={isNew ? { marginRight: 'auto' } : undefined}>
+        {suggesting ? <Loader2 size={16} className="spin" /> : <Sparkles size={16} />}<span className="btn-label">Suggest</span>
       </button>
       <button className="btn ghost" onClick={onClose}>Cancel</button>
       <button className="btn primary" onClick={() => save()} disabled={busy}>{isNew ? 'Add' : 'Save'}</button>

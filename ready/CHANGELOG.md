@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.31.0
+
+- **Shortfalls open where you fix them.** Tap any item under **Shortfalls** on the **Dashboard** or **Current shortfalls** on **Shopping** to go straight to it: a supply or medication opens its edit window, water and food open **Supplies** filtered to that kind, batteries and generator fuel open **Power & batteries**, and the cash goal opens **Cash**.
+- **Edit windows fit on phones.** Edit and add windows no longer run off the right side of a phone screen, so **Save** is always visible. On a phone, **Delete** and **Suggest** show only their icons to make room.
+- **Templates on phones.** In **Customize → Templates**, each item row in a list template puts the name on its own line and the quantity, unit, group, priority and remove button underneath, so all of them are visible.
+
 ## 1.30.0
 
 - **Medications count down by themselves.** On **Household**, each medication now remembers the day you counted it (**Counted on**, set to today whenever you enter a new quantity) and subtracts what is taken per day since then. The amount on hand, days of supply, shortfalls and the "refill soon" alert all use what is left today. **Taken per day** accepts fractions: 0.5 for one every other day, 0.25 for one every four days. Medications added before this update keep their quantity fixed until you set a **Counted on** date or enter a new count.

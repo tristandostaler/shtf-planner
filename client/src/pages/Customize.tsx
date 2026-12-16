@@ -278,7 +278,7 @@ export function TemplateEditor({ type, tkey, initial, onClose }: { type: 'list' 
 
   return (
     <Modal title={tkey ? `Edit template: ${t.name}` : 'New template'} size="wide" onClose={onClose} footer={<>
-      {tkey && <button className="btn ghost" style={{ marginRight: 'auto' }} onClick={improve} title="Close this and ask the assistant to improve the saved template"><Sparkles size={16} /> Improve with AI</button>}
+      {tkey && <button className="btn ghost" style={{ marginRight: 'auto' }} onClick={improve} aria-label="Improve with AI" title="Close this and ask the assistant to improve the saved template"><Sparkles size={16} /><span className="btn-label">Improve with AI</span></button>}
       <button className="btn ghost" onClick={onClose}>Cancel</button>
       <button className="btn primary" onClick={save} disabled={busy}>Save template</button>
     </>}>
@@ -312,8 +312,8 @@ export function TemplateEditor({ type, tkey, initial, onClose }: { type: 'list' 
           <h3 style={{ marginBottom: 8 }}>Items ({items.filter((i) => i.name?.trim()).length})</h3>
           <div className="tpl-rows">
             {items.map((it, i) => (
-              <div key={i} className="row" style={{ gap: 6, marginBottom: 6 }}>
-                <input className="input grow" style={{ minWidth: 140 }} value={it.name} onChange={(e) => setItem(i, { name: e.target.value })} placeholder="Item" aria-label="Item name" />
+              <div key={i} className="row tpl-item" style={{ gap: 6, marginBottom: 6 }}>
+                <input className="input grow tpl-name" style={{ minWidth: 140 }} value={it.name} onChange={(e) => setItem(i, { name: e.target.value })} placeholder="Item" aria-label="Item name" />
                 <input className="input" style={{ width: 64 }} type="number" step="any" value={it.qty ?? 1} onChange={(e) => setItem(i, { qty: e.target.value === '' ? undefined : Number(e.target.value) })} aria-label="Quantity" />
                 <input className="input" style={{ width: 70 }} value={it.unit || ''} onChange={(e) => setItem(i, { unit: e.target.value })} placeholder="unit" aria-label="Unit" />
                 <input className="input" style={{ width: 110 }} value={it.category || ''} onChange={(e) => setItem(i, { category: e.target.value })} placeholder="group" aria-label="Group" list="tpl-groups" />
@@ -329,7 +329,7 @@ export function TemplateEditor({ type, tkey, initial, onClose }: { type: 'list' 
         <div key={ph} style={{ marginBottom: 14 }}>
           <h3 style={{ marginBottom: 6 }}>{label}</h3>
           {(steps[ph] || []).map((st, i) => (
-            <div key={i} className="row" style={{ gap: 6, marginBottom: 6 }}>
+            <div key={i} className="row tpl-step" style={{ gap: 6, marginBottom: 6 }}>
               <input className="input grow" value={st.text} onChange={(e) => setSteps(ph, (steps[ph] || []).map((x, j) => (j === i ? { ...x, text: e.target.value } : x)))} aria-label="Step" placeholder="Step" />
               <select className="select" style={{ width: 96 }} value={st.priority || 'normal'} onChange={(e) => setSteps(ph, (steps[ph] || []).map((x, j) => (j === i ? { ...x, priority: e.target.value } : x)))} aria-label="Priority">{PRIORITIES.map((p) => <option key={p} value={p}>{p}</option>)}</select>
               <button className="icon-btn danger" aria-label="Remove step" onClick={() => setSteps(ph, (steps[ph] || []).filter((_, j) => j !== i))}><Trash2 size={15} /></button>
