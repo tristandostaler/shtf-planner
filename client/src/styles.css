@@ -600,10 +600,14 @@ body.map-full-open { overflow: hidden; }
   .manual-layout { grid-template-columns: minmax(0, 1fr); }
   .manual-layout > :first-child { position: static; max-height: none; }
   .manual-layout > :last-child { order: -1; }
+  .manual-layout.doc-layout > :last-child { order: 0; } /* a receipt's details matter more than its picture */
 }
 .pdf-page { max-height: min(82vh, 1100px); overflow: auto; border-radius: var(--r-lg); border: 1px solid var(--border); background: var(--surface-2); outline: none; }
 .pdf-page canvas { display: block; margin: 0 auto; background: #fff; }
 .manual-toc { max-height: 50vh; overflow-y: auto; }
+.doc-text { white-space: pre-wrap; overflow-wrap: anywhere; font: inherit; font-size: 13px; margin: 0; max-height: 75vh; overflow-y: auto; }
+.doc-photo { display: block; overflow: hidden; }
+.doc-photo img { display: block; width: 100%; height: auto; max-height: 85vh; object-fit: contain; background: var(--bg); }
 .toc-row { display: flex; align-items: center; gap: 8px; width: 100%; min-height: 34px; padding: 6px 14px; border: 0; border-top: 1px solid var(--border); background: none; color: inherit; font: inherit; font-size: 13px; text-align: left; cursor: pointer; }
 .toc-row:hover:not(:disabled) { background: var(--surface-2); }
 .toc-row.on { background: var(--surface-2); box-shadow: inset 3px 0 0 var(--accent); }

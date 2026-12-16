@@ -411,6 +411,16 @@ export function alerts() {
     const days = x.per_day > 0 ? medicationOnHand(x, now) / x.per_day : null;
     if (days != null && days < 7) out.push({ level: 'warn', type: 'medication-low', collection: 'medications', id: x.id, text: `${x.name}${who}: only ${round(days)} day${round(days) === 1 ? '' : 's'} left, refill soon` });
   }
+  // Warranties: a reminder in the month before cover ends, while a claim is still possible. Per piece of equipment, only
+  // the cover that lasts longest counts (an extended warranty takes over from the manufacturer's).
+  const lastCover = new Map();
+  for (const d of list('equipment_docs').filter((d) => d.warranty_until)) {
+    const key = d.item_collection && d.item_id ? `${d.item_collection}:${d.item_id}` : d.manual_id ? `manual:${d.manual_id}` : `doc:${d.id}`;
+    if (!lastCover.has(key) || lastCover.get(key).warranty_until < d.warranty_until) lastCover.set(key, d);
+  }
+  for (const d of lastCover.values()) {
+    if (d.warranty_until >= now && d.warranty_until <= soon) out.push({ level: 'info', type: 'warranty-ending', collection: 'equipment_docs', id: d.id, to: `/manuals/doc/${d.id}`, text: `Warranty ends ${d.warranty_until}: ${d.name}` });
+  }
   for (const t of list('tasks').filter((t) => !t.done && t.due_date)) {
     if (t.due_date < now) out.push({ level: 'danger', type: 'overdue', collection: 'tasks', id: t.id, text: `Overdue: ${t.title} (${t.due_date})` });
     else if (t.due_date <= addDays(now, 7)) out.push({ level: 'info', type: 'due', collection: 'tasks', id: t.id, text: `Due ${t.due_date}: ${t.title}` });

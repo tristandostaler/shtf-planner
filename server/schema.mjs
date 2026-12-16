@@ -10,6 +10,9 @@ export const INVENTORY_CATEGORIES = [
 
 export const BATTERY_TYPES = ['AA', 'AAA', 'C', 'D', '9V', 'CR123A', 'CR2032', '18650', 'USB power bank', 'Other'];
 
+/** Collections that hold equipment a manual, receipt or warranty can belong to. */
+export const EQUIPMENT_COLLECTIONS = ['inventory', 'power_stations', 'generators', 'power_devices', 'vehicles'];
+
 const priority = { type: 'enum', values: ['critical', 'high', 'normal', 'low'], default: 'normal', desc: 'How important this is' };
 
 export const collections = {
@@ -171,13 +174,37 @@ export const collections = {
       name: { type: 'string', required: true, desc: 'What the manual is, e.g. "Honda EU2200i owner\'s manual"' },
       brand: { type: 'string', desc: 'Manufacturer' },
       model: { type: 'string', desc: 'Model name / number the manual covers' },
-      item_collection: { type: 'enum', values: ['inventory', 'power_stations', 'generators', 'power_devices', 'vehicles'], desc: 'Collection of the piece of equipment this manual is for (with item_id)' },
+      item_collection: { type: 'enum', values: EQUIPMENT_COLLECTIONS, desc: 'Collection of the piece of equipment this manual is for (with item_id)' },
       item_id: { type: 'int', desc: 'id of that equipment record in item_collection' },
       source_url: { type: 'string', desc: 'Where the PDF came from (manufacturer page or PDF address)' },
       summary: { type: 'text', desc: 'Short summary written after reading the manual (Markdown): what it covers, key specs, maintenance schedule, safety warnings, troubleshooting highlights' },
       toc: { type: 'json', desc: 'Table of contents: [{"title": "Oil change", "page": 34, "level": 1}], page = page number in the PDF (1 = first page of the file, not the printed number), level 1-3. Leave empty when the PDF has its own bookmarks (read_manual shows them as outline)' },
       notes: { type: 'text' },
       file_id: { type: 'int', appOnly: true, desc: 'The stored PDF. Set by the app: never set or change it yourself' },
+    },
+  },
+
+  equipment_docs: {
+    label: 'Receipts & warranties',
+    desc: 'Proof of purchase and warranty papers for the household\'s equipment: receipts, invoices, warranty cards, extended-warranty confirmations (often an email), registrations. Each can hold one file (photo, PDF, saved email or text file) kept with the manuals, not encrypted. Link it to the same equipment as its manual (item_collection + item_id) so they show together; manual_id links it to a manual when the equipment is not in the plan. Read the file with read_equipment_document; a photo attached in chat can be saved with save_chat_photo. Fill in purchase and warranty fields from what the document says, never guess dates.',
+    fields: {
+      name: { type: 'string', required: true, desc: 'What it is, e.g. "Receipt: Honda EU2200i, Home Depot" or "Extended warranty: Jackery 1000 Plus"' },
+      kind: { type: 'enum', values: ['Receipt', 'Warranty', 'Extended warranty', 'Registration', 'Other'], default: 'Receipt' },
+      item_collection: { type: 'enum', values: EQUIPMENT_COLLECTIONS, desc: 'Collection of the piece of equipment this is for (with item_id)' },
+      item_id: { type: 'int', desc: 'id of that equipment record in item_collection' },
+      manual_id: { type: 'int', desc: 'id of the manual of the same equipment, when the equipment itself is not in the plan' },
+      purchase_date: { type: 'date' },
+      store: { type: 'string', desc: 'Where it was bought (shop or website)' },
+      price: { type: 'number', desc: 'Price paid' },
+      order_number: { type: 'string', desc: 'Order, invoice or receipt number' },
+      serial_number: { type: 'string', desc: 'Serial number of the unit, often needed for a claim' },
+      warranty_provider: { type: 'string', desc: 'Who honours the warranty: the manufacturer, the store or an insurer' },
+      warranty_until: { type: 'date', desc: 'Last day of cover (purchase date + warranty length when only the length is given)' },
+      coverage: { type: 'text', desc: 'What the warranty covers and excludes, and conditions (registration, keeping the receipt, maintenance records)' },
+      claim_contact: { type: 'string', desc: 'How to make a claim: phone, website or email' },
+      details: { type: 'text', desc: 'Text of the document when there is no file, e.g. a pasted confirmation email' },
+      notes: { type: 'text' },
+      file_id: { type: 'int', appOnly: true, desc: 'The stored file. Set by the app: never set or change it yourself' },
     },
   },
 

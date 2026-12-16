@@ -1,4 +1,6 @@
 // User manuals: PDFs kept in DATA_DIR/manuals, not encrypted (unlike the vault) so the assistant can read them.
+// Receipts and warranties (`equipment_docs` records) keep their files in the same store: PDFs, photos, saved emails
+// and text files. Their text (PDF, email, text) is indexed like a manual's; photos are stored as they are.
 //
 // A `manuals` record (schema.mjs) points at a stored file through file_id. When a file arrives, a worker thread
 // (manual-worker.mjs) reads the text of every page and the PDF's bookmarks; the text goes into an SQLite FTS5
@@ -9,12 +11,13 @@
 // while a manual uses them or the activity log mentions them (so undo can bring a deleted manual back); pruneFiles()
 // removes the rest.
 import { createHash, randomBytes } from 'node:crypto';
-import { createWriteStream, existsSync, mkdirSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { createWriteStream, existsSync, mkdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { Worker } from 'node:worker_threads';
 import { getDb, tx, DATA_DIR } from './db.mjs';
 import * as crud from './crud.mjs';
 import { safeFetch, BlockedError } from './web.mjs';
+import { documentText } from './textfiles.mjs';
 
 export const MANUALS_DIR = join(DATA_DIR, 'manuals');
 export const MAX_UPLOAD_BYTES = Math.max(1, Number(process.env.MANUAL_MAX_MB) || 200) * 1024 * 1024;
@@ -23,11 +26,37 @@ const INDEX_TIMEOUT_MS = Number(process.env.MANUAL_INDEX_TIMEOUT_MS) || 5 * 60 *
 const MIN_TEXT_CHARS = 40; // less than this in the whole file: a scan without a text layer
 
 const err = (message, status = 400, code) => Object.assign(new Error(message), { status, code });
-const pathOf = (id) => join(MANUALS_DIR, `${Number(id)}.pdf`);
-const emit = () => crud.bus.emit('change', { collections: ['manuals'], source: 'system' });
+const PDF = 'application/pdf';
+const fileName = (id, mime) => join(MANUALS_DIR, `${Number(id)}.${!mime || mime === PDF ? 'pdf' : 'bin'}`);
+const pathOf = (id) => fileName(id, getDb().prepare('SELECT mime FROM manual_files WHERE id = ?').get(Number(id))?.mime);
+const emit = () => crud.bus.emit('change', { collections: ['manuals', 'equipment_docs'], source: 'system' });
 
 /** True when the bytes are a PDF (the header may follow a little junk, as readers allow). */
 export const isPdf = (buf) => !!buf && buf.subarray(0, 1024).includes(Buffer.from('%PDF-'));
+
+/** Types a receipt or warranty file may have. Images the browser shows inline; the rest is read as text. */
+export const IMAGE_TYPES = ['image/jpeg', 'image/png', 'image/webp', 'image/gif'];
+const TEXT_TYPES = ['message/rfc822', 'text/html', 'text/plain'];
+export const DOC_TYPES = [PDF, ...IMAGE_TYPES, 'image/heic', ...TEXT_TYPES];
+
+/** The type of a receipt / warranty file from its first bytes (and, for text, its name). Null when not accepted. */
+export function sniffType(head, name = '') {
+  if (!head?.length) return null;
+  if (isPdf(head)) return PDF;
+  if (head[0] === 0xff && head[1] === 0xd8 && head[2] === 0xff) return 'image/jpeg';
+  if (head.subarray(0, 4).toString('hex') === '89504e47') return 'image/png';
+  if (head.subarray(0, 4).toString('latin1') === 'GIF8') return 'image/gif';
+  if (head.subarray(0, 4).toString('latin1') === 'RIFF' && head.subarray(8, 12).toString('latin1') === 'WEBP') return 'image/webp';
+  if (head.subarray(4, 8).toString('latin1') === 'ftyp' && /^(heic|heix|hevc|heim|heis|mif1|msf1)$/.test(head.subarray(8, 12).toString('latin1'))) return 'image/heic';
+  if (head.includes(0)) return null; // binary: not a text file
+  const ext = (/\.([a-z0-9]+)$/i.exec(name)?.[1] || '').toLowerCase();
+  const start = head.subarray(0, 600).toString('latin1');
+  if (ext === 'eml' || (/^(received|return-path|from|date|subject|mime-version|message-id|delivered-to|x-[\w-]+):/im.test(start) && /^(from|subject):/im.test(start) && ext !== 'html' && ext !== 'htm')) return 'message/rfc822';
+  if (ext === 'html' || ext === 'htm' || /^\s*(<!doctype html|<html)/i.test(start)) return 'text/html';
+  if (ext === 'txt' || ext === 'md' || ext === 'text' || !ext) return 'text/plain';
+  return null;
+}
+const DOC_TYPE_ERROR = 'Use a PDF, a photo (JPEG, PNG, WebP, HEIC), a saved email (.eml), or a text or HTML file';
 
 export const cleanName = (name, fallback = 'manual.pdf') => {
   const n = String(name || '').replace(/[\u0000-\u001f/\\]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 160);
@@ -38,14 +67,15 @@ export const titleFromName = (name) => cleanName(name).replace(/\.pdf$/i, '').re
 
 // ---------- files ----------
 
+const FILE_COLS = 'id, name, size, sha256, mime, pages, title, outline, status, error, created_at';
 function fileRow(id) {
-  return getDb().prepare('SELECT id, name, size, sha256, pages, title, outline, status, error, created_at FROM manual_files WHERE id = ?').get(Number(id));
+  return getDb().prepare(`SELECT ${FILE_COLS} FROM manual_files WHERE id = ?`).get(Number(id));
 }
 
 const publicFile = (r) => r && ({
-  id: r.id, name: r.name, size: r.size, pages: r.pages, title: r.title || null,
+  id: r.id, name: r.name, size: r.size, mime: r.mime || PDF, pages: r.pages, title: r.title || null,
   outline: r.outline ? JSON.parse(r.outline) : [], status: r.status, error: r.error || null,
-  missing: !existsSync(pathOf(r.id)),
+  missing: !existsSync(fileName(r.id, r.mime)),
 });
 
 export const getFile = (id) => publicFile(fileRow(id));
@@ -53,7 +83,7 @@ export const getFile = (id) => publicFile(fileRow(id));
 /** Every stored file, keyed by id (for the Manuals page). */
 export function listFiles() {
   const out = {};
-  for (const r of getDb().prepare('SELECT id, name, size, sha256, pages, title, outline, status, error, created_at FROM manual_files').all()) out[r.id] = publicFile(r);
+  for (const r of getDb().prepare(`SELECT ${FILE_COLS} FROM manual_files`).all()) out[r.id] = publicFile(r);
   return out;
 }
 
@@ -61,7 +91,7 @@ export function listFiles() {
  * Adds a PDF (already complete in `tmp`, with its hash). An identical file already stored is reused.
  * Returns { file, indexing } where indexing settles when the text is indexed.
  */
-function adopt(tmp, { name, size, sha256 }) {
+function adopt(tmp, { name, size, sha256, mime = PDF }) {
   const db = getDb();
   const same = db.prepare('SELECT id FROM manual_files WHERE sha256 = ?').get(sha256);
   if (same && existsSync(pathOf(same.id))) {
@@ -70,27 +100,31 @@ function adopt(tmp, { name, size, sha256 }) {
     return { file: publicFile(f), duplicate: true, indexing: f.status === 'pending' || f.status === 'indexing' ? queueIndex(f.id) : Promise.resolve(publicFile(f)) };
   }
   let id;
-  if (same) { id = same.id; db.prepare("UPDATE manual_files SET name = ?, size = ?, status = 'pending', error = NULL WHERE id = ?").run(name, size, id); }
-  else id = Number(db.prepare("INSERT INTO manual_files(name, size, sha256, status) VALUES (?, ?, ?, 'pending')").run(name, size, sha256).lastInsertRowid);
+  if (same) { id = same.id; db.prepare("UPDATE manual_files SET name = ?, size = ?, mime = ?, status = 'pending', error = NULL WHERE id = ?").run(name, size, mime, id); }
+  else id = Number(db.prepare("INSERT INTO manual_files(name, size, sha256, mime, status) VALUES (?, ?, ?, ?, 'pending')").run(name, size, sha256, mime).lastInsertRowid);
   renameSync(tmp, pathOf(id));
   return { file: publicFile(fileRow(id)), duplicate: false, indexing: queueIndex(id) };
 }
 
 const tmpPath = () => join(MANUALS_DIR, `upload-${process.pid}-${randomBytes(8).toString('hex')}.part`);
 
-/** Saves an uploaded PDF from a stream (the request body). */
-export async function saveStream(stream, { name, declared = 0 } = {}) {
-  if (declared > MAX_UPLOAD_BYTES) throw err(`Manuals can be at most ${MAX_UPLOAD_BYTES / 1024 / 1024} MB`, 413);
+/**
+ * Saves an uploaded file from a stream (the request body). A manual must be a PDF; a receipt or warranty
+ * (`doc: true`) may also be a photo, a saved email or a text file.
+ */
+export async function saveStream(stream, { name, declared = 0, doc = false } = {}) {
+  if (declared > MAX_UPLOAD_BYTES) throw err(`Files can be at most ${MAX_UPLOAD_BYTES / 1024 / 1024} MB`, 413);
   mkdirSync(MANUALS_DIR, { recursive: true });
   const tmp = tmpPath();
   const out = createWriteStream(tmp, { mode: 0o600 });
   const hash = createHash('sha256');
   let size = 0;
   let head = Buffer.alloc(0);
+  let mime = null;
   try {
     for await (const chunk of stream) {
       size += chunk.length;
-      if (size > MAX_UPLOAD_BYTES) throw err(`Manuals can be at most ${MAX_UPLOAD_BYTES / 1024 / 1024} MB`, 413);
+      if (size > MAX_UPLOAD_BYTES) throw err(`Files can be at most ${MAX_UPLOAD_BYTES / 1024 / 1024} MB`, 413);
       if (head.length < 1024) head = Buffer.concat([head, chunk.subarray(0, 1024 - head.length)]);
       hash.update(chunk);
       if (!out.write(chunk)) await new Promise((r) => out.once('drain', r));
@@ -98,29 +132,31 @@ export async function saveStream(stream, { name, declared = 0 } = {}) {
     await new Promise((resolve, reject) => out.end((e) => (e ? reject(e) : resolve())));
     if (!size) throw err('That file is empty');
     if (declared && size !== declared) throw err('The upload was cut off. Try again.');
-    if (!isPdf(head)) throw err('Manuals must be PDF files');
+    mime = doc ? sniffType(head, name) : isPdf(head) ? PDF : null;
+    if (!mime) throw err(doc ? DOC_TYPE_ERROR : 'Manuals must be PDF files');
   } catch (e) {
     out.destroy();
     rmSync(tmp, { force: true });
     throw e;
   }
-  return adopt(tmp, { name: cleanName(name), size, sha256: hash.digest('hex') });
+  return adopt(tmp, { name: cleanName(name, doc ? 'document' : 'manual.pdf'), size, sha256: hash.digest('hex'), mime });
 }
 
-/** Saves a PDF held in memory (a download). */
-export function saveBuffer(buf, { name } = {}) {
-  if (!isPdf(buf)) throw err('That is not a PDF file');
-  if (buf.length > MAX_UPLOAD_BYTES) throw err('That PDF is too large', 413);
+/** Saves a file held in memory (a download, or a photo from the chat). A PDF unless `doc`. */
+export function saveBuffer(buf, { name, doc = false } = {}) {
+  const mime = doc ? sniffType(buf.subarray(0, 1024), name || '') : isPdf(buf) ? PDF : null;
+  if (!mime) throw err(doc ? DOC_TYPE_ERROR : 'That is not a PDF file');
+  if (buf.length > MAX_UPLOAD_BYTES) throw err('That file is too large', 413);
   mkdirSync(MANUALS_DIR, { recursive: true });
   const tmp = tmpPath();
   writeFileSync(tmp, buf, { mode: 0o600 });
-  return adopt(tmp, { name: cleanName(name), size: buf.length, sha256: createHash('sha256').update(buf).digest('hex') });
+  return adopt(tmp, { name: cleanName(name, doc ? 'document' : 'manual.pdf'), size: buf.length, sha256: createHash('sha256').update(buf).digest('hex'), mime });
 }
 
 export function filePath(id) {
   const f = fileRow(id);
-  if (!f || !existsSync(pathOf(f.id))) throw err('The PDF of this manual is missing', 404);
-  return { path: pathOf(f.id), file: publicFile(f), size: statSync(pathOf(f.id)).size };
+  if (!f || !existsSync(fileName(f.id, f.mime))) throw err('The file is missing from the server', 404);
+  return { path: fileName(f.id, f.mime), file: publicFile(f), size: statSync(fileName(f.id, f.mime)).size };
 }
 
 // ---------- indexing ----------
@@ -135,12 +171,31 @@ function extract(path) {
   });
 }
 
+const MAX_TEXT_FILE = 5 * 1024 * 1024;
+
+/** Pages of text, bookmarks and title of a stored file, by its type. Photos have none. */
+async function readContent(row) {
+  const path = fileName(row.id, row.mime);
+  if (!row.mime || row.mime === PDF) return extract(path);
+  if (!TEXT_TYPES.includes(row.mime)) return null;
+  if (statSync(path).size > MAX_TEXT_FILE) throw new Error('This file is too large to read as text');
+  const { subject, text } = documentText(readFileSync(path), row.mime);
+  return { pages: [text], outline: [], title: subject };
+}
+
 async function indexNow(id) {
   const db = getDb();
-  if (!fileRow(id) || !existsSync(pathOf(id))) return null;
+  const row = fileRow(id);
+  if (!row || !existsSync(fileName(row.id, row.mime))) return null;
   db.prepare("UPDATE manual_files SET status = 'indexing', error = NULL WHERE id = ?").run(id);
   try {
-    const { pages, outline, title } = await extract(pathOf(id));
+    const content = await readContent(row);
+    if (!content) {
+      db.prepare("UPDATE manual_files SET status = 'image', pages = NULL, error = NULL WHERE id = ?").run(id);
+      emit();
+      return publicFile(fileRow(id));
+    }
+    const { pages, outline, title } = content;
     const chars = pages.reduce((n, p) => n + p.length, 0);
     tx(() => {
       db.prepare('DELETE FROM manual_text WHERE file_id = ?').run(id);
@@ -299,21 +354,62 @@ export async function download(url, { signal } = {}) {
 
 export { BlockedError };
 
+// ---------- receipts & warranties ----------
+
+const isImage = (f) => f && (IMAGE_TYPES.includes(f.mime) || f.mime === 'image/heic');
+const fileKind = (f) => (!f ? null : f.mime === PDF ? 'pdf' : isImage(f) ? 'photo' : f.mime === 'message/rfc822' ? 'email' : 'text');
+
+/** Receipt / warranty records as the assistant sees them: the file's kind and whether its text can be read. */
+export function annotateDocs(rows) {
+  return rows.map((r) => {
+    const f = r.file_id ? publicFile(fileRow(r.file_id)) : null;
+    const { file_id, ...rest } = r;
+    return { ...rest, file: f ? { kind: fileKind(f), name: f.name, ...(f.pages ? { pages: f.pages } : {}), readable: f.status === 'ready' } : null };
+  });
+}
+
+/** What read_equipment_document returns: the record, and the text of its file when there is one to read. */
+export function readDoc(docId, from = 1, to) {
+  const d = crud.get('equipment_docs', Number(docId));
+  const f = d.file_id ? publicFile(fileRow(d.file_id)) : null;
+  const { file_id, ...record } = d;
+  const base = { record: Object.fromEntries(Object.entries(record).filter(([, v]) => v != null && v !== '')) };
+  if (!f) return { ...base, file: null, note: d.details ? 'No file: the text is in details.' : 'No file is attached.' };
+  const info = { kind: fileKind(f), name: f.name };
+  if (f.missing) return { ...base, file: info, error: 'The file is missing from the server.' };
+  if (isImage(f)) return { ...base, file: info, error: 'This is a photo, which you cannot open from here. Ask the user to tap "Read with the assistant" on its page, or to attach the photo in the chat.' };
+  const problem = indexState(f);
+  if (problem) return { ...base, file: info, error: problem.replace('This manual has no PDF yet: the user can upload one on the Manuals page, or you can save one with save_manual_from_url.', 'No file.') };
+  return { ...base, file: info, ...readPages(f.id, from || 1, to || (from || 1) + 4, 12000), untrusted_document_content: true };
+}
+
+/** Plain text of a document's file (emails, text and HTML files), for the page that shows it. */
+export function docText(docId) {
+  const d = crud.get('equipment_docs', Number(docId));
+  if (!d.file_id) return { text: '' };
+  const rows = getDb().prepare('SELECT text FROM manual_text WHERE file_id = ? ORDER BY page').all(Number(d.file_id));
+  return { text: rows.map((r) => r.text).join('\n\n') };
+}
+
 // ---------- housekeeping ----------
 
-/** Removes files no manual uses and the activity log does not mention, once they are a day old. */
+/** Removes files no manual, receipt or warranty uses and the activity log does not mention, once they are a day old. */
 export function pruneFiles() {
   const db = getDb();
-  const used = new Set(db.prepare('SELECT file_id FROM manuals WHERE file_id IS NOT NULL').all().map((r) => r.file_id));
-  for (const r of db.prepare(`SELECT "before" b, "after" a FROM changelog WHERE collection = 'manuals'`).all()) {
+  const used = new Set([
+    ...db.prepare('SELECT file_id FROM manuals WHERE file_id IS NOT NULL').all(),
+    ...db.prepare('SELECT file_id FROM equipment_docs WHERE file_id IS NOT NULL').all(),
+  ].map((r) => r.file_id));
+  for (const r of db.prepare(`SELECT "before" b, "after" a FROM changelog WHERE collection IN ('manuals', 'equipment_docs')`).all()) {
     for (const j of [r.b, r.a]) { const m = j && /"file_id":(\d+)/.exec(j); if (m) used.add(Number(m[1])); }
   }
   const old = db.prepare(`SELECT id FROM manual_files WHERE created_at < strftime('%Y-%m-%dT%H:%M:%fZ','now','-1 day')`).all();
   let n = 0;
   for (const { id } of old) {
     if (used.has(id)) continue;
+    const path = pathOf(id);
     tx(() => { db.prepare('DELETE FROM manual_text WHERE file_id = ?').run(id); db.prepare('DELETE FROM manual_files WHERE id = ?').run(id); });
-    rmSync(pathOf(id), { force: true });
+    rmSync(path, { force: true });
     n++;
   }
   return n;

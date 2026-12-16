@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.36.0
+
+- **Receipts and warranties.** The **Manuals** page is now **Manuals & warranties** and keeps the receipts, warranty cards, extended-warranty confirmations and registrations of your equipment next to its manuals. Add one with **Add receipt or warranty**: a photo, a PDF, a saved email (`.eml`) or a text file. Each piece of equipment has its own section with its manuals, receipts and warranties, and a manual's page lists them too.
+- **The assistant fills in the details.** **Read and fill in** on a receipt or warranty has the assistant read it (photos included) and note the purchase date, store, price, order and serial numbers, who honours the warranty, the last day of cover, what it covers and how to make a claim. Send it a photo of a receipt in the chat and it can keep it for you; paste a confirmation email and it saves the text.
+- **Warranty reminders.** The dashboard reminds you a month before the warranty of a piece of equipment ends (an extended warranty counts over the maker's), and the assistant checks the warranty first when you tell it something broke.
+
 ## 1.35.0
 
 - **Manuals.** A new **Manuals** page (menu → Stock) keeps the PDF user manuals of your equipment (generator, power station, radios, water filter, vehicles…) in Ready, readable offline. Open one to read it page by page on any device, jump to a section from its **Contents** (the PDF's bookmarks, or a table of contents the assistant writes), and search inside it or across all manuals; each result opens the right page.

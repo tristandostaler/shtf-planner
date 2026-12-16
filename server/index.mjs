@@ -3,7 +3,7 @@ import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
 import { existsSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { openDb, getDb, tx, getSecret, setSecret } from './db.mjs';
-import { collections, COLLECTION_NAMES, SETTINGS } from './schema.mjs';
+import { collections, COLLECTION_NAMES, SETTINGS, EQUIPMENT_COLLECTIONS } from './schema.mjs';
 import * as crud from './crud.mjs';
 import { readiness, alerts, shortfalls, scenarioReadiness, computeNeeds, KIND_DEFAULTS } from './calc.mjs';
 import { templateCatalog, applyTemplate, applyScenario, applyList, BUNDLES, templateContent, saveTemplate } from './templates.mjs';
@@ -49,7 +49,7 @@ const app = express();
 app.disable('x-powered-by');
 // Vault uploads are streamed (below), so their bodies must not be parsed here, even when the file is JSON.
 const jsonBody = express.json({ limit: '20mb' });
-const rawBody = (req) => (req.method === 'POST' && (req.path === '/api/vault/files' || req.path === '/api/photos' || req.path === '/api/maps' || req.path === '/api/manuals' || req.path === '/api/snapshot/pdf')) || (req.method === 'PUT' && req.path.startsWith('/api/maps/uploads/'));
+const rawBody = (req) => (req.method === 'POST' && (req.path === '/api/vault/files' || req.path === '/api/photos' || req.path === '/api/maps' || req.path === '/api/manuals' || req.path === '/api/manuals/docs' || req.path === '/api/snapshot/pdf')) || (req.method === 'PUT' && req.path.startsWith('/api/maps/uploads/'));
 app.use((req, res, next) => (rawBody(req) ? next() : jsonBody(req, res, next)));
 app.use((req, res, next) => {
   if (viaIngress(req) && normIp(req.socket.remoteAddress) !== INGRESS_PROXY_IP) return res.status(403).type('text').send('Forbidden');
@@ -376,6 +376,51 @@ app.get('/api/maps/:id/file', wrap((req, res) => {
   if (row.kind !== 'pdf') throw Object.assign(new Error('Only PDF maps can be opened as a file'), { status: 400 });
   res.setHeader('Content-Security-Policy', "sandbox; default-src 'none'");
   return new Promise((resolve, reject) => res.sendFile(path, { headers: { 'Content-Type': 'application/pdf', 'Cache-Control': 'private, max-age=86400' } }, (e) => (e && !res.headersSent ? reject(e) : resolve())));
+}));
+
+// ---------------- receipts & warranties ----------------
+// Upload: the raw file in the body (PDF, photo, .eml, text), name in x-file-name. Creates an equipment_docs record linked
+// to the equipment / manual named in the query, or (doc_id) attaches the file to an existing record.
+app.post('/api/manuals/docs', wrap(async (req) => {
+  let name = 'document';
+  try { name = decodeURIComponent(req.get('x-file-name') || name); } catch {}
+  const q = req.query;
+  let existingDoc = null;
+  if (q.doc_id) { try { existingDoc = crud.get('equipment_docs', Number(q.doc_id)); } catch (e) { req.resume(); throw e; } }
+  let saved;
+  try { saved = await manuals.saveStream(req, { name, declared: Number(req.get('content-length') || 0), doc: true }); } catch (e) { req.resume(); throw e; }
+  const ctx = userCtx(req);
+  if (existingDoc) return { doc: crud.update('equipment_docs', existingDoc.id, { file_id: saved.file.id }, ctx), file: saved.file, batch: ctx.batch };
+  const link = {};
+  if (EQUIPMENT_COLLECTIONS.includes(q.item_collection) && Number(q.item_id)) { link.item_collection = q.item_collection; link.item_id = Number(q.item_id); }
+  if (Number(q.manual_id)) link.manual_id = Number(q.manual_id);
+  const kind = collections.equipment_docs.fields.kind.values.find((k) => k === q.kind) || 'Receipt';
+  let about = '';
+  try { about = link.item_collection ? crud.get(link.item_collection, link.item_id).name : link.manual_id ? crud.get('manuals', link.manual_id).name : ''; } catch {}
+  const title = about ? `${kind}: ${about}` : `${kind}: ${name.replace(/\.[a-z0-9]{1,5}$/i, '').replace(/[_]+/g, ' ').trim() || 'document'}`;
+  const doc = crud.create('equipment_docs', { name: title.slice(0, 160), kind, ...link, file_id: saved.file.id }, ctx);
+  return { doc, file: saved.file, batch: ctx.batch };
+}));
+const docFile = (id) => {
+  const d = crud.get('equipment_docs', Number(id));
+  if (!d.file_id) throw Object.assign(new Error('No file is attached'), { status: 404 });
+  return { doc: d, ...manuals.filePath(d.file_id) };
+};
+app.get('/api/manuals/docs/:id/text', wrap((req) => manuals.docText(req.params.id)));
+app.post('/api/manuals/docs/:id/reindex', wrap(async (req) => { manuals.queueIndex(docFile(req.params.id).file.id); return { ok: true }; }));
+app.get('/api/manuals/docs/:id/file', wrap((req, res) => {
+  const { doc, path, file } = docFile(req.params.id);
+  const ext = { 'application/pdf': 'pdf', 'image/jpeg': 'jpg', 'image/png': 'png', 'image/webp': 'webp', 'image/gif': 'gif', 'image/heic': 'heic', 'message/rfc822': 'eml', 'text/html': 'html', 'text/plain': 'txt' }[file.mime] || 'bin';
+  const fname = `${doc.name.replace(/[^\w .()-]+/g, '').trim().slice(0, 100) || 'document'}.${ext}`;
+  // PDFs and photos open in the browser; anything else (emails, HTML) is only ever downloaded, never rendered on this origin.
+  const inline = req.query.download !== '1' && (file.mime === 'application/pdf' || manuals.IMAGE_TYPES.includes(file.mime));
+  if (file.mime !== 'application/pdf' || !inline) res.setHeader('Content-Security-Policy', "sandbox; default-src 'none'");
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  return new Promise((resolve, reject) => res.sendFile(path, { headers: {
+    'Content-Type': inline ? file.mime : 'application/octet-stream',
+    'Cache-Control': 'private, max-age=3600',
+    'Content-Disposition': `${inline ? 'inline' : 'attachment'}; filename*=UTF-8''${encodeURIComponent(fname)}`,
+  } }, (e) => (e && !res.headersSent ? reject(e) : resolve())));
 }));
 
 // ---------------- user manuals ----------------

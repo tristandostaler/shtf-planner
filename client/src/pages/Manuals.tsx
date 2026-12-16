@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { marked } from 'marked';
 import DOMPurify from 'dompurify';
-import { BookOpen, Upload, QrCode, Sparkles, Search, Pencil, ExternalLink, Download, Loader2, AlertTriangle, RefreshCw, FileText, Link2 } from 'lucide-react';
+import { BookOpen, Upload, QrCode, Sparkles, Search, Pencil, ExternalLink, Download, Loader2, AlertTriangle, RefreshCw, FileText } from 'lucide-react';
 import { useRows, useManualFiles, useStore, refresh } from '../lib/store';
 import { api, BASE } from '../lib/api';
 import { PageHead, Empty, toast, toastError } from '../components/ui';
@@ -10,9 +10,10 @@ import { RecordForm } from '../components/RecordForm';
 import { PdfViewer } from '../components/PdfViewer';
 import { decodeQr } from '../lib/qr';
 import { askAssistant, setAiOpen, usePageContext } from '../App';
+import { ITEM_LABEL, groupOf, groupWarranty, useEquipmentGroups, type Group } from '../lib/equipment';
+import { DocCard, DocsPanel, DocUploadButton, ItemPicker } from './EquipmentDocs';
 
 const FIELDS = ['name', 'brand', 'model', 'item_collection', 'item_id', 'source_url', 'summary', 'notes'];
-const ITEM_LABEL: Record<string, string> = { inventory: 'Supplies', power_stations: 'Power stations', generators: 'Generators', power_devices: 'Battery devices', vehicles: 'Vehicles' };
 const md = (s: string) => DOMPurify.sanitize(marked.parse(s || '') as string);
 const fileUrl = (id: number, download = false) => `${BASE}/api/manuals/${id}/file${download ? '?download=1' : ''}`;
 
@@ -121,18 +122,22 @@ function SearchResults({ q, manualId, onPick }: { q: string; manualId?: number; 
 
 export default function Manuals() {
   const rows = useRows('manuals');
+  const docs = useRows('equipment_docs');
+  const groups = useEquipmentGroups();
   const files = useManualFiles();
   const nav = useNavigate();
   const [q, setQ] = useState('');
   const [edit, setEdit] = useState<any>(null);
   const qr = useQrScan();
-  usePageContext(`Manuals (${rows.length} manuals)`);
+  usePageContext(`Manuals (${rows.length} manuals, ${docs.length} receipts & warranties)`);
+  const openDoc = (d: any[]) => { if (d.length === 1) nav(`/manuals/doc/${d[0].id}`); };
   return (
     <div className="page">
       {qr.input}
-      <PageHead title="Manuals" sub="User manuals for your equipment, kept here as PDFs: readable offline, searchable, and the assistant can answer from them."
+      <PageHead title="Manuals & warranties" sub="User manuals, receipts and warranties for your equipment, kept together: readable offline, searchable, and the assistant can answer from them."
         actions={<>
           <UploadButton primary onDone={(m) => { if (m.length === 1) nav(`/manuals/${m[0].id}`); }} />
+          <DocUploadButton onDone={openDoc} />
           <button className="btn" onClick={qr.open} disabled={qr.busy}>{qr.busy ? <Loader2 size={16} className="spin" /> : <QrCode size={16} />} Scan QR code</button>
           <button className="btn" onClick={() => askAssistant('Find the user manuals for the equipment in my plan (generators, power stations, battery devices, vehicles and gear in my supplies) that have none yet, and save them to my manuals. Ask me when you are not sure which model I have.')}><Sparkles size={16} /> Find manuals</button>
         </>} />
@@ -147,13 +152,13 @@ export default function Manuals() {
         </div>
       )}
 
-      {rows.length === 0 ? (
+      {groups.length === 0 ? (
         <Empty icon={<BookOpen size={22} />} title="No manuals yet"
-          text="Upload the PDF manuals of your generator, power station, radios, water filter or stove, scan the QR code on the device, or let the assistant find them online for the equipment in your plan."
+          text="Upload the PDF manuals of your generator, power station, radios, water filter or stove, scan the QR code on the device, or let the assistant find them online for the equipment in your plan. Keep their receipts and warranty papers here too: a photo, a PDF or a saved email."
           action={<UploadButton primary label="Upload a manual" onDone={(m) => { if (m.length === 1) nav(`/manuals/${m[0].id}`); }} />} />
       ) : (
-        <div className="grid auto">
-          {rows.map((m) => <ManualCard key={m.id} m={m} f={m.file_id ? files[m.file_id] : null} onEdit={() => setEdit(m)} />)}
+        <div className="col" style={{ gap: 22 }}>
+          {groups.map((g) => <GroupSection key={g.key} g={g} files={files} onEdit={setEdit} onDoc={openDoc} />)}
         </div>
       )}
       {edit && <ManualForm record={edit} onClose={() => setEdit(null)} />}
@@ -161,8 +166,25 @@ export default function Manuals() {
   );
 }
 
+/** One piece of equipment: its manuals, receipts and warranties. */
+function GroupSection({ g, files, onEdit, onDoc }: { g: Group; files: Record<number, any>; onEdit: (m: any) => void; onDoc: (d: any[]) => void }) {
+  const w = groupWarranty(g);
+  return (
+    <section className="col" style={{ gap: 10 }}>
+      <div className="row wrap equip-head" style={{ gap: 8 }}>
+        <h2 className="grow" style={{ margin: 0, fontSize: 16 }}>{g.title}{g.kind && <span className="tiny muted" style={{ fontWeight: 400, marginLeft: 8 }}>{g.kind}</span>}</h2>
+        {w && <span className={`badge ${w.cls}`}>{w.text}</span>}
+        <DocUploadButton link={g.link} label={g.key === 'none' ? 'Add' : 'Add receipt or warranty'} small onDone={onDoc} />
+      </div>
+      <div className="grid auto">
+        {g.manuals.map((m) => <ManualCard key={m.id} m={m} f={m.file_id ? files[m.file_id] : null} onEdit={() => onEdit(m)} />)}
+        {g.docs.map((d) => <DocCard key={d.id} d={d} />)}
+      </div>
+    </section>
+  );
+}
+
 function ManualCard({ m, f, onEdit }: { m: any; f: any; onEdit: () => void }) {
-  const item = useItem(m);
   const first = String(m.summary || '').replace(/[#*_`>[\]]/g, '').split('\n').find((l) => l.trim()) || '';
   return (
     <div className="card" style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
@@ -176,23 +198,10 @@ function ManualCard({ m, f, onEdit }: { m: any; f: any; onEdit: () => void }) {
       </div>
       <div className="row wrap" style={{ gap: 6 }}>
         <StatusBadge f={f} />
-        {item && <span className="badge"><Link2 size={11} /> {item.name}</span>}
         {!m.summary && f?.status === 'ready' && <span className="badge">No summary yet</span>}
       </div>
       {first && <div className="small muted" style={{ display: '-webkit-box', WebkitLineClamp: 3, WebkitBoxOrient: 'vertical', overflow: 'hidden' }}>{first}</div>}
     </div>
-  );
-}
-
-/** Choose the equipment record a manual belongs to, from the collection picked above. */
-function ItemPicker({ draft, set }: { draft: any; set: (k: string, v: any) => void }) {
-  const rows = useStore((s) => (draft.item_collection ? s.data[draft.item_collection] || [] : []));
-  if (!draft.item_collection) return <div className="small muted">Pick what kind of equipment it is first.</div>;
-  return (
-    <select className="select" value={draft.item_id ?? ''} onChange={(e) => set('item_id', e.target.value ? Number(e.target.value) : null)}>
-      <option value="">—</option>
-      {rows.map((r: any) => <option key={r.id} value={r.id}>{r.name}</option>)}
-    </select>
   );
 }
 
@@ -229,6 +238,8 @@ export function ManualDetail() {
   const files = useManualFiles();
   const f = m?.file_id ? files[m.file_id] : null;
   const item = useItem(m);
+  const groups = useEquipmentGroups();
+  const group = m ? groupOf(groups, 'manuals', m.id) : null;
   const [params, setParams] = useSearchParams();
   const page = Math.max(1, Number(params.get('page')) || 1);
   const go = (p: number) => setParams(p > 1 ? { page: String(p) } : {}, { replace: true });
@@ -244,7 +255,7 @@ export function ManualDetail() {
   const reindex = async () => { try { await api(`/manuals/${m.id}/reindex`, { body: {} }); refresh(['manuals']); } catch (e) { toastError(e); } };
   return (
     <div className="page">
-      <PageHead back={{ to: '/manuals', label: 'Manuals' }} title={m.name}
+      <PageHead back={{ to: '/manuals', label: 'Manuals & warranties' }} title={m.name}
         sub={<>{[m.brand, m.model].filter(Boolean).join(' · ')}{item && <>{m.brand || m.model ? ' · ' : ''}for <strong>{item.name}</strong> ({ITEM_LABEL[m.item_collection] || m.item_collection})</>}</>}
         actions={<>
           <button className="btn" onClick={() => setAiOpen(true)} disabled={!ready} title="Ask the assistant about this manual"><Sparkles size={16} /> Ask</button>
@@ -280,6 +291,7 @@ export function ManualDetail() {
             </div>
           )}
           <Contents m={m} f={f} page={page} go={go} />
+          {group && <DocsPanel docs={group.docs} link={group.link} />}
           {m.source_url && /^https?:\/\//.test(m.source_url) && <a className="tiny muted ellipsis" href={m.source_url} target="_blank" rel="noreferrer noopener">Source: {m.source_url}</a>}
         </div>
         <div style={{ minWidth: 0 }}>

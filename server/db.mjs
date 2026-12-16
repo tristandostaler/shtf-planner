@@ -133,6 +133,10 @@ function migrate() {
     CREATE VIRTUAL TABLE IF NOT EXISTS manual_text USING fts5(text, file_id UNINDEXED, page UNINDEXED, tokenize = 'porter unicode61 remove_diacritics 2');
   `);
 
+  // Receipts and warranties (1.36.0) share the manuals' file store: photos, emails and text files besides PDFs.
+  const manualCols = new Set(db.prepare('PRAGMA table_info(manual_files)').all().map((r) => r.name));
+  if (!manualCols.has('mime')) db.exec("ALTER TABLE manual_files ADD COLUMN mime TEXT NOT NULL DEFAULT 'application/pdf'");
+
   // Columns added to vault_files after 1.3.0.
   const vaultCols = new Set(db.prepare('PRAGMA table_info(vault_files)').all().map((r) => r.name));
   if (!vaultCols.has('drive_folder')) db.exec('ALTER TABLE vault_files ADD COLUMN drive_folder TEXT');

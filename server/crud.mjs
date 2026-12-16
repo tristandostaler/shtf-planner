@@ -30,6 +30,7 @@ const ORDER = {
   waypoints: 'kind, name COLLATE NOCASE',
   vehicles: 'name COLLATE NOCASE',
   manuals: 'name COLLATE NOCASE',
+  equipment_docs: 'purchase_date DESC, name COLLATE NOCASE',
   reference_cards: 'sort, title COLLATE NOCASE, id',
   crisis_log: 'at DESC, id DESC',
 };

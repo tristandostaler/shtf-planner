@@ -29,6 +29,7 @@ import Customize from './pages/Customize';
 import Onboarding from './pages/Onboarding';
 import ToolsPage from './pages/Tools';
 import Manuals, { ManualDetail } from './pages/Manuals';
+import { EquipmentDocDetail } from './pages/EquipmentDocs';
 // The map viewer (MapLibre) is large: load it only when the Maps page opens.
 const MapsPage = lazy(() => import('./pages/Maps'));
 
@@ -45,7 +46,7 @@ export const NAV = [
     { to: '/lists', label: 'Lists & kits', icon: ListChecks },
     { to: '/documents', label: 'Documents', icon: FileText },
     { to: '/vault', label: 'Document vault', icon: VaultIcon },
-    { to: '/manuals', label: 'Manuals', icon: BookOpen },
+    { to: '/manuals', label: 'Manuals & warranties', icon: BookOpen },
     { to: '/power', label: 'Power & batteries', icon: BatteryCharging },
     { to: '/cash', label: 'Cash', icon: Banknote },
     { to: '/shopping', label: 'Shopping', icon: ShoppingCart },
@@ -91,6 +92,7 @@ export const ROUTE_FOR: Record<string, (id?: number | null, extra?: { pdf_page?:
   cash: () => '/cash', comms: () => '/comms', tasks: () => '/tasks', skills: () => '/skills', shopping: () => '/shopping', binder: () => '/binder',
   settings: () => '/settings', history: () => '/history', customize: () => '/customize', tools: () => '/tools', maps: () => '/maps',
   manuals: () => '/manuals', manual: (id, extra) => (id ? `/manuals/${id}${extra?.pdf_page ? `?page=${extra.pdf_page}` : ''}` : '/manuals'),
+  equipment_doc: (id) => (id ? `/manuals/doc/${id}` : '/manuals'),
 };
 
 function useTheme() {
@@ -195,6 +197,7 @@ function Shell() {
           <Route path="/tools" element={<ToolsPage />} />
           <Route path="/manuals" element={<Manuals />} />
           <Route path="/manuals/:id" element={<ManualDetail />} />
+          <Route path="/manuals/doc/:id" element={<EquipmentDocDetail />} />
           <Route path="/maps" element={<Suspense fallback={<div className="page"><div className="card muted">Loading maps…</div></div>}><MapsPage /></Suspense>} />
           <Route path="/more" element={<More />} />
           <Route path="*" element={<Dashboard />} />

@@ -38,7 +38,8 @@ const SUGGESTIONS: Record<string, string[]> = {
   List: ['What is missing from this list for my household?', 'Check off everything critical on this list that I already have in supplies.', 'Split this list into two kits for two people.'],
   Scenario: ['What should I do first for this scenario?', 'Add steps specific to my location to this plan.', 'Create a go-bag checklist linked to this scenario.'],
   Documents: ['Mark passports, licenses and insurance cards as printed and in the go-bag.', 'Which documents am I missing for kids and pets?'],
-  Manuals: ['Find the user manuals for my generator, power stations and other gear.', 'Which of my equipment has no manual yet?', 'Add maintenance tasks from my manuals\' schedules.'],
+  Manuals: ['Find the user manuals for my generator, power stations and other gear.', 'Which of my equipment is still under warranty?', 'Add maintenance tasks from my manuals\' schedules.'],
+  Doc: ['Read this and fill in the purchase and warranty details.', 'Is this still under warranty, and how do I make a claim?', 'Link this to the right equipment in my plan.'],
   Manual: ['Summarize this manual and build its table of contents.', 'What maintenance does this need, and how often?', 'What are the most important safety warnings?'],
 };
 
@@ -216,7 +217,7 @@ export function Assistant({ onClose, onNavigate }: { onClose: () => void; onNavi
   // Creating a chat (or reopening it) reloads history mid-stream, which already holds the message being answered.
   const turns = useMemo(() => toTurns(liveFrom == null ? msgs : msgs.filter((m) => m.id <= liveFrom)), [msgs, liveFrom]);
   const ctx = getPageContext();
-  const sugKey = ctx.startsWith('Supplies') ? 'Supplies' : ctx.startsWith('List "') ? 'List' : ctx.startsWith('Scenario "') ? 'Scenario' : ctx.startsWith('Documents') ? 'Documents' : ctx.startsWith('Manual "') ? 'Manual' : ctx.startsWith('Manuals') ? 'Manuals' : 'default';
+  const sugKey = ctx.startsWith('Supplies') ? 'Supplies' : ctx.startsWith('List "') ? 'List' : ctx.startsWith('Scenario "') ? 'Scenario' : ctx.startsWith('Documents') ? 'Documents' : ctx.startsWith('Manual "') ? 'Manual' : ctx.startsWith('Receipt or warranty "') ? 'Doc' : ctx.startsWith('Manuals') ? 'Manuals' : 'default';
   // Links the assistant writes to pages of the app (e.g. a manual page) open in place instead of reloading the app.
   const openInternal = (e: React.MouseEvent) => {
     const a = (e.target as HTMLElement).closest?.('a');
