@@ -148,3 +148,55 @@ test('files a receipt uses are kept when pruning; unused ones go', async () => {
   assert.equal(manuals.getFile(unused.file.id), undefined);
   assert.equal(existsSync(join(manuals.MANUALS_DIR, `${unused.file.id}.bin`)), false);
 });
+
+test('a PDF attached in the chat can become a manual or a receipt', async () => {
+  const agent = await import('../server/ai/agent.mjs');
+  const g = db.getDb();
+  const chat = Number(g.prepare("INSERT INTO chats(title) VALUES ('pdf')").run().lastInsertRowid);
+  const doc = new jsPDF();
+  doc.text('Stove manual. Clean the burner monthly.', 10, 10);
+  const pdf = Buffer.from(doc.output('arraybuffer'));
+  const { file, indexing } = manuals.saveBuffer(pdf, { name: 'Coleman_stove.pdf' });
+  await indexing;
+  // A scan arrives without text but with its file; a file that is not a PDF is ignored.
+  const [withFile, scan, textOnly] = agent.storeDocuments(chat, [
+    { name: 'Coleman_stove.pdf', text: 'Stove manual', file_id: file.id },
+    { name: 'scan.pdf', text: '', file_id: file.id },
+    { name: 'notes.txt', text: 'hello', file_id: 999999 },
+  ]);
+  assert.equal(withFile.file_id, file.id);
+  assert.equal(scan.chars, agent.NO_TEXT.length);
+  assert.equal(textOnly.file_id, undefined);
+  assert.throws(() => agent.storeDocuments(chat, [{ name: 'empty.pdf', text: '' }]), /no readable text/);
+
+  const r = await tools.runTool('save_attached_document', { id: withFile.id, as: 'manual', fields: { brand: 'Coleman', file_id: 1 } }, ctx({ chatId: chat }));
+  assert.equal(r.result.saved, true);
+  const m = crud.get('manuals', r.result.manual_id);
+  assert.equal(m.name, 'Coleman stove');
+  assert.equal(m.brand, 'Coleman');
+  assert.equal(m.file_id, file.id);
+  const again = await tools.runTool('save_attached_document', { id: scan.id, as: 'manual' }, ctx({ chatId: chat }));
+  assert.equal(again.result.already_saved, true);
+
+  const rec = await tools.runTool('save_attached_document', { id: withFile.id, as: 'equipment_doc', fields: { kind: 'Warranty' } }, ctx({ chatId: chat }));
+  assert.equal(crud.get('equipment_docs', rec.result.doc_id).name, 'Warranty: Coleman stove');
+  assert.match((await tools.runTool('save_attached_document', { id: textOnly.id, as: 'manual' }, ctx({ chatId: chat }))).result.error, /Only the text/);
+  const other = Number(g.prepare("INSERT INTO chats(title) VALUES ('other')").run().lastInsertRowid);
+  await assert.rejects(tools.runTool('save_attached_document', { id: withFile.id, as: 'manual' }, ctx({ chatId: other })), /No attached document/);
+});
+
+test('pruning keeps PDFs attached in a chat, and drops them with the chat', async () => {
+  const g = db.getDb();
+  const chat = Number(g.prepare("INSERT INTO chats(title) VALUES ('keep')").run().lastInsertRowid);
+  const doc = new jsPDF();
+  doc.text('Only in a chat', 10, 10);
+  const { file, indexing } = manuals.saveBuffer(Buffer.from(doc.output('arraybuffer')), { name: 'chat-only.pdf' });
+  await indexing;
+  g.prepare('INSERT INTO chat_documents(chat_id, name, text, file_id) VALUES (?, ?, ?, ?)').run(chat, 'chat-only.pdf', 'x', file.id);
+  g.prepare(`UPDATE manual_files SET created_at = '2000-01-01T00:00:00.000Z' WHERE id = ?`).run(file.id);
+  manuals.pruneFiles();
+  assert.ok(manuals.getFile(file.id));
+  g.prepare('DELETE FROM chats WHERE id = ?').run(chat);
+  manuals.pruneFiles();
+  assert.ok(!manuals.getFile(file.id));
+});

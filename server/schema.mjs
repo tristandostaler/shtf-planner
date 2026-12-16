@@ -111,6 +111,7 @@ export const collections = {
       cost_per_unit: { type: 'number' },
       priority,
       notes: { type: 'text' },
+      photo_id: { type: 'int', appOnly: true, desc: 'Photo of the item, uploaded in the app. Set by the app: never set or change it yourself' },
     },
   },
 

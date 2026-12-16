@@ -129,6 +129,15 @@ export const TOOL_DEFS = [
       fields: { type: 'object', description: 'equipment_docs fields for the new record (name required; kind, item_collection + item_id, manual_id, purchase_date, store, price, serial_number, warranty_until…)' },
     },
   }),
+  fn('save_attached_document', 'Keep a PDF the user attached in this chat: as a user manual (as="manual", added to the Manuals page and indexed, so search_manuals and read_manual work on it) or as the file of a receipt / warranty (as="equipment_doc"; creates the record from fields, or attaches the file to doc_id). id is the attached document id. Only when the user wants it kept. Link it to the equipment (item_collection + item_id) when you know it.', {
+    properties: {
+      id: { type: 'integer', description: 'Attached document id' },
+      as: { type: 'string', enum: ['manual', 'equipment_doc'] },
+      doc_id: { type: 'integer', description: 'as=equipment_doc: attach to this existing record instead of creating one' },
+      fields: { type: 'object', description: 'Fields of the new record. Manual: name, brand, model, item_collection + item_id, notes (name defaults to the file name). Receipt / warranty: name (required), kind, item_collection + item_id, manual_id, purchase_date, store, price, serial_number, warranty_until…' },
+    },
+    required: ['id', 'as'],
+  }),
   fn('navigate', 'Open a page in the app for the user (e.g. after creating something, show it). page=manual with id opens that manual\'s PDF viewer, at pdf_page when given; page=equipment_doc with id opens a receipt or warranty.', {
     properties: {
       page: { type: 'string', enum: PAGES },
@@ -233,6 +242,8 @@ export function runTool(name, args, ctx) {
       return { result: manuals.readDoc(args.id, args.from_page, args.to_page) };
     case 'save_chat_photo':
       return saveChatPhoto(args, ctx);
+    case 'save_attached_document':
+      return saveAttachedDocument(args, ctx);
     case 'read_attached_document': {
       const d = getDb().prepare('SELECT id, name, text FROM chat_documents WHERE id = ? AND chat_id = ?').get(Number(args.id), ctx.chatId);
       if (!d) throw new Error(`No attached document with id ${args.id} in this chat`);
@@ -342,6 +353,40 @@ function saveChatPhoto(args, ctx) {
   if (!fields.name) throw new Error('fields.name is required for a new record (or give doc_id)');
   const row = crud.create('equipment_docs', { ...fields, file_id: file.id }, ctx);
   return { result: { saved: true, doc_id: row.id, name: row.name }, mutated: ['equipment_docs'] };
+}
+
+const MANUAL_FIELDS = ['name', 'brand', 'model', 'item_collection', 'item_id', 'notes'];
+
+/**
+ * Turns a PDF attached in a chat (ctx.chatId) into a manual, or into the file of a receipt / warranty. Used by the
+ * assistant and by the chat's "Add to manuals" button (wait: false, the page shows indexing progress itself).
+ */
+export async function saveAttachedDocument(args, ctx, { wait = true } = {}) {
+  const d = getDb().prepare('SELECT id, name, file_id FROM chat_documents WHERE id = ? AND chat_id = ?').get(Number(args.id), ctx.chatId);
+  if (!d) throw Object.assign(new Error(`No attached document with id ${args.id} in this chat`), { status: 404 });
+  if (!d.file_id) return { result: { error: 'Only the text of this document was kept (it is not a PDF, or it was attached before Ready kept attached PDFs). Ask the user to upload the file on the Manuals page.' } };
+  let file;
+  try { file = manuals.filePath(d.file_id).file; } catch { return { result: { error: 'The PDF of this attachment is no longer stored. Ask the user to upload it on the Manuals page.' } }; }
+  const fields = { ...(args.fields || {}) };
+  delete fields.file_id;
+  delete fields.id;
+  const title = manuals.titleFromName(d.name);
+  if (args.as === 'equipment_doc') {
+    if (args.doc_id) {
+      const row = crud.update('equipment_docs', Number(args.doc_id), { file_id: file.id }, ctx);
+      return { result: { saved: true, doc_id: row.id, name: row.name }, mutated: ['equipment_docs'], row };
+    }
+    const row = crud.create('equipment_docs', { ...fields, name: fields.name || `${fields.kind || 'Receipt'}: ${title}`, file_id: file.id }, ctx);
+    return { result: { saved: true, doc_id: row.id, name: row.name, next: 'Read it with read_equipment_document and fill in the purchase and warranty fields.' }, mutated: ['equipment_docs'], row };
+  }
+  if (args.as !== 'manual') throw new Error('as must be "manual" or "equipment_doc"');
+  const existing = crud.list('manuals', { filter: { file_id: file.id }, limit: 1 })[0];
+  if (existing) return { result: { already_saved: true, manual_id: existing.id, name: existing.name, note: 'This PDF is already on the Manuals page. Update that record instead of adding another.' }, row: existing, duplicate: true };
+  const picked = Object.fromEntries(MANUAL_FIELDS.filter((k) => fields[k] != null && fields[k] !== '').map((k) => [k, fields[k]]));
+  const row = crud.create('manuals', { name: title, ...picked, file_id: file.id }, ctx);
+  if (!wait) return { result: { saved: true, manual_id: row.id, name: row.name }, mutated: ['manuals'], row };
+  if (file.status === 'pending' || file.status === 'indexing') await manuals.queueIndex(file.id);
+  return { result: { saved: true, ...manuals.overview(row.id), next: 'Write a summary (and a toc when there is no outline) with update_records on manuals, then tell the user.' }, mutated: ['manuals'] };
 }
 
 async function saveManualFromUrl(args, ctx) {

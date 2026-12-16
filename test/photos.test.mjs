@@ -1,4 +1,4 @@
-// Member photos: unencrypted photo storage, and keeping the assistant away from photo links.
+// Member and supply photos: unencrypted photo storage, and keeping the assistant away from photo links.
 import { test, before } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtempSync } from 'node:fs';
@@ -78,4 +78,16 @@ test('backup export and import carry photos', () => {
   db.tx(() => { d.exec('DELETE FROM photos'); photos.importPhotos([...list, { id: 99, data: Buffer.from('nope, not a picture').toString('base64') }]); });
   for (const p of list) assert.equal(Buffer.from(photos.getPhoto(p.id).data).toString('base64'), p.data);
   assert.throws(() => photos.getPhoto(99));
+});
+
+test('supply items keep a photo: pruning and backups count it, the assistant cannot set it', () => {
+  const d = db.getDb();
+  const p = photos.addPhoto(JPEG).id;
+  const item = crud.create('inventory', { name: 'Water filter', photo_id: p }, ctx());
+  d.prepare(`UPDATE photos SET created_at = '2000-01-01T00:00:00.000Z' WHERE id = ?`).run(p);
+  photos.prunePhotos();
+  assert.equal(photos.getPhoto(p).mime, 'image/jpeg');
+  assert.ok(photos.exportPhotos().some((x) => x.id === p));
+  tools.runTool('update_records', { collection: 'inventory', updates: [{ id: item.id, changes: { photo_id: null } }] }, { source: 'assistant', batch: crud.newBatch() });
+  assert.equal(crud.get('inventory', item.id).photo_id, p);
 });

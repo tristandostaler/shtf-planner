@@ -1,3 +1,4 @@
+import { BASE } from './api';
 /** Most documents the assistant takes per message (the server enforces the same limit). */
 export const MAX_DOCUMENTS = 5;
 /** Largest file we try to read, before text extraction. */
@@ -5,7 +6,8 @@ const MAX_FILE_BYTES = 25 * 1024 * 1024;
 /** Text sent per document; the server cuts at the same size. */
 const MAX_CHARS = 150_000;
 
-export type Doc = { name: string; text: string; shortened?: boolean };
+/** file_id: a PDF's file, uploaded so it can be kept as a manual or receipt later. */
+export type Doc = { name: string; text: string; shortened?: boolean; file_id?: number };
 
 const TEXT_EXT = /\.(txt|md|markdown|csv|tsv|json|xml|html?|ics|vcf|yaml|yml|log|rtf|ini|cfg|conf|tex|srt|gpx|kml)$/i;
 
@@ -108,6 +110,29 @@ export async function fileToDoc(file: File): Promise<Doc> {
   if (!text) throw new Error(`${file.name} has no text I can read${/\.pdf$/i.test(file.name) ? ' (is it a scan? Send photos of the pages instead)' : ''}`);
   const shortened = text.length > MAX_CHARS;
   return { name: file.name, text: shortened ? text.slice(0, MAX_CHARS) : text, ...(shortened ? { shortened } : {}) };
+}
+
+const isPdfFile = (f: File) => f.type === 'application/pdf' || /\.pdf$/i.test(f.name);
+
+/** Uploads a PDF attached in the chat to the server's manual store; returns its file id. */
+async function uploadChatPdf(file: File): Promise<number> {
+  const res = await fetch(`${BASE}/api/chats/files`, { method: 'POST', credentials: 'same-origin', headers: { 'content-type': 'application/pdf', 'x-file-name': encodeURIComponent(file.name) }, body: file });
+  const data = await res.json().catch(() => null);
+  if (!res.ok) throw new Error(data?.error || `Upload failed (${res.status})`);
+  return data.file_id;
+}
+
+/**
+ * A file attached in the chat, ready to send: its text, and for a PDF also the file itself, kept on the server so it
+ * can become a manual or receipt. A PDF without readable text (a scan) is still attached when its upload worked.
+ */
+export async function attachDocument(file: File): Promise<Doc> {
+  if (!isPdfFile(file)) return fileToDoc(file);
+  const [text, up] = await Promise.allSettled([fileToDoc(file), uploadChatPdf(file)]);
+  const file_id = up.status === 'fulfilled' ? up.value : undefined;
+  if (text.status === 'fulfilled') return { ...text.value, ...(file_id ? { file_id } : {}) };
+  if (file_id) return { name: file.name, text: '', file_id };
+  throw text.reason;
 }
 
 export const formatChars = (n: number) => (n >= 1000 ? `${Math.round(n / 1000)}k characters` : `${n} characters`);

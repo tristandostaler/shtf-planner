@@ -393,12 +393,16 @@ export function docText(docId) {
 
 // ---------- housekeeping ----------
 
-/** Removes files no manual, receipt or warranty uses and the activity log does not mention, once they are a day old. */
+/**
+ * Removes files no manual, receipt or warranty uses, no chat attachment keeps and the activity log does not mention,
+ * once they are a day old.
+ */
 export function pruneFiles() {
   const db = getDb();
   const used = new Set([
     ...db.prepare('SELECT file_id FROM manuals WHERE file_id IS NOT NULL').all(),
     ...db.prepare('SELECT file_id FROM equipment_docs WHERE file_id IS NOT NULL').all(),
+    ...db.prepare('SELECT file_id FROM chat_documents WHERE file_id IS NOT NULL').all(),
   ].map((r) => r.file_id));
   for (const r of db.prepare(`SELECT "before" b, "after" a FROM changelog WHERE collection IN ('manuals', 'equipment_docs')`).all()) {
     for (const j of [r.b, r.a]) { const m = j && /"file_id":(\d+)/.exec(j); if (m) used.add(Number(m[1])); }

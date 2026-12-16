@@ -96,7 +96,7 @@ export function applyCustomizations() {
 export function defaultable(c, k) {
   const def = collections[c];
   const f = def?.fields[k];
-  return !!f && k !== 'sort' && f.type !== 'json' && def.parent?.field !== k && c !== 'custom_templates';
+  return !!f && !f.appOnly && k !== 'sort' && f.type !== 'json' && def.parent?.field !== k && c !== 'custom_templates';
 }
 
 crud.bus.on('change', (e) => { if (e.collections?.includes('settings')) applyCustomizations(); });

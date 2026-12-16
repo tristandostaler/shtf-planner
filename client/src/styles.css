@@ -615,3 +615,20 @@ body.map-full-open { overflow: hidden; }
 mark { background: color-mix(in srgb, var(--accent) 35%, transparent); color: inherit; border-radius: 2px; padding: 0 1px; }
 .hit-row { align-items: flex-start; padding: 8px 14px; }
 .hit-row:first-child { border-top: 0; }
+
+/* Manuals & warranties: one folded row per piece of equipment */
+.equip-group { border-top: 1px solid var(--border); scroll-margin-top: 12px; }
+.equip-group:first-child { border-top: 0; }
+.equip-head { display: flex; align-items: center; gap: 8px; padding: 0 14px 0 0; }
+.equip-toggle { display: flex; align-items: center; gap: 10px; flex: 1; min-width: 0; padding: 10px 0 10px 14px; border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.equip-toggle:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; border-radius: 6px; }
+.equip-head:hover { background: color-mix(in oklab, var(--surface-2) 60%, transparent); }
+.equip-toggle .chev { flex-shrink: 0; color: var(--muted); transition: transform .15s; }
+.equip-group.open .chev { transform: rotate(90deg); }
+.equip-group.open > .equip-head { background: var(--surface-2); }
+.equip-body { padding: 12px 14px 14px; background: var(--surface-2); }
+
+/* Photos of supply items */
+.member-photo.item { max-height: 260px; }
+.photo-box.item { min-height: 110px; }
+.thumb { display: block; flex-shrink: 0; object-fit: cover; border-radius: 8px; background: var(--surface-3); }

@@ -11,6 +11,7 @@ import { applyCustomizations, choicesMeta, editChoices, setDefaults, COUNTS } fr
 import { addShortfallsToShopping } from './shopping.mjs';
 import * as ds from './deepseek/auth.mjs';
 import { runTurn, chatMessagesForClient, storeImages, storeDocuments, suggestFields } from './ai/agent.mjs';
+import { saveAttachedDocument } from './ai/tools.mjs';
 import * as vault from './vault.mjs';
 import * as photos from './photos.mjs';
 import * as gdrive from './gdrive.mjs';
@@ -49,7 +50,7 @@ const app = express();
 app.disable('x-powered-by');
 // Vault uploads are streamed (below), so their bodies must not be parsed here, even when the file is JSON.
 const jsonBody = express.json({ limit: '20mb' });
-const rawBody = (req) => (req.method === 'POST' && (req.path === '/api/vault/files' || req.path === '/api/photos' || req.path === '/api/maps' || req.path === '/api/manuals' || req.path === '/api/manuals/docs' || req.path === '/api/snapshot/pdf')) || (req.method === 'PUT' && req.path.startsWith('/api/maps/uploads/'));
+const rawBody = (req) => (req.method === 'POST' && (req.path === '/api/vault/files' || req.path === '/api/photos' || req.path === '/api/maps' || req.path === '/api/manuals' || req.path === '/api/manuals/docs' || req.path === '/api/chats/files' || req.path === '/api/snapshot/pdf')) || (req.method === 'PUT' && req.path.startsWith('/api/maps/uploads/'));
 app.use((req, res, next) => (rawBody(req) ? next() : jsonBody(req, res, next)));
 app.use((req, res, next) => {
   if (viaIngress(req) && normIp(req.socket.remoteAddress) !== INGRESS_PROXY_IP) return res.status(403).type('text').send('Forbidden');
@@ -258,7 +259,7 @@ app.post('/api/reset', wrap(() => {
   return { ok: true };
 }));
 
-// ---------------- member photos ----------------
+// ---------------- photos (members, supplies) ----------------
 // Photos anyone using Ready may see. The body is the raw image; private photos go to the vault instead.
 app.post('/api/photos', express.raw({ type: () => true, limit: photos.MAX_PHOTO_BYTES }), wrap((req) => photos.addPhoto(req.body)));
 app.get('/api/photos/:id', wrap((req, res) => {
@@ -548,6 +549,21 @@ app.get('/api/chats/:id/images/:imageId', (req, res) => {
   res.type(img.mime).send(Buffer.from(img.data));
 });
 app.delete('/api/chats/:id', wrap((req) => { getDb().prepare('DELETE FROM chats WHERE id = ?').run(Number(req.params.id)); return { ok: true }; }));
+
+// A PDF attached in the chat: the browser uploads the file here before sending the message (with its text), so the
+// assistant or the user can keep it as a manual or receipt later. Stored like a manual's file; pruned if never sent.
+app.post('/api/chats/files', wrap(async (req) => {
+  let name = 'document.pdf';
+  try { name = decodeURIComponent(req.get('x-file-name') || name); } catch {}
+  try { const { file } = await manuals.saveStream(req, { name, declared: Number(req.get('content-length') || 0) }); return { file_id: file.id }; } catch (e) { req.resume(); throw e; }
+}));
+// "Add to manuals" on a PDF in the chat.
+app.post('/api/chats/:id/documents/:docId/manual', wrap(async (req) => {
+  const ctx = { ...userCtx(req), chatId: Number(req.params.id) };
+  const r = await saveAttachedDocument({ id: req.params.docId, as: 'manual' }, ctx, { wait: false });
+  if (r.result.error) throw Object.assign(new Error(r.result.error), { status: 400 });
+  return { manual: r.row, duplicate: !!r.duplicate, ...(r.duplicate ? {} : { batch: ctx.batch }) };
+}));
 
 const running = new Map();
 app.post('/api/chats/:id/messages', async (req, res) => {

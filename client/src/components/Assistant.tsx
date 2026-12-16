@@ -2,12 +2,12 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { marked } from 'marked';
 import DOMPurify from 'dompurify';
 import { useNavigate } from 'react-router-dom';
-import { X, Plus, Send, Square, Sparkles, Undo2, Check, Loader2, AlertTriangle, ChevronDown, History, Trash2, Brain, Camera, Paperclip, FileText, Globe, QrCode } from 'lucide-react';
+import { X, Plus, Send, Square, Sparkles, Undo2, Check, Loader2, AlertTriangle, ChevronDown, History, Trash2, Brain, Camera, Paperclip, FileText, Globe, QrCode, BookOpen } from 'lucide-react';
 import { api, BASE } from '../lib/api';
 import { photosToDataUrls, MAX_PHOTOS } from '../lib/photos';
 import { decodeQr, qrLabel } from '../lib/qr';
-import { fileToDoc, isDocument, isImage, DOCUMENT_ACCEPT, MAX_DOCUMENTS, type Doc } from '../lib/documents';
-import { undo, useSettings } from '../lib/store';
+import { attachDocument, isDocument, isImage, DOCUMENT_ACCEPT, MAX_DOCUMENTS, type Doc } from '../lib/documents';
+import { undo, useSettings, refresh } from '../lib/store';
 import { useSessions, useActive, setActive, setChatHandlers, loadChat, forget, stopChat, unqueue, submit, isBusy, type Msg } from '../lib/chats';
 import { toast, toastError } from './ui';
 import { DeepSeekCard, useAiStatus } from '../pages/Settings';
@@ -57,7 +57,17 @@ function Photos({ srcs, onRemove }: { srcs: string[]; onRemove?: (i: number) => 
   );
 }
 
-function Docs({ docs, onRemove }: { docs: { name: string; shortened?: boolean }[]; onRemove?: (i: number) => void }) {
+/** Makes a PDF attached in this chat a manual (the user's own button, without asking the assistant). */
+async function addToManuals(chatId: number, d: { id: number; name: string }, go: (id: number) => void) {
+  try {
+    const r = await api(`/chats/${chatId}/documents/${d.id}/manual`, { body: {} });
+    await refresh(['manuals']);
+    toast(r.duplicate ? `${d.name} is already in your manuals` : `Added ${r.manual.name} to your manuals`, r.batch ? { batch: r.batch } : undefined);
+    go(r.manual.id);
+  } catch (e) { toastError(e); }
+}
+
+function Docs({ docs, onRemove, chatId, onOpenManual }: { docs: { id?: number; name: string; shortened?: boolean; file_id?: number }[]; onRemove?: (i: number) => void; chatId?: number | null; onOpenManual?: (id: number) => void }) {
   if (!docs.length) return null;
   return (
     <div className="doc-strip">
@@ -67,6 +77,7 @@ function Docs({ docs, onRemove }: { docs: { name: string; shortened?: boolean }[
           <span className="ellipsis">{d.name}</span>
           {d.shortened && <span className="muted">· shortened</span>}
           {onRemove && <button type="button" className="doc-remove" onClick={() => onRemove(i)} aria-label={`Remove ${d.name}`}><X size={12} /></button>}
+          {chatId && d.id && d.file_id && onOpenManual && <button type="button" className="doc-remove" onClick={() => addToManuals(chatId, d as any, onOpenManual)} aria-label={`Add ${d.name} to manuals`} title="Add to manuals"><BookOpen size={12} /></button>}
         </span>
       ))}
     </div>
@@ -177,7 +188,8 @@ export function Assistant({ onClose, onNavigate }: { onClose: () => void; onNavi
     if (room <= 0) { toast(`Up to ${MAX_DOCUMENTS} documents per message`); return; }
     setReadingPhotos(true);
     const got: Doc[] = [];
-    for (const f of dd.slice(0, room)) { try { got.push(await fileToDoc(f)); } catch (e) { toastError(e); } }
+    for (const f of dd.slice(0, room)) { try { got.push(await attachDocument(f)); } catch (e) { toastError(e); } }
+    if (got.some((d) => d.file_id && !d.text)) toast('A PDF has no readable text (a scan?): I cannot read it, but I can keep it as a manual or receipt');
     if (got.some((d) => d.shortened)) toast('A long document was shortened; I can only read the first part');
     setDocs((p) => [...p, ...got].slice(0, MAX_DOCUMENTS));
     setReadingPhotos(false);
@@ -285,7 +297,7 @@ export function Assistant({ onClose, onNavigate }: { onClose: () => void; onNavi
           const content = texts.map((p) => p.content).filter(Boolean).join('\n\n');
           return (
             <div key={t.user.id} className="col" style={{ gap: 10 }}>
-              <div className="msg user"><Photos srcs={(t.user.meta?.images || []).map((id: number) => `${BASE}/api/chats/${chatId}/images/${id}`)} /><Docs docs={t.user.meta?.documentInfo || []} />{t.user.content}</div>
+              <div className="msg user"><Photos srcs={(t.user.meta?.images || []).map((id: number) => `${BASE}/api/chats/${chatId}/images/${id}`)} /><Docs docs={t.user.meta?.documentInfo || []} chatId={chatId} onOpenManual={(id) => onNavigate('manual', id)} />{t.user.content}</div>
               <div className="msg assistant">
                 <Reasoning text={reasoning} />
                 {tools.length > 0 && <div style={{ marginBottom: 6 }}>{tools.map((p) => <ToolChip key={p.id} t={{ label: p.meta?.label || 'Tool', status: p.meta?.error ? 'error' : 'done', error: p.meta?.error, summary: p.meta?.summary }} />)}</div>}

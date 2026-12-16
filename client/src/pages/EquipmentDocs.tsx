@@ -9,7 +9,7 @@ import { RecordForm } from '../components/RecordForm';
 import { PdfViewer } from '../components/PdfViewer';
 import { photoToDataUrl } from '../lib/photos';
 import { fmtMoney } from '../lib/format';
-import { ITEM_LABEL, groupOf, useEquipmentGroups, warrantyBadge, type Link as DocLink } from '../lib/equipment';
+import { ITEM_LABEL, groupOf, itemHref, useEquipmentGroups, warrantyBadge, type Link as DocLink } from '../lib/equipment';
 import { askAssistant, usePageContext } from '../App';
 
 const FIELDS = ['name', 'kind', 'item_collection', 'item_id', 'manual_id', 'purchase_date', 'store', 'price', 'order_number', 'serial_number', 'warranty_provider', 'warranty_until', 'coverage', 'claim_contact', 'details', 'notes'];
@@ -123,9 +123,12 @@ export function DocsPanel({ docs, link }: { docs: any[]; link: DocLink }) {
   );
 }
 
+/** Shared empty list: a store selector must not return a new array on every call, or React re-renders forever. */
+const NO_ROWS: any[] = [];
+
 /** Choose the equipment record from the collection picked above. */
 export function ItemPicker({ draft, set }: { draft: any; set: (k: string, v: any) => void }) {
-  const rows = useStore((s) => (draft.item_collection ? s.data[draft.item_collection] || [] : []));
+  const rows = useStore((s) => (draft.item_collection ? s.data[draft.item_collection] : null)) || NO_ROWS;
   if (!draft.item_collection) return <div className="small muted">Pick what kind of equipment it is first.</div>;
   return (
     <select className="select" value={draft.item_id ?? ''} onChange={(e) => set('item_id', e.target.value ? Number(e.target.value) : null)}>
@@ -237,7 +240,7 @@ export function EquipmentDocDetail() {
 
           <div className="card col" style={{ gap: 6 }}>
             {w && <div><span className={`badge ${w.cls}`}>{w.text}</span></div>}
-            <Field label="Equipment">{g?.item ? <>{g.item.name} <span className="muted">({ITEM_LABEL[d.item_collection] || g.kind})</span></> : g && g.key !== 'none' ? g.title : <span className="muted">Not linked: edit to choose it, so it shows with its manual</span>}</Field>
+            <Field label="Equipment">{g?.item ? <>{(() => { const go = itemHref(g); return go ? <Link to={go.to} style={{ color: 'var(--accent)' }} title={`Open in ${go.label}`}>{g.item.name}</Link> : g.item.name; })()} <span className="muted">({ITEM_LABEL[d.item_collection] || g.kind})</span></> : g && g.key !== 'none' ? g.title : <span className="muted">Not linked: edit to choose it, so it shows with its manual</span>}</Field>
             <Field label="Purchased">{[d.purchase_date, d.store].filter(Boolean).join(' · ')}</Field>
             <Field label="Price">{d.price != null ? fmtMoney(d.price, settings.currency) : null}</Field>
             <Field label="Order number">{d.order_number}</Field>

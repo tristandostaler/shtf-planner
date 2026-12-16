@@ -1,9 +1,13 @@
-// Photos of household members that anyone using Ready may see (unencrypted). Photos the household wants kept
-// private go into the vault instead (members.photo_vault_id) and are handled by vault.mjs.
+// Photos of household members and of supplies that anyone using Ready may see (unencrypted). Member photos the
+// household wants kept private go into the vault instead (members.photo_vault_id) and are handled by vault.mjs.
 //
-// A photo row is never changed, only added: members.photo_id points at one. A photo stays while a member uses it
+// A photo row is never changed, only added: a record's photo_id points at one. A photo stays while a record uses it
 // or the activity log mentions it (so undo can bring it back); prunePhotos() removes the rest.
 import { getDb } from './db.mjs';
+
+/** Collections whose records can have a photo_id. */
+export const PHOTO_COLLECTIONS = ['members', 'inventory'];
+const usedIds = () => PHOTO_COLLECTIONS.map((c) => `SELECT photo_id FROM ${c} WHERE photo_id IS NOT NULL`).join(' UNION ');
 
 export const MAX_PHOTO_BYTES = 15 * 1024 * 1024;
 
@@ -34,11 +38,11 @@ export function getPhoto(id) {
   return r;
 }
 
-/** Removes photos no member uses and the activity log does not mention, once they are a day old. */
+/** Removes photos no record uses and the activity log does not mention, once they are a day old. */
 export function prunePhotos() {
   const db = getDb();
-  const used = new Set(db.prepare('SELECT photo_id FROM members WHERE photo_id IS NOT NULL').all().map((r) => r.photo_id));
-  for (const r of db.prepare(`SELECT "before" b, "after" a FROM changelog WHERE collection = 'members'`).all()) {
+  const used = new Set(db.prepare(usedIds()).all().map((r) => r.photo_id));
+  for (const r of db.prepare(`SELECT "before" b, "after" a FROM changelog WHERE collection IN (${PHOTO_COLLECTIONS.map(() => '?').join(', ')})`).all(...PHOTO_COLLECTIONS)) {
     for (const j of [r.b, r.a]) { const m = j && /"photo_id":(\d+)/.exec(j); if (m) used.add(Number(m[1])); }
   }
   const old = db.prepare(`SELECT id FROM photos WHERE created_at < strftime('%Y-%m-%dT%H:%M:%fZ','now','-1 day')`).all();
@@ -48,9 +52,9 @@ export function prunePhotos() {
   return n;
 }
 
-/** Photos used by members, for the backup file: [{ id, mime, data (base64) }]. */
+/** Photos in use, for the backup file: [{ id, mime, data (base64) }]. */
 export function exportPhotos() {
-  return getDb().prepare('SELECT p.id, p.mime, p.data FROM photos p WHERE p.id IN (SELECT photo_id FROM members WHERE photo_id IS NOT NULL)').all()
+  return getDb().prepare(`SELECT p.id, p.mime, p.data FROM photos p WHERE p.id IN (${usedIds()})`).all()
     .map((r) => ({ id: r.id, mime: r.mime, data: Buffer.from(r.data).toString('base64') }));
 }
 

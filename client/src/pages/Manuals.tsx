@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { marked } from 'marked';
 import DOMPurify from 'dompurify';
-import { BookOpen, Upload, QrCode, Sparkles, Search, Pencil, ExternalLink, Download, Loader2, AlertTriangle, RefreshCw, FileText } from 'lucide-react';
+import { BookOpen, Upload, QrCode, Sparkles, Search, Pencil, ExternalLink, Download, Loader2, AlertTriangle, RefreshCw, FileText, ChevronRight, ArrowUpRight } from 'lucide-react';
 import { useRows, useManualFiles, useStore, refresh } from '../lib/store';
 import { api, BASE } from '../lib/api';
 import { PageHead, Empty, toast, toastError } from '../components/ui';
@@ -10,7 +10,7 @@ import { RecordForm } from '../components/RecordForm';
 import { PdfViewer } from '../components/PdfViewer';
 import { decodeQr } from '../lib/qr';
 import { askAssistant, setAiOpen, usePageContext } from '../App';
-import { ITEM_LABEL, groupOf, groupWarranty, useEquipmentGroups, type Group } from '../lib/equipment';
+import { ITEM_LABEL, groupOf, groupWarranty, itemHref, useEquipmentGroups, type Group } from '../lib/equipment';
 import { DocCard, DocsPanel, DocUploadButton, ItemPicker } from './EquipmentDocs';
 
 const FIELDS = ['name', 'brand', 'model', 'item_collection', 'item_id', 'source_url', 'summary', 'notes'];
@@ -128,6 +128,16 @@ export default function Manuals() {
   const nav = useNavigate();
   const [q, setQ] = useState('');
   const [edit, setEdit] = useState<any>(null);
+  const [params] = useSearchParams();
+  const target = params.get('open');
+  // Groups start folded; a link from elsewhere (?open=<group key>) unfolds its group, and a lone group is always open.
+  const [open, setOpen] = useState<Set<string>>(() => new Set(target ? [target] : []));
+  const toggle = (k: string) => setOpen((o) => { const n = new Set(o); n.has(k) ? n.delete(k) : n.add(k); return n; });
+  useEffect(() => {
+    if (!target) return;
+    setOpen((o) => new Set(o).add(target));
+    requestAnimationFrame(() => document.getElementById(`group-${target}`)?.scrollIntoView({ block: 'start', behavior: 'smooth' }));
+  }, [target, groups.length > 0]);
   const qr = useQrScan();
   usePageContext(`Manuals (${rows.length} manuals, ${docs.length} receipts & warranties)`);
   const openDoc = (d: any[]) => { if (d.length === 1) nav(`/manuals/doc/${d[0].id}`); };
@@ -157,8 +167,8 @@ export default function Manuals() {
           text="Upload the PDF manuals of your generator, power station, radios, water filter or stove, scan the QR code on the device, or let the assistant find them online for the equipment in your plan. Keep their receipts and warranty papers here too: a photo, a PDF or a saved email."
           action={<UploadButton primary label="Upload a manual" onDone={(m) => { if (m.length === 1) nav(`/manuals/${m[0].id}`); }} />} />
       ) : (
-        <div className="col" style={{ gap: 22 }}>
-          {groups.map((g) => <GroupSection key={g.key} g={g} files={files} onEdit={setEdit} onDoc={openDoc} />)}
+        <div className="card flush equip-list">
+          {groups.map((g) => <GroupSection key={g.key} g={g} files={files} open={groups.length === 1 || open.has(g.key)} onToggle={() => toggle(g.key)} onEdit={setEdit} onDoc={openDoc} />)}
         </div>
       )}
       {edit && <ManualForm record={edit} onClose={() => setEdit(null)} />}
@@ -166,20 +176,31 @@ export default function Manuals() {
   );
 }
 
-/** One piece of equipment: its manuals, receipts and warranties. */
-function GroupSection({ g, files, onEdit, onDoc }: { g: Group; files: Record<number, any>; onEdit: (m: any) => void; onDoc: (d: any[]) => void }) {
+/** One piece of equipment: a one-line summary that unfolds to its manuals, receipts and warranties. */
+function GroupSection({ g, files, open, onToggle, onEdit, onDoc }: { g: Group; files: Record<number, any>; open: boolean; onToggle: () => void; onEdit: (m: any) => void; onDoc: (d: any[]) => void }) {
   const w = groupWarranty(g);
+  const go = itemHref(g);
+  const counts = [g.manuals.length && `${g.manuals.length} manual${g.manuals.length === 1 ? '' : 's'}`, g.docs.length && `${g.docs.length} receipt${g.docs.length === 1 ? '' : 's'} & warrant${g.docs.length === 1 ? 'y' : 'ies'}`].filter(Boolean).join(' · ');
   return (
-    <section className="col" style={{ gap: 10 }}>
-      <div className="row wrap equip-head" style={{ gap: 8 }}>
-        <h2 className="grow" style={{ margin: 0, fontSize: 16 }}>{g.title}{g.kind && <span className="tiny muted" style={{ fontWeight: 400, marginLeft: 8 }}>{g.kind}</span>}</h2>
-        {w && <span className={`badge ${w.cls}`}>{w.text}</span>}
-        <DocUploadButton link={g.link} label={g.key === 'none' ? 'Add' : 'Add receipt or warranty'} small onDone={onDoc} />
+    <section id={`group-${g.key}`} className={`equip-group ${open ? 'open' : ''}`}>
+      <div className="equip-head">
+        <button className="equip-toggle" onClick={onToggle} aria-expanded={open}>
+          <ChevronRight size={16} className="chev" />
+          <span className="grow" style={{ minWidth: 0 }}>
+            <span className="strong ellipsis" style={{ display: 'block' }}>{g.title}</span>
+            <span className="tiny muted">{[g.kind, counts].filter(Boolean).join(' · ')}</span>
+          </span>
+        </button>
+        {w && <span className={`badge ${w.cls} hide-mobile`}>{w.text}</span>}
+        {go && <Link className="btn sm ghost" to={go.to} title={`Open ${g.title} in ${go.label}`}><ArrowUpRight size={14} /><span className="btn-label">{go.label}</span></Link>}
+        {open && <DocUploadButton link={g.link} label={g.key === 'none' ? 'Add' : 'Add receipt or warranty'} small onDone={onDoc} />}
       </div>
-      <div className="grid auto">
-        {g.manuals.map((m) => <ManualCard key={m.id} m={m} f={m.file_id ? files[m.file_id] : null} onEdit={() => onEdit(m)} />)}
-        {g.docs.map((d) => <DocCard key={d.id} d={d} />)}
-      </div>
+      {open && (
+        <div className="grid auto equip-body">
+          {g.manuals.map((m) => <ManualCard key={m.id} m={m} f={m.file_id ? files[m.file_id] : null} onEdit={() => onEdit(m)} />)}
+          {g.docs.map((d) => <DocCard key={d.id} d={d} />)}
+        </div>
+      )}
     </section>
   );
 }
@@ -240,6 +261,7 @@ export function ManualDetail() {
   const item = useItem(m);
   const groups = useEquipmentGroups();
   const group = m ? groupOf(groups, 'manuals', m.id) : null;
+  const itemLink = group ? itemHref(group) : null;
   const [params, setParams] = useSearchParams();
   const page = Math.max(1, Number(params.get('page')) || 1);
   const go = (p: number) => setParams(p > 1 ? { page: String(p) } : {}, { replace: true });
@@ -256,7 +278,7 @@ export function ManualDetail() {
   return (
     <div className="page">
       <PageHead back={{ to: '/manuals', label: 'Manuals & warranties' }} title={m.name}
-        sub={<>{[m.brand, m.model].filter(Boolean).join(' · ')}{item && <>{m.brand || m.model ? ' · ' : ''}for <strong>{item.name}</strong> ({ITEM_LABEL[m.item_collection] || m.item_collection})</>}</>}
+        sub={<>{[m.brand, m.model].filter(Boolean).join(' · ')}{item && <>{m.brand || m.model ? ' · ' : ''}for {itemLink ? <Link to={itemLink.to} className="strong" style={{ color: 'var(--accent)' }} title={`Open in ${itemLink.label}`}>{item.name}</Link> : <strong>{item.name}</strong>} ({ITEM_LABEL[m.item_collection] || m.item_collection})</>}</>}
         actions={<>
           <button className="btn" onClick={() => setAiOpen(true)} disabled={!ready} title="Ask the assistant about this manual"><Sparkles size={16} /> Ask</button>
           <button className="btn" onClick={() => setEdit(true)}><Pencil size={16} /> Edit</button>

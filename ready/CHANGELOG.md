@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.37.0
+
+- **From a supply to its manual or warranty.** On **Supplies**, an item with a manual shows a **Manual** link, and one with receipts or warranties shows a link coloured by its warranty (green while covered, yellow in its last month). Each opens the manual or document directly, or the item's section on **Manuals & warranties** when there are several. A power station or generator that is also a supply item counts too.
+- **A tidier Manuals & warranties page.** Each piece of equipment is now one line with how many manuals, receipts and warranties it has and its warranty status. Tap it to unfold its documents.
+- **And back to the supply.** Each line on **Manuals & warranties** has a link that opens the equipment where it lives: the item on **Supplies** (also for a power station or generator listed there), otherwise **Power & batteries** or **Household**. The equipment's name on a manual or receipt page links there too.
+- **PDFs from the chat become manuals.** A PDF you attach in the assistant chat is now kept, so the assistant can save it as a manual or as a receipt / warranty when you ask, linked to the right equipment. Or tap the book icon on the attachment to add it to your manuals yourself. Scanned PDFs without text can now be attached too: the assistant can't read them, but it can keep them.
+- **Fix:** editing a manual, receipt or warranty that isn't linked to equipment yet no longer leaves a blank screen.
+- **Photos of supplies.** Add a picture to any item on **Supplies**: open it and tap **Take or choose a picture**. It shows next to the item in the list. Photos are shrunk, have their location data removed, are visible without a password, and are included in the backup.
+
 ## 1.36.0
 
 - **Receipts and warranties.** The **Manuals** page is now **Manuals & warranties** and keeps the receipts, warranty cards, extended-warranty confirmations and registrations of your equipment next to its manuals. Add one with **Add receipt or warranty**: a photo, a PDF, a saved email (`.eml`) or a text file. Each piece of equipment has its own section with its manuals, receipts and warranties, and a manual's page lists them too.

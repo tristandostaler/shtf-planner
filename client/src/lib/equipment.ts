@@ -69,3 +69,44 @@ export function groupWarranty(g: Group) {
   const best = g.docs.filter((d) => d.warranty_until).sort((a, b) => (a.warranty_until < b.warranty_until ? 1 : -1))[0];
   return best ? warrantyBadge(best) : null;
 }
+
+/**
+ * Manual and receipt / warranty groups of each Supplies item: groups of the item itself, and of a power station or
+ * generator that is that item (its inventory_id).
+ */
+export function useSupplyDocs(): Map<number, Group[]> {
+  const groups = useEquipmentGroups();
+  return useMemo(() => {
+    const out = new Map<number, Group[]>();
+    for (const g of groups) {
+      if (!g.item || (!g.manuals.length && !g.docs.length)) continue;
+      const id = g.link.item_collection === 'inventory' ? g.item.id
+        : (g.link.item_collection === 'power_stations' || g.link.item_collection === 'generators') ? (g.item as any).inventory_id : null;
+      if (!id) continue;
+      out.set(id, [...(out.get(id) || []), g]);
+    }
+    return out;
+  }, [groups]);
+}
+
+/** Where to open a group's records from elsewhere: the record itself when there is only one, else the group on the Manuals page. */
+export function groupHref(g: Group, kind: 'manuals' | 'docs') {
+  const list = kind === 'manuals' ? g.manuals : g.docs;
+  if (list.length === 1) return kind === 'manuals' ? `/manuals/${list[0].id}` : `/manuals/doc/${list[0].id}`;
+  return `/manuals?open=${encodeURIComponent(g.key)}`;
+}
+
+/**
+ * Where a group's equipment lives in the plan, for an "open it" link: a supply item opens in Supplies (so does a power
+ * station or generator that is also a supply item); other equipment opens its page.
+ */
+export function itemHref(g: Group): { to: string; label: string } | null {
+  const item: any = g.item;
+  if (!item) return null;
+  const c = g.link.item_collection;
+  if (c === 'inventory') return { to: `/supplies?edit=${item.id}`, label: 'Supplies' };
+  if ((c === 'power_stations' || c === 'generators') && item.inventory_id) return { to: `/supplies?edit=${item.inventory_id}`, label: 'Supplies' };
+  if (c === 'power_stations' || c === 'generators' || c === 'power_devices') return { to: '/power', label: 'Power & batteries' };
+  if (c === 'vehicles') return { to: '/household', label: 'Household' };
+  return null;
+}

@@ -137,6 +137,10 @@ function migrate() {
   const manualCols = new Set(db.prepare('PRAGMA table_info(manual_files)').all().map((r) => r.name));
   if (!manualCols.has('mime')) db.exec("ALTER TABLE manual_files ADD COLUMN mime TEXT NOT NULL DEFAULT 'application/pdf'");
 
+  // A PDF attached in the chat keeps its file in the manuals' store (1.37.0), so it can become a manual or a receipt.
+  const chatDocCols = new Set(db.prepare('PRAGMA table_info(chat_documents)').all().map((r) => r.name));
+  if (!chatDocCols.has('file_id')) db.exec('ALTER TABLE chat_documents ADD COLUMN file_id INTEGER');
+
   // Columns added to vault_files after 1.3.0.
   const vaultCols = new Set(db.prepare('PRAGMA table_info(vault_files)').all().map((r) => r.name));
   if (!vaultCols.has('drive_folder')) db.exec('ALTER TABLE vault_files ADD COLUMN drive_folder TEXT');

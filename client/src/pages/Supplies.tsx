@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
-import { Plus, Package, Download, Sparkles, MapPin, CalendarClock, Camera, Loader2, SlidersHorizontal } from 'lucide-react';
+import { Plus, Package, Download, Sparkles, MapPin, CalendarClock, Camera, Loader2, SlidersHorizontal, BookOpen, Receipt } from 'lucide-react';
 import { photosToDataUrls } from '../lib/photos';
 import { useRows, useSettings, useDashboard, updateRow, refresh, useMeta } from '../lib/store';
 import { api, uid } from '../lib/api';
@@ -9,8 +9,30 @@ import { RecordForm } from '../components/RecordForm';
 import { expiryBadge, fmtNum, fmtVolume, groupBy, daysUntil, fmtKcal, scoreBar } from '../lib/format';
 import { askAssistant, usePageContext, useAiOpen } from '../App';
 import { countsAs, useChoiceIcon } from '../lib/choices';
+import { ItemPhotoField, Thumb } from '../components/ItemPhoto';
+import { groupHref, groupWarranty, useSupplyDocs, type Group } from '../lib/equipment';
 
-const FIELDS = ['name', 'category', 'qty', 'unit', 'target_qty', 'calories_per_unit', 'volume_l', 'battery_type', 'location', 'expiry_date', 'purchased_date', 'cost_per_unit', 'priority', 'notes'];
+const plural = (n: number, one: string, many: string) => (n === 1 ? one : `${n} ${many}`);
+
+/** Links from a Supplies item to its manuals and to its receipts & warranties. */
+function DocBadges({ groups }: { groups?: Group[] }) {
+  if (!groups?.length) return null;
+  const stop = (e: any) => e.stopPropagation();
+  const withManuals = groups.filter((g) => g.manuals.length);
+  const withDocs = groups.filter((g) => g.docs.length);
+  const manuals = withManuals.reduce((n, g) => n + g.manuals.length, 0);
+  const docs = withDocs.flatMap((g) => g.docs);
+  const w = withDocs.map(groupWarranty).find(Boolean);
+  const hasWarranty = docs.some((d) => /warranty/i.test(d.kind || '') || d.warranty_until);
+  return (
+    <>
+      {manuals > 0 && <Link to={groupHref(withManuals[0], 'manuals')} className="badge blue" onClick={stop} title="Open the manual"><BookOpen size={11} /> {plural(manuals, 'Manual', 'manuals')}</Link>}
+      {docs.length > 0 && <Link to={groupHref(withDocs[0], 'docs')} className={`badge ${w?.cls || ''}`} onClick={stop} title={w?.text || 'Open the receipt or warranty'}><Receipt size={11} /> {docs.length === 1 ? (hasWarranty ? 'Warranty' : docs[0].kind || 'Receipt') : `${docs.length} ${hasWarranty ? 'receipts & warranties' : 'receipts'}`}</Link>}
+    </>
+  );
+}
+
+const FIELDS = ['name', 'photo_id', 'category', 'qty', 'unit', 'target_qty', 'calories_per_unit', 'volume_l', 'battery_type', 'location', 'expiry_date', 'purchased_date', 'cost_per_unit', 'priority', 'notes'];
 export const inventoryVisible = (k: string, d: any) => {
   const as = countsAs(d.category);
   if (k === 'calories_per_unit') return as === 'food' || d.category === 'Pets' || !!d.calories_per_unit;
@@ -26,6 +48,7 @@ export default function Supplies() {
   const generators = useRows('generators');
   const inPower = new Map<number, string>([...powerStations, ...generators].filter((r: any) => r.inventory_id).map((r: any) => [r.inventory_id, r.name]));
   const powerBadge = (i: any) => inPower.has(i.id) ? <Link to="/power" className="badge" onClick={(e) => e.stopPropagation()} title={`Set up on Power & batteries as ${inPower.get(i.id)}`}>⚡ On Power</Link> : null;
+  const supplyDocs = useSupplyDocs();
   const meta = useMeta();
   const icon = useChoiceIcon('inventory_category');
   const s = useSettings();
@@ -130,8 +153,9 @@ export default function Supplies() {
                 return (
                   <div key={i.id} className="item-row" onClick={() => setEdit(i)} style={{ cursor: 'pointer' }}>
                     <PrioDot p={i.priority} />
-                    <div className="grow">
-                      <div className="title ellipsis">{i.name} {powerBadge(i)}</div>
+                    <Thumb id={i.photo_id} size={40} />
+                    <div className="grow" style={{ minWidth: 0 }}>
+                      <div className="title ellipsis">{i.name} {powerBadge(i)} <DocBadges groups={supplyDocs.get(i.id)} /></div>
                       <div className="meta">
                         {i.target_qty != null && <span style={{ color: i.qty < i.target_qty ? 'var(--accent)' : 'var(--green)' }}>target {fmtNum(i.target_qty)}</span>}
                         {i.location && <span><MapPin size={11} /> {i.location}</span>}
@@ -150,7 +174,7 @@ export default function Supplies() {
                       return (
                         <tr key={i.id} className="clickable" onClick={() => setEdit(i)}>
                           <td style={{ width: 18 }}><PrioDot p={i.priority} /></td>
-                          <td><div className="strong">{i.name} {powerBadge(i)}</div>{i.notes && <div className="tiny muted ellipsis" style={{ maxWidth: 340 }}>{i.notes}</div>}</td>
+                          <td><div className="row" style={{ gap: 10 }}><Thumb id={i.photo_id} /><div style={{ minWidth: 0 }}><div className="strong">{i.name} {powerBadge(i)} <DocBadges groups={supplyDocs.get(i.id)} /></div>{i.notes && <div className="tiny muted ellipsis" style={{ maxWidth: 340 }}>{i.notes}</div>}</div></div></td>
                           <td style={{ width: 150 }} onClick={(e) => e.stopPropagation()}><Stepper value={i.qty} onChange={(v) => qtyChange(i, v)} /></td>
                           <td style={{ width: 150 }}>
                             <div className="small"><span className="num">{fmtNum(i.qty)}</span>{i.target_qty != null && <span className="muted"> / {fmtNum(i.target_qty)}</span>} <span className="muted">{i.unit}</span></div>
@@ -172,7 +196,8 @@ export default function Supplies() {
         </div>
       )}
       {edit && <RecordForm collection="inventory" record={edit.id ? edit : undefined} defaults={edit.id ? {} : edit} fields={FIELDS} visible={inventoryVisible} onClose={() => setEdit(null)}
-        hints={{ volume_l: s.units === 'imperial' ? '1 gallon = 3.785 L' : '', calories_per_unit: 'Check the label: kcal per package × packages per unit' }} />}
+        custom={{ photo_id: (draft, set) => <ItemPhotoField value={draft.photo_id} onChange={(id) => set('photo_id', id)} /> }}
+        hints={{ photo_id: 'Kept without a password, like the rest of your supplies', volume_l: s.units === 'imperial' ? '1 gallon = 3.785 L' : '', calories_per_unit: 'Check the label: kcal per package × packages per unit' }} />}
     </div>
   );
 }
