@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { Plus, Package, Download, Sparkles, MapPin, CalendarClock, Camera, Loader2, SlidersHorizontal } from 'lucide-react';
 import { photosToDataUrls } from '../lib/photos';
@@ -37,6 +37,14 @@ export default function Supplies() {
   const kind = params.get('kind') || '';
   const [q, setQ] = useState('');
   const [edit, setEdit] = useState<any>(null);
+  const editId = Number(params.get('edit')) || null;
+  useEffect(() => {
+    if (!editId) return;
+    const item = items.find((i: any) => i.id === editId);
+    if (!item) return;
+    setEdit(item);
+    const p = new URLSearchParams(params); p.delete('edit'); setParams(p, { replace: true });
+  }, [editId, items]);
   const aiOpen = useAiOpen();
   const narrowWithPanel = useMedia('(max-width: 1599px)');
   const mobile = useMedia('(max-width: 860px)') || (aiOpen && narrowWithPanel);

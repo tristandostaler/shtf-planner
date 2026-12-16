@@ -1,4 +1,6 @@
-import { ShoppingCart, Sparkles, Plus, PackageCheck } from 'lucide-react';
+import { Link } from 'react-router-dom';
+import { ShoppingCart, Sparkles, Plus, PackageCheck, ChevronRight } from 'lucide-react';
+import { shortfallHref } from '../lib/shortfalls';
 import { useRows, useDashboard, refresh, bulk, createRow } from '../lib/store';
 import { api, uid } from '../lib/api';
 import { PageHead, Empty, toast, toastError, confirmDialog } from '../components/ui';
@@ -49,10 +51,11 @@ export default function Shopping() {
           {shortfalls.length === 0 ? <p className="small muted mt-8">Nothing missing against your targets.</p> : (
             <div className="col mt-8" style={{ gap: 0 }}>
               {shortfalls.map((x: any, i: number) => (
-                <div key={i} className="row" style={{ padding: '8px 0', borderBottom: '1px solid var(--border)' }}>
+                <Link key={i} to={shortfallHref(x)} className="row shortfall-row">
                   <div className="grow"><div className="small strong">{x.name}</div><div className="tiny muted">{x.reason}</div></div>
                   <span className="num small">{fmtNum(x.qty, 1)} {x.unit}</span>
-                </div>
+                  <ChevronRight size={14} className="muted" />
+                </Link>
               ))}
             </div>
           )}

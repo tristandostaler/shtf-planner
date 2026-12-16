@@ -449,14 +449,14 @@ export function shortfalls() {
     for (const x of m.items.filter((x) => x.short > 0)) out.push({ name: `${x.name} (${m.member})`, qty: x.short, unit: x.unit, category: 'Medical', reason: `${needs.days}-day supply`, source: { collection: 'medications', id: x.id } });
   }
   const wShort = needs.water.needL - needs.water.haveL;
-  if (wShort > 0.5) out.push({ name: 'Drinking water', qty: imperial ? Math.ceil(wShort / L_PER_GAL) : Math.ceil(wShort), unit: imperial ? 'gal' : 'L', category: 'Water', reason: `${needs.days}-day goal` });
+  if (wShort > 0.5) out.push({ name: 'Drinking water', qty: imperial ? Math.ceil(wShort / L_PER_GAL) : Math.ceil(wShort), unit: imperial ? 'gal' : 'L', category: 'Water', kind: 'water', reason: `${needs.days}-day goal` });
   const fShort = needs.food.needKcal - needs.food.haveKcal;
-  if (fShort > 500) out.push({ name: 'Shelf-stable food', qty: Math.ceil(fShort / 1000) * 1000, unit: 'kcal', category: 'Food', reason: `${needs.days}-day goal (~${Math.ceil(fShort / needs.food.perDayKcal || 0)} household-days)` });
-  for (const b of needs.batteries.filter((b) => b.short > 0)) out.push({ name: `${b.type} batteries`, qty: b.short, unit: 'pcs', category: 'Batteries', reason: `${needs.days}-day device runtime` });
+  if (fShort > 500) out.push({ name: 'Shelf-stable food', qty: Math.ceil(fShort / 1000) * 1000, unit: 'kcal', category: 'Food', kind: 'food', reason: `${needs.days}-day goal (~${Math.ceil(fShort / needs.food.perDayKcal || 0)} household-days)` });
+  for (const b of needs.batteries.filter((b) => b.short > 0)) out.push({ name: `${b.type} batteries`, qty: b.short, unit: 'pcs', category: 'Batteries', kind: 'batteries', reason: `${needs.days}-day device runtime` });
   const fuelShort = needs.fuel.needL - needs.fuel.haveL;
-  if (needs.fuel.generator && fuelShort > 0.5) out.push({ name: 'Generator fuel (stabilized)', qty: imperial ? Math.ceil(fuelShort / L_PER_GAL) : Math.ceil(fuelShort), unit: imperial ? 'gal' : 'L', category: 'Fuel', reason: `${needs.days}-day generator use` });
+  if (needs.fuel.generator && fuelShort > 0.5) out.push({ name: 'Generator fuel (stabilized)', qty: imperial ? Math.ceil(fuelShort / L_PER_GAL) : Math.ceil(fuelShort), unit: imperial ? 'gal' : 'L', category: 'Fuel', kind: 'fuel', reason: `${needs.days}-day generator use` });
   const cShort = needs.cash.target - needs.cash.have;
-  if (cShort > 0) out.push({ name: 'Emergency cash (small bills)', qty: cShort, unit: needs.cash.currency, category: 'Documents & Money', reason: 'Cash goal' });
+  if (cShort > 0) out.push({ name: 'Emergency cash (small bills)', qty: cShort, unit: needs.cash.currency, category: 'Documents & Money', kind: 'cash', reason: 'Cash goal' });
   return out;
 }
 

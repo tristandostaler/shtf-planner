@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import { Plus, Pencil, Users, Sparkles, Pill, Car } from 'lucide-react';
 import { useRows, useSettings, useMeta, saveSettings, useDashboard } from '../lib/store';
 import { PageHead, Empty, toast, toastError, Masonry } from '../components/ui';
@@ -125,6 +125,15 @@ export default function Household() {
   const members = useRows('members');
   const medications = useRows('medications');
   const [medEdit, setMedEdit] = useState<any>(null);
+  const [params, setParams] = useSearchParams();
+  const medId = Number(params.get('med')) || null;
+  useEffect(() => {
+    if (!medId) return;
+    const med = medications.find((x: any) => x.id === medId);
+    if (!med) return;
+    setMedEdit({ record: med });
+    setParams({}, { replace: true });
+  }, [medId, medications]);
   const vehicles = useRows('vehicles');
   const [vehEdit, setVehEdit] = useState<any>(null);
   const meta = useMeta();
