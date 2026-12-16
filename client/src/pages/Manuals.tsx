@@ -301,8 +301,6 @@ export function ManualDetail() {
             </div>
           )}
 
-          {summary && <div className="card"><div className="small strong" style={{ marginBottom: 6 }}>Summary</div><div className="md small" dangerouslySetInnerHTML={{ __html: summary }} /></div>}
-
           {ready && (
             <div className="col" style={{ gap: 6 }}>
               <div className="search">
@@ -313,6 +311,7 @@ export function ManualDetail() {
             </div>
           )}
           <Contents m={m} f={f} page={page} go={go} />
+          {summary && <div className="card"><div className="small strong" style={{ marginBottom: 6 }}>Summary</div><div className="md small" dangerouslySetInnerHTML={{ __html: summary }} /></div>}
           {group && <DocsPanel docs={group.docs} link={group.link} />}
           {m.source_url && /^https?:\/\//.test(m.source_url) && <a className="tiny muted ellipsis" href={m.source_url} target="_blank" rel="noreferrer noopener">Source: {m.source_url}</a>}
         </div>

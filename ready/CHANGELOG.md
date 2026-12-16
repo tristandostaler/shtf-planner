@@ -3,6 +3,7 @@
 ## 1.38.0
 
 - **Manuals and warranties in a supply's details.** Opening an item on **Supplies** now shows its manuals, receipts and warranties at the bottom; tap one to open it. You can add a receipt or warranty from there, or ask the assistant to find the item's manual.
+- **Fix: a manual's contents were hidden.** With a long summary, the **Contents** list on a manual's page was squeezed to a thin line. It now shows in full, right under the search box and above the summary.
 
 ## 1.37.0
 
