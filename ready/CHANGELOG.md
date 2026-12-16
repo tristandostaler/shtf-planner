@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.33.0
+
+- **Add one shortfall at a time.** Each item under **Shortfalls** on the **Dashboard** and **Current shortfalls** on **Shopping** now has its own **+** button that puts just that item on the shopping list (you can undo it from the message that appears). Items already on the list show a check mark instead. **Add all to shopping** still adds everything at once.
+
 ## 1.32.0
 
 - **Photos of household members.** On **Household**, tap a member to open their details, then **Add a photo**. Choose where it is kept: **In the encrypted vault** (hidden until someone enters the vault password) or **Visible without a password**. You can also pick a picture already in the vault, and later **Move to vault**, **Make visible** or remove it. The small icons on the member cards stay as they are; the pencil on a card still opens the edit window directly. Photos are resized and their location data is removed when you add them.

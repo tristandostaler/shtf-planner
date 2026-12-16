@@ -1,11 +1,9 @@
-import { Link } from 'react-router-dom';
-import { ShoppingCart, Sparkles, Plus, PackageCheck, ChevronRight } from 'lucide-react';
-import { shortfallHref } from '../lib/shortfalls';
+import { ShoppingCart, Sparkles, Plus, PackageCheck } from 'lucide-react';
+import { ShortfallList } from '../components/ShortfallList';
 import { useRows, useDashboard, refresh, bulk, createRow } from '../lib/store';
 import { api, uid } from '../lib/api';
 import { PageHead, Empty, toast, toastError, confirmDialog } from '../components/ui';
 import { ListBody } from './Lists';
-import { fmtNum } from '../lib/format';
 import { askAssistant, usePageContext } from '../App';
 
 export default function Shopping() {
@@ -49,15 +47,7 @@ export default function Shopping() {
         <div className="card">
           <h3>Current shortfalls</h3>
           {shortfalls.length === 0 ? <p className="small muted mt-8">Nothing missing against your targets.</p> : (
-            <div className="col mt-8" style={{ gap: 0 }}>
-              {shortfalls.map((x: any, i: number) => (
-                <Link key={i} to={shortfallHref(x)} className="row shortfall-row">
-                  <div className="grow"><div className="small strong">{x.name}</div><div className="tiny muted">{x.reason}</div></div>
-                  <span className="num small">{fmtNum(x.qty, 1)} {x.unit}</span>
-                  <ChevronRight size={14} className="muted" />
-                </Link>
-              ))}
-            </div>
+            <div className="mt-8"><ShortfallList shortfalls={shortfalls} reasons /></div>
           )}
         </div>
       </div>

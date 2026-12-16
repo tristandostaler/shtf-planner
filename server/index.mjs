@@ -133,7 +133,7 @@ app.patch('/api/settings', wrap((req) => crud.setSettings(req.body, userCtx(req)
 app.get('/api/dashboard', wrap(() => ({ readiness: readiness(), alerts: alerts(), scenarios: scenarioReadiness(), shortfalls: shortfalls() })));
 app.get('/api/needs', wrap((req) => computeNeeds(req.query.days, { extraSolarW: Number(req.query.extra_solar_w) || 0 })));
 app.get('/api/shortfalls', wrap(() => shortfalls()));
-app.post('/api/shopping/from-shortfalls', wrap((req) => { const ctx = userCtx(req); return { ...addShortfallsToShopping(ctx), batch: ctx.batch }; }));
+app.post('/api/shopping/from-shortfalls', wrap((req) => { const ctx = userCtx(req); return { ...addShortfallsToShopping(ctx, req.body?.names), batch: ctx.batch }; }));
 
 app.get('/api/templates', (req, res) => res.json(templateCatalog({ includeHidden: true })));
 app.get('/api/templates/:type/:key', wrap((req) => templateContent(req.params.type, req.params.key)));

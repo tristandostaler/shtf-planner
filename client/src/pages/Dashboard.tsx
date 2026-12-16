@@ -10,7 +10,7 @@ import { useEffect, useState } from 'react';
 import * as C from '../../../shared/calculators.mjs';
 import { NextCheckin } from './Comms';
 import { CrisisLog } from '../components/CrisisLog';
-import { shortfallHref } from '../lib/shortfalls';
+import { ShortfallList } from '../components/ShortfallList';
 
 function elapsed(from: string | null | undefined, now: Date) {
   if (!from) return null;
@@ -197,18 +197,9 @@ export default function Dashboard() {
           </div>
 
           <div className="card">
-            <div className="card-head"><h2>Shortfalls</h2><button className="btn sm" onClick={addShopping}><Plus size={14} /> To shopping</button></div>
+            <div className="card-head"><h2>Shortfalls</h2><button className="btn sm" onClick={addShopping}><Plus size={14} /> Add all to shopping</button></div>
             {shortfalls.length === 0 ? <p className="muted small">You have everything your targets call for.</p> : (
-              <div className="col" style={{ gap: 0 }}>
-                {shortfalls.slice(0, 8).map((x: any, i: number) => (
-                  <Link key={i} to={shortfallHref(x)} className="row shortfall-row" title={x.reason}>
-                    <span className="grow small ellipsis">{x.name}</span>
-                    <span className="num small strong">{fmtNum(x.qty, 1)} {x.unit}</span>
-                    <ChevronRight size={14} className="muted" />
-                  </Link>
-                ))}
-                {shortfalls.length > 8 && <Link to="/shopping" className="tiny muted mt-8" style={{ display: 'block' }}>+{shortfalls.length - 8} more</Link>}
-              </div>
+              <ShortfallList shortfalls={shortfalls} limit={8} />
             )}
           </div>
 

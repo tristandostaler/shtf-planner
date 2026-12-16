@@ -629,3 +629,16 @@ test('address search: parses matches, explains failures', async () => {
   await assert.rejects(geocode('x', { fetcher: ok({}, 429) }), /answered 429/);
   await assert.rejects(geocode('x', { fetcher: async () => { throw new Error('offline'); } }), /needs internet/);
 });
+
+test('shortfalls can be added to the shopping list one at a time', async () => {
+  const { addShortfallsToShopping, shoppingList } = await import('../server/shopping.mjs');
+  crud.create('inventory', { name: 'Tarp', category: 'Tools', qty: 0, target_qty: 2, unit: 'pcs' }, ctx());
+  crud.create('inventory', { name: 'Rope', category: 'Tools', qty: 0, target_qty: 1, unit: 'pcs' }, ctx());
+  const r = addShortfallsToShopping(ctx(), ['tarp']);
+  assert.equal(r.added, 1);
+  const names = () => crud.list('list_items', { filter: { list_id: shoppingList(ctx()).id } }).map((i) => i.name);
+  assert.deepEqual(names(), ['Tarp']);
+  assert.equal(addShortfallsToShopping(ctx(), ['Tarp']).added, 0);
+  assert.ok(addShortfallsToShopping(ctx()).added > 0);
+  assert.ok(names().includes('Rope'));
+});
