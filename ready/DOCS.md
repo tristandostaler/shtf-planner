@@ -60,7 +60,7 @@ In the Home Assistant Android app, which cannot open the print dialog, **Save PD
 
 ## When the server is down
 
-Ready runs on your Home Assistant, so it is unreachable when Home Assistant is off or the home network is down. On **Print binder**, use **Offline copy for phones** to save the whole plan as one file that opens in any browser without Ready. It includes the reference cards and the Field tools calculators. Keep it on every phone, and save a new copy after big changes. It contains your household's personal and medical details.
+Ready runs on your Home Assistant, so it is unreachable when Home Assistant is off or the home network is down. On **Print binder**, use **Offline copy for phones** to save the whole plan as one file that opens in any browser without Ready. It includes the reference cards and the Field tools calculators. Pick **Markdown** or **Plain text** next to the button for a copy to keep in a notes app or open on a basic device (those leave out the calculators). Keep it on every phone, and save a new copy after big changes. It contains your household's personal and medical details.
 
 ## Official alerts
 

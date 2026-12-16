@@ -176,14 +176,18 @@ app.get('/api/export', wrap((req, res) => {
 // (blob: links). The link works for a minute and may be fetched more than once (Android's download manager
 // requests it again after the app hands it over).
 const snapshots = new Map();
+const SNAPSHOT_FORMATS = { html: { ext: 'html', type: 'text/html; charset=utf-8' }, md: { ext: 'md', type: 'text/markdown; charset=utf-8' }, txt: { ext: 'txt', type: 'text/plain; charset=utf-8' } };
 app.post('/api/snapshot', wrap((req, res) => {
   noStore(res);
+  // The plan as HTML (default), Markdown (md) or plain text (txt).
   const html = req.body?.html;
-  if (typeof html !== 'string' || !html.startsWith('<!DOCTYPE html>')) throw Object.assign(new Error('Nothing to save'), { status: 400 });
-  const name = String(req.body?.name || '').replace(/[^\w.-]+/g, '-').replace(/^[-.]+/, '').slice(0, 120) || 'ready-plan.html';
+  const f = String(req.body?.format || 'html');
+  const fmt = Object.hasOwn(SNAPSHOT_FORMATS, f) ? SNAPSHOT_FORMATS[f] : null;
+  if (!fmt || typeof html !== 'string' || !html.trim() || (fmt.ext === 'html' && !html.startsWith('<!DOCTYPE html>'))) throw Object.assign(new Error('Nothing to save'), { status: 400 });
+  const name = String(req.body?.name || '').replace(/[^\w.-]+/g, '-').replace(/^[-.]+/, '').slice(0, 120) || `ready-plan.${fmt.ext}`;
   for (const [t, v] of snapshots) if (v.expires < Date.now()) snapshots.delete(t);
   const ticket = randomBytes(32).toString('base64url');
-  snapshots.set(ticket, { body: html, type: 'text/html; charset=utf-8', name: name.endsWith('.html') ? name : `${name}.html`, expires: Date.now() + 60_000 });
+  snapshots.set(ticket, { body: html, type: fmt.type, name: name.endsWith(`.${fmt.ext}`) ? name : `${name}.${fmt.ext}`, expires: Date.now() + 60_000 });
   return { ticket };
 }));
 // A PDF made in the browser where window.print() does nothing (the Home Assistant Android app), downloaded the same way.

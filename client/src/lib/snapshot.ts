@@ -101,13 +101,13 @@ export const SNAPSHOT_KEY = 'ready.snapshotAt';
  * short-lived server link rather than a blob: link, because the Home Assistant phone app (an Android WebView)
  * silently drops blob: downloads; a normal link is handed to Android's download manager like the JSON backup.
  */
-export async function deliverSnapshot(html: string, filename: string) {
-  const file = new File([html], filename, { type: 'text/html' });
+export async function deliverSnapshot(content: string, filename: string, format: 'html' | 'md' | 'txt' = 'html') {
+  const file = new File([content], filename, { type: format === 'html' ? 'text/html' : format === 'md' ? 'text/markdown' : 'text/plain' });
   const nav: any = navigator;
   if (nav.canShare?.({ files: [file] }) && /Android|iPhone|iPad/i.test(navigator.userAgent)) {
     try { await nav.share({ files: [file], title: filename }); return 'shared'; } catch (e: any) { if (e?.name === 'AbortError') return 'cancelled'; }
   }
-  const { ticket } = await api<{ ticket: string }>('/snapshot', { body: { html, name: filename } });
+  const { ticket } = await api<{ ticket: string }>('/snapshot', { body: { html: content, name: filename, format } });
   const a = document.createElement('a');
   a.href = `${BASE}/api/snapshot/${ticket}`;
   a.download = filename;

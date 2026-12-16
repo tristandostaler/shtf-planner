@@ -2,6 +2,7 @@ import { useVault } from '../lib/vault';
 import { docApplies, type DocCheck } from '../lib/docChecks';
 import { useRef, useState } from 'react';
 import { buildSnapshot, deliverSnapshot, SNAPSHOT_KEY } from '../lib/snapshot';
+import { buildTextSnapshot } from '../lib/binderText';
 import { printOrSave, printUnavailable, pdfName } from '../lib/print';
 import { toast, toastError } from '../components/ui';
 import { Printer, Smartphone, Loader2, Pencil } from 'lucide-react';
@@ -24,6 +25,14 @@ const SECTIONS = [
   ['household', 'Household & medical'], ['comms', 'Contacts & comms plan'], ['scenarios', 'Scenario action plans'], ['documents', 'Documents checklist'],
   ['kits', 'Go-bags & kit lists'], ['inventory', 'Supplies inventory'], ['radio', 'Radio plan'], ['places', 'Map places'], ['cards', 'Wallet cards'], ['log', 'Crisis log sheet'], ['reference', 'Quick reference'],
 ] as const;
+/** File types for the offline copy. Only HTML has the Field tools calculators (they need JavaScript). */
+const OFFLINE_FORMATS = [
+  { f: 'html', name: 'HTML', hint: 'Opens in any browser, with the Field tools calculators' },
+  { f: 'md', name: 'Markdown', hint: 'For notes apps such as Obsidian, Joplin or Notion' },
+  { f: 'txt', name: 'Plain text', hint: 'Opens anywhere, even on the simplest phone or e-reader' },
+] as const;
+type OfflineFormat = (typeof OFFLINE_FORMATS)[number]['f'];
+const FORMAT_KEY = 'ready.snapshotFormat';
 const PHASE_LABEL: Record<string, string> = { prepare: 'Prepare now', trigger: 'When it hits', during: 'During', after: 'Recovery' };
 const PETS = ['dog', 'cat', 'other_pet'];
 const Box = ({ on }: { on?: boolean }) => <span className={`box ${on ? 'on' : ''}`} />;
@@ -73,6 +82,8 @@ export default function Binder() {
   const binderRef = useRef<HTMLDivElement>(null);
   const [saving, setSaving] = useState(false);
   const [savedAt, setSavedAt] = useState(() => localStorage.getItem(SNAPSHOT_KEY));
+  const [fmt, setFmt] = useState<OfflineFormat>(() => OFFLINE_FORMATS.find((x) => x.f === localStorage.getItem(FORMAT_KEY))?.f || 'html');
+  const pickFmt = (f: OfflineFormat) => { setFmt(f); localStorage.setItem(FORMAT_KEY, f); };
   /** What the offline copy's Field tools need from the plan: the same inputs the Field tools page uses. */
   const offlineToolsData = () => ({
     units: s.units,
@@ -93,9 +104,12 @@ export default function Binder() {
       setOn(Object.fromEntries(SECTIONS.map(([k]) => [k, true])));
       await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
       const now = new Date();
-      const html = buildSnapshot(binderRef.current!, { household: s.household_name || 'Household', savedAt: now, tools: offlineToolsData() });
-      const name = `${(s.household_name || 'ready').replace(/[^\w-]+/g, '-').replace(/^-|-$/g, '').toLowerCase() || 'ready'}-plan-${todayStr()}.html`;
-      const how = await deliverSnapshot(html, name);
+      const household = s.household_name || 'Household';
+      const content = fmt === 'html'
+        ? buildSnapshot(binderRef.current!, { household, savedAt: now, tools: offlineToolsData() })
+        : buildTextSnapshot(binderRef.current!, fmt, { household, savedAt: now });
+      const name = `${(s.household_name || 'ready').replace(/[^\w-]+/g, '-').replace(/^-|-$/g, '').toLowerCase() || 'ready'}-plan-${todayStr()}.${fmt}`;
+      const how = await deliverSnapshot(content, name, fmt);
       if (how !== 'cancelled') {
         localStorage.setItem(SNAPSHOT_KEY, now.toISOString());
         setSavedAt(now.toISOString());
@@ -109,9 +123,12 @@ export default function Binder() {
       <div className="no-print">
         <PageHead eyebrow={<><Printer size={14} /> Tools</>} title="Print binder" sub="A paper copy of your whole plan for when screens are dark. Print it, put it in a sheet-protector binder, keep one in each go-bag."
           actions={<div className="row wrap" style={{ gap: 8 }}>
-            <button className="btn" onClick={saveOffline} disabled={saving} title="One HTML file with the whole plan that opens on a phone without the Ready server">{saving ? <Loader2 size={16} className="spin" /> : <Smartphone size={16} />} Offline copy for phones</button>
+            <select className="select" style={{ width: 'auto' }} value={fmt} onChange={(e) => pickFmt(e.target.value as OfflineFormat)} aria-label="File type for the offline copy" title={OFFLINE_FORMATS.find((x) => x.f === fmt)!.hint}>
+              {OFFLINE_FORMATS.map((x) => <option key={x.f} value={x.f}>{x.name}</option>)}
+            </select>
+            <button className="btn" onClick={saveOffline} disabled={saving} title="One file with the whole plan that opens on a phone without the Ready server">{saving ? <Loader2 size={16} className="spin" /> : <Smartphone size={16} />} Offline copy for phones</button>
             <button className="btn primary" onClick={() => printOrSave(binderRef.current, pdfName(`${s.household_name || 'ready'}-binder`))}><Printer size={16} /> {printUnavailable() ? 'Save PDF' : 'Print / save PDF'}</button></div>} />
-        <p className="small muted" style={{ marginTop: -6, marginBottom: 12 }}><b>Offline copy</b> saves the whole plan as one file that opens in any browser with no server or internet. Keep it in Files (iPhone) or Downloads (Android) on every phone, and save a new one after big changes.{savedAt ? ` Last saved on this device ${new Date(savedAt).toLocaleDateString()}.` : ''} It holds your household's personal and medical details, so only keep it on your own devices.</p>
+        <p className="small muted" style={{ marginTop: -6, marginBottom: 12 }}><b>Offline copy</b> saves the whole plan as one file that opens in any browser with no server or internet. Pick the file type next to the button: <b>HTML</b> (default) opens in any browser and includes the Field tools calculators; <b>Markdown</b> and <b>plain text</b> hold the same plan for notes apps and simple devices. Keep it in Files (iPhone) or Downloads (Android) on every phone, and save a new one after big changes.{savedAt ? ` Last saved on this device ${new Date(savedAt).toLocaleDateString()}.` : ''} It holds your household's personal and medical details, so only keep it on your own devices.</p>
         <div className="chips" style={{ marginBottom: SECTIONS.some(([k]) => on[k]) ? 16 : 6, alignItems: 'center' }}>
           <button className="btn ghost sm" onClick={() => setOn(Object.fromEntries(SECTIONS.map(([k]) => [k, true])))} disabled={SECTIONS.every(([k]) => on[k])}>All</button>
           <button className="btn ghost sm" onClick={() => setOn(Object.fromEntries(SECTIONS.map(([k]) => [k, false])))} disabled={!SECTIONS.some(([k]) => on[k])}>None</button>

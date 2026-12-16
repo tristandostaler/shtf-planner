@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.29.0
+
+- **Offline copy as Markdown or plain text.** On **Print binder**, pick the file type next to **Offline copy for phones**: **HTML** (the default, which opens in any browser and includes the Field tools calculators), **Markdown** for notes apps such as Obsidian or Joplin, or **plain text** for any phone, e-reader or text editor. All three hold the whole plan, with check boxes as [ ] / [x]. Ready remembers your choice on each device.
+
 ## 1.28.0
 
 - **Export your contacts.** On **Comms & radio**, the Contacts card has a new **Export** button. Pick a format: **vCard (.vcf)** to import into an iPhone, Android phone, Outlook, Mac Contacts or Thunderbird; a **Google / Outlook CSV**; a **CSV** with every field; a **plain-text** list to print or paste; **Markdown**; or **JSON**. Tick "Only ICE contacts" to export just your emergency contacts.
