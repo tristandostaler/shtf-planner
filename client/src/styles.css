@@ -606,7 +606,13 @@ body.map-full-open { overflow: hidden; }
 }
 .pdf-page { max-height: min(82vh, 1100px); overflow: auto; border-radius: var(--r-lg); border: 1px solid var(--border); background: var(--surface-2); outline: none; }
 .pdf-page canvas { display: block; margin: 0 auto; background: #fff; }
-.manual-toc { max-height: 50vh; overflow-y: auto; }
+/* Contents: in full on wide screens (the side column scrolls as one); on narrow ones the column does not scroll, so the
+   list keeps its own height limit, with a scrollbar that stays visible so it is clear there is more. */
+.manual-toc { overflow: visible; }
+@media (max-width: 1100px) { .manual-toc { max-height: 50vh; overflow-y: auto; } }
+.manual-layout > :first-child, .manual-toc { scrollbar-width: thin; scrollbar-color: var(--border-strong) transparent; }
+.manual-layout > :first-child::-webkit-scrollbar, .manual-toc::-webkit-scrollbar { width: 8px; }
+.manual-layout > :first-child::-webkit-scrollbar-thumb, .manual-toc::-webkit-scrollbar-thumb { background: var(--border-strong); border-radius: 8px; }
 .doc-text { white-space: pre-wrap; overflow-wrap: anywhere; font: inherit; font-size: 13px; margin: 0; max-height: 75vh; overflow-y: auto; }
 .doc-photo { display: block; overflow: hidden; }
 .doc-photo img { display: block; width: 100%; height: auto; max-height: 85vh; object-fit: contain; background: var(--bg); }

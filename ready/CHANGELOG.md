@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.38.1
+
+- **Manual pages fit the screen.** The PDF viewer now shows the whole page without scrolling. The fit button next to the zoom buttons switches to fit-width for small print, and back.
+- **The whole table of contents shows.** On a computer, a manual's **Contents** list is no longer cut off halfway; the side column scrolls instead, with a visible scrollbar. On a phone the list keeps its own height, with a scrollbar that stays visible.
+
 ## 1.38.0
 
 - **Manuals and warranties in a supply's details.** Opening an item on **Supplies** now shows its manuals, receipts and warranties at the bottom; tap one to open it. You can add a receipt or warranty from there, or ask the assistant to find the item's manual.

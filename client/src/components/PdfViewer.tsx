@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { ChevronLeft, ChevronRight, ZoomIn, ZoomOut, Maximize2, Loader2 } from 'lucide-react';
+import { ChevronLeft, ChevronRight, ZoomIn, ZoomOut, Maximize2, Minimize2, Loader2 } from 'lucide-react';
 
 /**
  * A PDF shown one page at a time with pdf.js, so it works the same everywhere, including phones and the
@@ -14,7 +14,10 @@ export function PdfViewer({ url, page, onPage, onPages }: { url: string; page: n
   const task = useRef<any>(null);
   const [pages, setPages] = useState(0);
   const [zoom, setZoom] = useState(1);
+  // 'page': the whole page fits, no scrolling; 'width': the page fills the width (small print), scrolling down.
+  const [fit, setFit] = useState<'page' | 'width'>('page');
   const [width, setWidth] = useState(0);
+  const [maxH, setMaxH] = useState(0);
   const [err, setErr] = useState('');
   const [busy, setBusy] = useState(true);
   const [typed, setTyped] = useState(String(page));
@@ -44,9 +47,14 @@ export function PdfViewer({ url, page, onPage, onPages }: { url: string; page: n
 
   useEffect(() => {
     if (!wrap.current) return;
-    const ro = new ResizeObserver(([e]) => setWidth(Math.floor(e.contentRect.width)));
-    ro.observe(wrap.current);
-    return () => ro.disconnect();
+    const el = wrap.current;
+    // The page box is capped by its CSS max-height (a share of the window): read it to fit a whole page inside.
+    const measure = () => { setWidth(Math.floor(el.clientWidth)); setMaxH(Math.floor(parseFloat(getComputedStyle(el).maxHeight)) || Math.floor(window.innerHeight * 0.8)); };
+    const ro = new ResizeObserver(measure);
+    ro.observe(el);
+    window.addEventListener('resize', measure);
+    measure();
+    return () => { ro.disconnect(); window.removeEventListener('resize', measure); };
   }, []);
 
   useEffect(() => {
@@ -62,7 +70,8 @@ export function PdfViewer({ url, page, onPage, onPages }: { url: string; page: n
         if (dead) return;
         const base = p.getViewport({ scale: 1 });
         const dpr = Math.min(2, window.devicePixelRatio || 1);
-        let scale = ((width - 2) / base.width) * zoom;
+        const fitWidth = (width - 2) / base.width;
+        let scale = (fit === 'page' && maxH ? Math.min(fitWidth, (maxH - 4) / base.height) : fitWidth) * zoom;
         if (base.width * scale * dpr > 6000) scale = 6000 / dpr / base.width;
         const v = p.getViewport({ scale });
         const hi = p.getViewport({ scale: scale * dpr });
@@ -78,7 +87,7 @@ export function PdfViewer({ url, page, onPage, onPages }: { url: string; page: n
       if (!dead) setBusy(false);
     })();
     return () => { dead = true; };
-  }, [page, pages, width, zoom]);
+  }, [page, pages, width, maxH, zoom, fit]);
 
   const go = (n: number) => { if (pages) onPage(Math.min(Math.max(1, n), pages)); };
   return (
@@ -93,7 +102,10 @@ export function PdfViewer({ url, page, onPage, onPages }: { url: string; page: n
         <span className="spacer" />
         {busy && <Loader2 size={15} className="spin muted" />}
         <button className="btn sm" onClick={() => setZoom((z) => Math.max(0.5, z / 1.25))} aria-label="Zoom out"><ZoomOut size={15} /></button>
-        <button className="btn sm" onClick={() => setZoom(1)} aria-label="Fit width" title="Fit width"><Maximize2 size={14} /></button>
+        <button className="btn sm" onClick={() => { setZoom(1); setFit(fit === 'page' && zoom === 1 ? 'width' : 'page'); }}
+          aria-label={fit === 'page' && zoom === 1 ? 'Fit width' : 'Fit page'} title={fit === 'page' && zoom === 1 ? 'Fit width (for small print)' : 'Fit the whole page'}>
+          {fit === 'page' && zoom === 1 ? <Maximize2 size={14} /> : <Minimize2 size={14} />}
+        </button>
         <button className="btn sm" onClick={() => setZoom((z) => Math.min(5, z * 1.25))} aria-label="Zoom in"><ZoomIn size={15} /></button>
       </div>
       {err && <div className="small" style={{ color: 'var(--red)' }}>{err}</div>}
