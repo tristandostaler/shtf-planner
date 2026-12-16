@@ -13,7 +13,7 @@ import {
 
 const viewable = (m: string) => m === 'application/pdf' || m.startsWith('image/') || m === 'text/plain';
 
-function PasswordForm({ mode, onDone }: { mode: 'setup' | 'unlock'; onDone?: () => void }) {
+export function PasswordForm({ mode, onDone }: { mode: 'setup' | 'unlock'; onDone?: () => void }) {
   const [pw, setPw] = useState('');
   const [pw2, setPw2] = useState('');
   const [busy, setBusy] = useState(false);

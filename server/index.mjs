@@ -12,6 +12,7 @@ import { addShortfallsToShopping } from './shopping.mjs';
 import * as ds from './deepseek/auth.mjs';
 import { runTurn, chatMessagesForClient, storeImages, storeDocuments, suggestFields } from './ai/agent.mjs';
 import * as vault from './vault.mjs';
+import * as photos from './photos.mjs';
 import * as gdrive from './gdrive.mjs';
 import * as maps from './maps.mjs';
 import * as ha from './ha.mjs';
@@ -39,12 +40,13 @@ const DIST = resolve(new URL('../dist', import.meta.url).pathname);
 
 openDb();
 applyCustomizations();
+try { photos.prunePhotos(); } catch (e) { console.error('[photos] prune failed:', e.message); }
 
 const app = express();
 app.disable('x-powered-by');
 // Vault uploads are streamed (below), so their bodies must not be parsed here, even when the file is JSON.
 const jsonBody = express.json({ limit: '20mb' });
-const rawBody = (req) => (req.method === 'POST' && (req.path === '/api/vault/files' || req.path === '/api/maps' || req.path === '/api/snapshot/pdf')) || (req.method === 'PUT' && req.path.startsWith('/api/maps/uploads/'));
+const rawBody = (req) => (req.method === 'POST' && (req.path === '/api/vault/files' || req.path === '/api/photos' || req.path === '/api/maps' || req.path === '/api/snapshot/pdf')) || (req.method === 'PUT' && req.path.startsWith('/api/maps/uploads/'));
 app.use((req, res, next) => (rawBody(req) ? next() : jsonBody(req, res, next)));
 app.use((req, res, next) => {
   if (viaIngress(req) && normIp(req.socket.remoteAddress) !== INGRESS_PROXY_IP) return res.status(403).type('text').send('Forbidden');
@@ -167,6 +169,7 @@ app.post('/api/onboarding', wrap((req) => {
 app.get('/api/export', wrap((req, res) => {
   const out = { app: 'ready-shtf-planner', version: 1, exported_at: new Date().toISOString(), settings: crud.getSettings(), data: {} };
   for (const n of COLLECTION_NAMES) out.data[n] = crud.list(n, { limit: 100000 });
+  out.photos = photos.exportPhotos();
   res.setHeader('Content-Disposition', `attachment; filename="ready-backup-${crud.today()}.json"`);
   return out;
 }));
@@ -229,6 +232,8 @@ app.post('/api/import', wrap((req) => {
   const ctx = { source: 'import', batch: crud.newBatch(), silent: true, restore: true };
   tx(() => {
     for (const n of COLLECTION_NAMES) getDb().exec(`DELETE FROM ${n}`);
+    getDb().exec('DELETE FROM photos');
+    photos.importPhotos(b.photos);
     // settings first: the household's own dropdown values must be known before records are checked
     crud.setSettings(Object.fromEntries(Object.entries(b.settings || {}).filter(([k]) => SETTINGS[k])), ctx);
     applyCustomizations();
@@ -244,10 +249,22 @@ app.post('/api/import', wrap((req) => {
 app.post('/api/reset', wrap(() => {
   tx(() => {
     for (const n of COLLECTION_NAMES) getDb().exec(`DELETE FROM ${n}`);
-    getDb().exec('DELETE FROM settings; DELETE FROM changelog; DELETE FROM chats;');
+    getDb().exec('DELETE FROM settings; DELETE FROM changelog; DELETE FROM chats; DELETE FROM photos;');
   });
   crud.bus.emit('change', { collections: [...COLLECTION_NAMES, 'settings'], source: 'reset' });
   return { ok: true };
+}));
+
+// ---------------- member photos ----------------
+// Photos anyone using Ready may see. The body is the raw image; private photos go to the vault instead.
+app.post('/api/photos', express.raw({ type: () => true, limit: photos.MAX_PHOTO_BYTES }), wrap((req) => photos.addPhoto(req.body)));
+app.get('/api/photos/:id', wrap((req, res) => {
+  const p = photos.getPhoto(req.params.id);
+  // A photo id always means the same picture (rows are never changed or reused).
+  res.setHeader('Cache-Control', 'private, max-age=31536000, immutable');
+  res.setHeader('Content-Type', p.mime);
+  res.setHeader('Content-Security-Policy', "sandbox; default-src 'none'");
+  res.send(Buffer.from(p.data));
 }));
 
 // ---------------- document vault ----------------

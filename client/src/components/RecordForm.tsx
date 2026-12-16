@@ -157,10 +157,14 @@ export function RecordForm({ collection, record, fields, title, onClose, onSaved
  * fields. Reads the live row by id, so it follows edits made meanwhile (by the assistant, another tab) and closes if the
  * record is deleted.
  */
-export function RecordView({ collection, record, fields, title, onClose, formFields }: {
+export function RecordView({ collection, record, fields, title, onClose, formFields, top, onEdit }: {
   collection: string; record: any; fields?: string[]; title?: React.ReactNode; onClose: () => void;
   /** Fields for the edit form, when they differ from those shown. */
   formFields?: string[];
+  /** Shown above the fields (e.g. a member's photo). */
+  top?: React.ReactNode;
+  /** Opens the page's own edit form instead of the plain one. */
+  onEdit?: () => void;
 }) {
   const meta = useMeta();
   const def = meta.collections[collection];
@@ -181,8 +185,9 @@ export function RecordView({ collection, record, fields, title, onClose, formFie
   return (
     <Modal title={title || name} onClose={onClose} footer={<>
       <button className="btn ghost" onClick={onClose}>Close</button>
-      <button className="btn primary" onClick={() => setEditing(true)} autoFocus><Pencil size={16} /> Edit</button>
+      <button className="btn primary" onClick={() => (onEdit ? onEdit() : setEditing(true))} autoFocus><Pencil size={16} /> Edit</button>
     </>}>
+      {top}
       {shown.length === 0 ? <div className="small muted">No details yet. Use Edit to add notes, a quantity or a category.</div> : (
         <div className="form-grid">
           {shown.map((k) => {

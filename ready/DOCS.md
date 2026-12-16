@@ -28,6 +28,7 @@ Treat backups as sensitive: they contain your household details and your DeepSee
 
 The **document vault** is stored in the same database, so Home Assistant backups include it. Its files stay encrypted
 there and can only be opened with your vault password. The JSON export does not include the vault.
+Member photos that are visible without a password are included in the JSON export; photos kept in the vault are not.
 
 ## Customize
 

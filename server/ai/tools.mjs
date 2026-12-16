@@ -1,4 +1,4 @@
-import { collections, COLLECTION_NAMES, SETTINGS } from '../schema.mjs';
+import { collections, COLLECTION_NAMES, SETTINGS, withoutAppOnly } from '../schema.mjs';
 import * as crud from '../crud.mjs';
 import { readiness, alerts, computeNeeds, shortfalls, scenarioReadiness } from '../calc.mjs';
 import { templateCatalog, applyTemplate, templateContent, saveTemplate } from '../templates.mjs';
@@ -208,12 +208,12 @@ export function runTool(name, args, ctx) {
       return { result: Object.keys(out).length ? out : { message: 'No matches' } };
     }
     case 'create_records': {
-      const created = tx(() => args.records.map((r) => crud.create(args.collection, r, ctx)));
+      const created = tx(() => args.records.map((r) => crud.create(args.collection, withoutAppOnly(args.collection, r), ctx)));
       mutated.push(args.collection);
       return { result: { created: created.length, records: created.map((r) => ({ id: r.id, name: r.name || r.title || r.text || r.location })) }, mutated };
     }
     case 'update_records': {
-      const updated = tx(() => args.updates.map((u) => crud.update(args.collection, u.id, u.changes, ctx)));
+      const updated = tx(() => args.updates.map((u) => crud.update(args.collection, u.id, withoutAppOnly(args.collection, u.changes), ctx)));
       mutated.push(args.collection);
       return { result: { updated: updated.length, records: updated.map(trimRow) }, mutated };
     }

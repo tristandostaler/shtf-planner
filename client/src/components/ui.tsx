@@ -39,6 +39,9 @@ export function Toasts() {
 // ---------- modal / sheet ----------
 // Several modals can be open at once (a confirm on top of a form). Count them, so the page scrolls again only when the last one closes.
 let scrollLocks = 0;
+// Open dialogs, newest last: Escape closes only the one on top (a photo picker opened from a detail view).
+const modalStack: object[] = [];
+
 function lockScroll() {
   if (scrollLocks++ === 0) document.body.style.overflow = 'hidden';
   return () => { if (--scrollLocks === 0) document.body.style.overflow = ''; };
@@ -49,10 +52,12 @@ export function Modal({ title, onClose, children, footer, size = '' }: { title: 
   closeRef.current = onClose;
   const downOnBackdrop = useRef(false);
   useEffect(() => {
-    const k = (e: KeyboardEvent) => e.key === 'Escape' && closeRef.current();
+    const me = {};
+    modalStack.push(me);
+    const k = (e: KeyboardEvent) => e.key === 'Escape' && modalStack[modalStack.length - 1] === me && closeRef.current();
     window.addEventListener('keydown', k);
     const unlock = lockScroll();
-    return () => { window.removeEventListener('keydown', k); unlock(); };
+    return () => { window.removeEventListener('keydown', k); modalStack.splice(modalStack.indexOf(me), 1); unlock(); };
   }, []);
   return (
     // Close only on a click that starts and ends on the backdrop: a stray press (a native dropdown's option list,

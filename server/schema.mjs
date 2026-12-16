@@ -30,6 +30,8 @@ export const collections = {
       medical: { type: 'text', desc: 'Conditions, mobility needs, devices (CPAP, glasses...)' },
       medications: { type: 'text', desc: 'Legacy free-text note about medications. Do not write new medications here: add one row per medication to the "medications" collection (with the quantity on hand) instead.' },
       allergies: { type: 'text' },
+      photo_id: { type: 'int', appOnly: true, desc: 'Photo anyone using Ready can see, uploaded in the app. Set by the app: never set or change it yourself' },
+      photo_vault_id: { type: 'int', appOnly: true, desc: 'Vault file holding a photo that only shows after the vault password is entered. Set by the app: never set or change it yourself, and you cannot read it' },
       card_contacts: { type: 'json', desc: 'Extra contacts printed under "If found or hurt, call" on this person\'s wallet card in the binder, after the household\'s card_contacts_all: an array of contact ids, in order, e.g. [4, 2]. At most 5 contacts are printed in all. Nothing here and in card_contacts_all = automatic (ICE contacts first, then A to Z)' },
       notes: { type: 'text' },
     },
@@ -449,11 +451,20 @@ export function sqlType(t) {
   return t === 'int' || t === 'bool' ? 'INTEGER' : t === 'number' ? 'REAL' : 'TEXT';
 }
 
-/** JSON schema for one collection's fields (used for AI tool descriptions). */
+/** Drops fields only the app itself may set (photo links), from a record the assistant wants to write. */
+export function withoutAppOnly(name, data) {
+  if (!data || typeof data !== 'object') return data;
+  const out = { ...data };
+  for (const [k, f] of Object.entries(collections[name]?.fields || {})) if (f.appOnly) delete out[k];
+  return out;
+}
+
+/** JSON schema for one collection's fields (used for AI tool descriptions). App-only fields are left out. */
 export function fieldsJsonSchema(name, { forUpdate = false } = {}) {
   const c = collections[name];
   const props = {};
   for (const [k, f] of Object.entries(c.fields)) {
+    if (f.appOnly) continue;
     const p = {};
     if (f.type === 'enum') { p.type = 'string'; p.enum = f.values; }
     else if (f.type === 'int') p.type = 'integer';

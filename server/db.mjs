@@ -77,6 +77,12 @@ function migrate() {
     );
     CREATE INDEX IF NOT EXISTS chat_documents_chat ON chat_documents(chat_id);
     -- Document vault (server/vault.mjs). meta and data are sealed: unreadable without the vault password.
+    CREATE TABLE IF NOT EXISTS photos (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      mime TEXT NOT NULL,
+      data BLOB NOT NULL,
+      created_at TEXT DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
+    );
     CREATE TABLE IF NOT EXISTS vault_files (
       id INTEGER PRIMARY KEY AUTOINCREMENT,
       document_id INTEGER,

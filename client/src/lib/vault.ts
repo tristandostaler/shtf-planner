@@ -127,3 +127,18 @@ export function fmtBytes(n: number) {
   if (n < 1024 ** 3) return `${(n / 1024 ** 2).toFixed(1)} MB`;
   return `${(n / 1024 ** 3).toFixed(2)} GB`;
 }
+
+/**
+ * A vault file's decrypted content as an object URL (for showing a private photo). Needs the vault unlocked.
+ * Revoke the URL with URL.revokeObjectURL when it is no longer shown.
+ */
+export async function vaultFileUrl(id: number): Promise<{ url: string; mime: string }> {
+  const res = await fetch(`${BASE}/api/vault/files/${id}`, { credentials: 'same-origin', headers: headers() });
+  if (!res.ok) {
+    const data = await res.json().catch(() => null);
+    if (data?.code === 'VAULT_LOCKED') { token = ''; loadVault(); }
+    throw new ApiError(data?.error || `Request failed (${res.status})`, res.status, data?.code);
+  }
+  const mime = res.headers.get('x-file-type') || 'application/octet-stream';
+  return { url: URL.createObjectURL(new Blob([await res.arrayBuffer()], { type: mime })), mime };
+}
