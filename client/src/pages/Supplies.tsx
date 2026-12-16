@@ -10,6 +10,7 @@ import { expiryBadge, fmtNum, fmtVolume, groupBy, daysUntil, fmtKcal, scoreBar }
 import { askAssistant, usePageContext, useAiOpen } from '../App';
 import { countsAs, useChoiceIcon } from '../lib/choices';
 import { ItemPhotoField, Thumb } from '../components/ItemPhoto';
+import { EquipmentLinksPanel } from './EquipmentDocs';
 import { groupHref, groupWarranty, useSupplyDocs, type Group } from '../lib/equipment';
 
 const plural = (n: number, one: string, many: string) => (n === 1 ? one : `${n} ${many}`);
@@ -196,6 +197,7 @@ export default function Supplies() {
         </div>
       )}
       {edit && <RecordForm collection="inventory" record={edit.id ? edit : undefined} defaults={edit.id ? {} : edit} fields={FIELDS} visible={inventoryVisible} onClose={() => setEdit(null)}
+        extra={edit.id ? <EquipmentLinksPanel groups={supplyDocs.get(edit.id)} link={{ item_collection: 'inventory', item_id: edit.id }} name={edit.name} /> : null}
         custom={{ photo_id: (draft, set) => <ItemPhotoField value={draft.photo_id} onChange={(id) => set('photo_id', id)} /> }}
         hints={{ photo_id: 'Kept without a password, like the rest of your supplies', volume_l: s.units === 'imperial' ? '1 gallon = 3.785 L' : '', calories_per_unit: 'Check the label: kcal per package × packages per unit' }} />}
     </div>

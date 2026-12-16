@@ -22,13 +22,15 @@ export const humanize = (k: string) => LABELS[k] || k.replace(/_/g, ' ').replace
 const pretty = (v: string) => (/[A-Z]/.test(v) ? v : v.replace(/[-_]/g, ' ').replace(/^./, (c) => c.toUpperCase()));
 const FULL = new Set(['text']);
 
-export function RecordForm({ collection, record, fields, title, onClose, onSaved, visible, defaults = {}, hints = {}, custom = {}, beforeSave }: {
+export function RecordForm({ collection, record, fields, title, onClose, onSaved, visible, defaults = {}, hints = {}, custom = {}, beforeSave, extra }: {
   collection: string; record?: any; fields?: string[]; title?: string; onClose: () => void; onSaved?: (row: any) => void;
   visible?: (field: string, draft: any) => boolean; defaults?: Record<string, any>; hints?: Record<string, string>;
   /** Own editor for a field (e.g. a JSON value): gets the draft and a setter. */
   custom?: Record<string, (draft: any, set: (k: string, v: any) => void) => React.ReactNode>;
   /** Runs before the record is written and may change what is sent; writes it makes with `batch` undo together with the record. */
   beforeSave?: (payload: any, o: { draft: any; isNew: boolean; batch: string }) => Promise<any>;
+  /** Shown below the fields (e.g. a supply item's manuals and warranties). */
+  extra?: React.ReactNode;
 }) {
   const meta = useMeta();
   const def = meta.collections[collection];
@@ -148,6 +150,7 @@ export function RecordForm({ collection, record, fields, title, onClose, onSaved
         })}
         <button type="submit" hidden />
       </form>
+      {extra}
     </Modal>
   );
 }

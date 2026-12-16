@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.38.0
+
+- **Manuals and warranties in a supply's details.** Opening an item on **Supplies** now shows its manuals, receipts and warranties at the bottom; tap one to open it. You can add a receipt or warranty from there, or ask the assistant to find the item's manual.
+
 ## 1.37.0
 
 - **From a supply to its manual or warranty.** On **Supplies**, an item with a manual shows a **Manual** link, and one with receipts or warranties shows a link coloured by its warranty (green while covered, yellow in its last month). Each opens the manual or document directly, or the item's section on **Manuals & warranties** when there are several. A power station or generator that is also a supply item counts too.

@@ -126,6 +126,46 @@ export function DocsPanel({ docs, link }: { docs: any[]; link: DocLink }) {
 /** Shared empty list: a store selector must not return a new array on every call, or React re-renders forever. */
 const NO_ROWS: any[] = [];
 
+/**
+ * Manuals, receipts and warranties of one piece of equipment, as links, for its edit form (Supplies): each opens the
+ * manual or document; receipts can be added from here.
+ */
+export function EquipmentLinksPanel({ groups, link, name }: { groups?: { manuals: any[]; docs: any[] }[]; link: DocLink; name: string }) {
+  const files = useManualFiles();
+  const manuals = (groups || []).flatMap((g) => g.manuals);
+  const docs = (groups || []).flatMap((g) => g.docs);
+  return (
+    <div className="card flush mt-16">
+      <div className="row" style={{ padding: '10px 14px 6px', gap: 8 }}>
+        <div className="small strong grow">Manuals & warranties</div>
+        <DocUploadButton link={link} label="Add receipt or warranty" small />
+      </div>
+      {!manuals.length && !docs.length && (
+        <div className="tiny muted" style={{ padding: '0 14px 12px' }}>
+          No manual, receipt or warranty for this item yet. Add a receipt or warranty here, or <button type="button" className="linkish" onClick={() => askAssistant(`Find the user manual for my "${name}" (${link.item_collection} id ${link.item_id}) and save it to my manuals, linked to it. Ask me if you need the exact model.`)}>ask the assistant to find its manual</button>.
+        </div>
+      )}
+      {manuals.map((m) => (
+        <Link key={`m${m.id}`} to={`/manuals/${m.id}`} className="toc-row" style={{ color: 'inherit', gap: 8 }}>
+          <BookOpen size={15} />
+          <span className="grow ellipsis small">{m.name}</span>
+          <span className="badge blue">Manual</span>
+        </Link>
+      ))}
+      {docs.map((d) => {
+        const w = warrantyBadge(d);
+        return (
+          <Link key={`d${d.id}`} to={`/manuals/doc/${d.id}`} className="toc-row" style={{ color: 'inherit', gap: 8 }}>
+            <DocIcon d={d} f={d.file_id ? files[d.file_id] : null} size={15} />
+            <span className="grow ellipsis small">{d.name}</span>
+            {w ? <span className={`badge ${w.cls}`}>{w.text.replace('Under warranty until', 'until')}</span> : <span className="badge">{d.kind || 'Receipt'}</span>}
+          </Link>
+        );
+      })}
+    </div>
+  );
+}
+
 /** Choose the equipment record from the collection picked above. */
 export function ItemPicker({ draft, set }: { draft: any; set: (k: string, v: any) => void }) {
   const rows = useStore((s) => (draft.item_collection ? s.data[draft.item_collection] : null)) || NO_ROWS;

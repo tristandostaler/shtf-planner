@@ -632,3 +632,4 @@ mark { background: color-mix(in srgb, var(--accent) 35%, transparent); color: in
 .member-photo.item { max-height: 260px; }
 .photo-box.item { min-height: 110px; }
 .thumb { display: block; flex-shrink: 0; object-fit: cover; border-radius: 8px; background: var(--surface-3); }
+.linkish { border: 0; padding: 0; background: none; font: inherit; color: var(--accent); cursor: pointer; text-decoration: underline; text-underline-offset: 2px; }
