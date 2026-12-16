@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.39.0
+
+- **Swipe through manuals.** On a phone, swipe left on a manual's page for the next page and right for the previous one. On a computer, the left and right arrow keys turn pages (not while you are typing in a box).
+- **Fix: a manual's contents would not scroll on a phone.** The **Contents** list showed its first entries only; it now scrolls.
+
 ## 1.38.1
 
 - **Manual pages fit the screen.** The PDF viewer now shows the whole page without scrolling. The fit button next to the zoom buttons switches to fit-width for small print, and back.
