@@ -618,7 +618,7 @@ body.map-full-open { overflow: hidden; }
    list keeps its own height limit, with a scrollbar that stays visible so it is clear there is more. */
 /* `.card.manual-toc`, not `.manual-toc`: `.card.flush` sets overflow: hidden, which would otherwise win and stop the list scrolling. */
 .card.manual-toc { overflow: visible; }
-@media (max-width: 1100px) { .card.manual-toc { max-height: 50vh; overflow-y: auto; overscroll-behavior: contain; -webkit-overflow-scrolling: touch; } }
+@media (max-width: 1100px) { .card.manual-toc { max-height: 50vh; overflow-y: auto; } }
 .manual-layout > :first-child, .manual-toc { scrollbar-width: thin; scrollbar-color: var(--border-strong) transparent; }
 .manual-layout > :first-child::-webkit-scrollbar, .manual-toc::-webkit-scrollbar { width: 8px; }
 .manual-layout > :first-child::-webkit-scrollbar-thumb, .manual-toc::-webkit-scrollbar-thumb { background: var(--border-strong); border-radius: 8px; }

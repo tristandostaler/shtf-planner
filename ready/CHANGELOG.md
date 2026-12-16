@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.39.1
+
+- **Fix: scrolling stuck at the end of a manual's contents on a phone.** Once you reach the top or bottom of the **Contents** list, keep scrolling and the rest of the page moves, as it should.
+
 ## 1.39.0
 
 - **Swipe through manuals.** On a phone, swipe left on a manual's page for the next page and right for the previous one. On a computer, the left and right arrow keys turn pages (not while you are typing in a box).
