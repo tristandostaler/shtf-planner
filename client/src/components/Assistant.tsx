@@ -139,6 +139,8 @@ export function Assistant({ onClose, onNavigate }: { onClose: () => void; onNavi
   const [chats, setChats] = useState<any[] | null>(null);
   const [undone, setUndone] = useState<Set<string>>(new Set());
   const bodyRef = useRef<HTMLDivElement>(null);
+  // Follow new text only while the reader is at the bottom; scrolling up to read stops it, scrolling back down resumes it.
+  const stickRef = useRef(true);
   const taRef = useRef<HTMLTextAreaElement>(null);
   const pending = usePendingPrompt();
   const running = isBusy(session);
@@ -152,7 +154,8 @@ export function Assistant({ onClose, onNavigate }: { onClose: () => void; onNavi
   }, [onNavigate, loadStatus]);
   // Show the saved messages when the panel opens or a conversation is picked; a busy one is already live in memory.
   useEffect(() => { if (chatId && !isBusy(sessions.get(chatId))) loadChat(chatId); }, [chatId]);
-  useEffect(() => { bodyRef.current?.scrollTo({ top: bodyRef.current.scrollHeight }); }, [msgs, live?.text, live?.tools.length, liveUser, queue.length]);
+  useEffect(() => { stickRef.current = true; }, [chatId]);
+  useEffect(() => { if (stickRef.current) bodyRef.current?.scrollTo({ top: bodyRef.current.scrollHeight }); }, [chatId, msgs, live?.text, live?.tools.length, liveUser, queue.length]);
   useEffect(() => {
     if (!status || status.active) return;
     const t = setInterval(() => loadStatus(), 2500); // pick up a sign-in done in the card or another tab
@@ -207,6 +210,7 @@ export function Assistant({ onClose, onNavigate }: { onClose: () => void; onNavi
     setQrs([]);
     setDocs([]);
     if (taRef.current) taRef.current.style.height = 'auto';
+    stickRef.current = true;
     submit(chatId, { text, images, docs: documents }, getPageContext() || location.pathname).catch(toastError);
   };
 
@@ -264,7 +268,7 @@ export function Assistant({ onClose, onNavigate }: { onClose: () => void; onNavi
         </div>
       )}
 
-      <div className="ai-body" ref={bodyRef} onClick={openInternal}>
+      <div className="ai-body" ref={bodyRef} onClick={openInternal} onScroll={(e) => { const b = e.currentTarget; stickRef.current = b.scrollHeight - b.scrollTop - b.clientHeight < 40; }}>
         {status && !status.active && (
           <div className="col" style={{ gap: 12 }}>
             <p className="small muted">Connect your DeepSeek account to let the assistant plan with you and edit anything in Ready. Requests are billed to your DeepSeek credits.</p>

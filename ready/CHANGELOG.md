@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.39.2
+
+- **Fix: the assistant chat no longer pulls you down while you read.** Scroll up during an answer to reread earlier messages and the chat stays where you are; scroll back to the bottom (or send a message) and it follows the answer again.
+
 ## 1.39.1
 
 - **Fix: scrolling stuck at the end of a manual's contents on a phone.** Once you reach the top or bottom of the **Contents** list, keep scrolling and the rest of the page moves, as it should.
