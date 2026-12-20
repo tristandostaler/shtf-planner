@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { Settings as SettingsIcon, LogOut, KeyRound, ExternalLink, Download, Upload, RotateCcw, Wallet, Sparkles, Loader2, ShieldCheck, Trash2, Target, Home, Zap, Radio, SlidersHorizontal, MapPin, Crosshair, Plug, Plus, RefreshCw, Printer, Globe, CheckCircle2, AlertTriangle } from 'lucide-react';
-import { useSettings, saveSettings, bootstrap, useHa, useRows, loadHa } from '../lib/store';
+import { useSettings, saveSettings, bootstrap, useHa, useRows, loadHa, useMaps } from '../lib/store';
 import { useGps } from './Tools';
 import * as C from '../../../shared/calculators.mjs';
 import { api } from '../lib/api';
@@ -492,6 +492,7 @@ function HomeLocationCard() {
         {grid && <span className="small muted">MGRS: <b>{grid}</b></span>}
         {s.home_lat != null && <Link className="btn sm ghost" to={`/maps?lat=${s.home_lat}&lon=${s.home_lon}`}>Show on map</Link>}
       </div>
+      <DefaultMapField />
       <div className="field" id="alerts">
         <label htmlFor="s-official">Official weather and emergency alerts</label>
         <select id="s-official" className="select" value={s.official_alerts || 'off'} onChange={(e) => save({ official_alerts: e.target.value }, 'Official alerts')}>
@@ -499,6 +500,26 @@ function HomeLocationCard() {
         </select>
         <span className="hint">Checked every 10 minutes while the server is online, and shown on the dashboard and in Field tools → Weather & alerts. Your home location, rounded to about 1 km, is sent to that service.{s.official_alerts && s.official_alerts !== 'off' && s.home_lat == null ? ' Set your home location above first.' : ''}</span>
       </div>
+    </div>
+  );
+}
+
+/** Which map the Maps page opens on: automatic, the online map, or one of the offline maps. */
+function DefaultMapField() {
+  const s = useSettings();
+  const maps = useMaps();
+  const v = String(s.default_map ?? '');
+  const missing = v && v !== 'online' && !maps.some((m: any) => String(m.id) === v);
+  const save = (val: string) => saveSettings({ default_map: val }).then(({ batch }) => toast('Default map saved', { batch })).catch(toastError);
+  return (
+    <div className="field" id="default-map">
+      <label htmlFor="s-default-map">Default map</label>
+      <select id="s-default-map" className="select" value={missing ? '' : v} onChange={(e) => save(e.target.value)}>
+        <option value="">Automatic (first offline map)</option>
+        <option value="online">Online map (OpenStreetMap)</option>
+        {maps.map((m: any) => <option key={m.id} value={String(m.id)}>{m.name}{m.kind === 'pdf' ? ' (PDF)' : ''}</option>)}
+      </select>
+      <span className="hint">The map the Maps page opens on. A link to a place still opens an offline map that covers it. You can also pick it with the star next to each map on the Maps page.{missing ? ' The map chosen before was deleted, so the first offline map opens.' : ''}</span>
     </div>
   );
 }

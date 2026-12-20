@@ -5,7 +5,7 @@ import 'maplibre-gl/dist/maplibre-gl.css';
 // MapLibre loads its worker from a separate file; let Vite bundle it and hand over the URL.
 import workerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?worker&url';
 maplibregl.setWorkerUrl(workerUrl);
-import { Map as MapIcon, Upload, Trash2, LocateFixed, Plus, Home, ZoomIn, ZoomOut, Globe, FileText, Layers, X, Crosshair, Maximize2, Minimize2, GripHorizontal, GripVertical, Lock, LockOpen } from 'lucide-react';
+import { Map as MapIcon, Star, Upload, Trash2, LocateFixed, Plus, Home, ZoomIn, ZoomOut, Globe, FileText, Layers, X, Crosshair, Maximize2, Minimize2, GripHorizontal, GripVertical, Lock, LockOpen } from 'lucide-react';
 import * as C from '../../../shared/calculators.mjs';
 import { BASE } from '../lib/api';
 import { useMaps, useRows, useSettings, saveSettings, loadMaps, updateRow } from '../lib/store';
@@ -454,15 +454,33 @@ export default function MapsPage() {
     const lat = Number(sp.get('lat')), lon = Number(sp.get('lon'));
     if (sp.get('lat') && Number.isFinite(lat) && Number.isFinite(lon)) { setFocus({ lat, lon, z: 14 }); if (!sp.get('place')) setPicked({ lat, lon }); }
   }, [sp]);
+  // The map to open on: one covering the place being shown, else the default map (Settings), else the first tile map.
+  const defaultMap = String(s.default_map ?? '');
+  const opened = useRef(false);
   useEffect(() => {
     if (sel && sel !== ONLINE && !maps.some((m: any) => m.id === sel.id)) setSel(null);
     if (!sel && maps.length) {
       const tile = maps.filter((m: any) => m.kind !== 'pdf');
       const lat = Number(sp.get('lat')), lon = Number(sp.get('lon'));
       const covering = sp.get('lat') ? tile.find((m: any) => m.bounds && lon >= m.bounds[0] && lon <= m.bounds[2] && lat >= m.bounds[1] && lat <= m.bounds[3]) : null;
-      setSel(covering || tile[0] || maps[0]);
+      const chosen = maps.find((m: any) => String(m.id) === defaultMap);
+      setSel(covering || chosen || tile[0] || maps[0]);
+      if (!opened.current && !covering && defaultMap === ONLINE) setOnline(true);
     }
+    if (!opened.current && !maps.length && defaultMap === ONLINE) setOnline(true);
+    if (maps.length || defaultMap === ONLINE) opened.current = true;
   }, [maps]);
+  const makeDefault = (v: string, label: string) =>
+    saveSettings({ default_map: v }).then(({ batch }) => toast(v ? `${label} is now the default map` : 'Default map: automatic', { batch })).catch(toastError);
+  const DefaultStar = ({ v, label }: { v: string; label: string }) => {
+    const on = defaultMap === v;
+    return (
+      <button className="icon-btn" aria-pressed={on} aria-label={on ? `${label} is the default map (click for automatic)` : `Open ${label} by default`} title={on ? 'Default map: click to go back to automatic' : 'Open this map by default'}
+        onClick={(e) => { e.stopPropagation(); makeDefault(on ? '' : v, label); }}>
+        <Star size={15} fill={on ? 'currentColor' : 'none'} color={on ? 'var(--accent)' : undefined} />
+      </button>
+    );
+  };
   useEffect(() => {
     if (!follow) return;
     if (!('geolocation' in navigator) || !window.isSecureContext) { toastError(new Error('Location needs a secure connection (https or localhost).')); setFollow(false); return; }
@@ -596,6 +614,7 @@ export default function MapsPage() {
                     <div className="title ellipsis" title="Double-click the name to rename"><InlineEdit value={m.name} onSave={(v) => api(`/maps/${m.id}`, { method: 'PATCH', body: { name: v } }).then(loadMaps).catch(toastError)} /></div>
                     <div className="meta"><span>{m.kind === 'pdf' ? (m.georef ? 'GeoPDF' : 'PDF') : `${m.kind} · ${m.format === 'pbf' ? 'vector' : m.format}`}</span>{m.kind !== 'pdf' && <span>zoom {m.minzoom}–{m.maxzoom}</span>}<span>{sizeLabel(m.size)}</span></div>
                   </div>
+                  <DefaultStar v={String(m.id)} label={`"${m.name}"`} />
                   <button className="icon-btn" aria-label={`Delete ${m.name}`} onClick={(e) => { e.stopPropagation(); remove(m); }}><Trash2 size={15} /></button>
                 </div>
               ))}
@@ -603,6 +622,7 @@ export default function MapsPage() {
                 onClick={() => setOnline(true)} onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setOnline(true); } }}>
                 <div className="icon-tile" style={{ width: 34, height: 34 }}><Globe size={16} /></div>
                 <div className="grow"><div className="title">Online map (OpenStreetMap)</div><div className="meta"><span>Needs internet; shows OpenStreetMap the area you look at</span></div></div>
+                <DefaultStar v={ONLINE} label="The online map" />
               </div>
             </div>
           </div>

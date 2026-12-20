@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.41.0
+
+- **Choose your default map.** On **Maps**, tap the star next to a map (or next to the online map) to open it by default; tap it again to go back to automatic (the first offline map). It is also under **Settings → Home location → Default map**. A link to a place still opens an offline map that covers it. The Ready Android app has the same choice on its map screen.
+
 ## 1.40.0
 
 - **Log generator test runs.** On **Power & batteries**, each generator shows when it was last run, with a **Log run** button that records a run today (you can also set the date when editing it). Ready reminds you on the dashboard when a monthly test run is due. The Ready Android app's **Log run** now syncs with the Hub instead of being lost.

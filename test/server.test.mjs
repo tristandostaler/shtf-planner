@@ -372,6 +372,16 @@ test('power stations: days of stored power, solar recharge, oversize loads, remi
   assert.ok(calc.alerts().some((a) => a.type === 'station-charge' && a.id === station.id));
 });
 
+test('default map setting: automatic by default, saves online or a map id', () => {
+  const c = () => ({ source: 'user', batch: crud.newBatch() });
+  assert.equal(crud.getSettings().default_map, '');
+  crud.setSettings({ default_map: 'online' }, c());
+  assert.equal(crud.getSettings().default_map, 'online');
+  crud.setSettings({ default_map: '3' }, c());
+  assert.equal(crud.getSettings().default_map, '3');
+  crud.setSettings({ default_map: '' }, c());
+});
+
 test('generators get a monthly test-run reminder from last_run', () => {
   const c = () => ({ source: 'user', batch: crud.newBatch() });
   const g = crud.create('generators', { name: 'Test gen', running_w: 3000, last_run: crud.today() }, c());
