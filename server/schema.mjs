@@ -263,6 +263,7 @@ export const collections = {
       running_w_propane: { type: 'number', desc: 'Rated watts on propane (usually about 10% less). Empty = 90% of the gasoline rating' },
       surge_w_propane: { type: 'number', desc: 'Starting watts on propane. Empty = 90% of the gasoline rating' },
       inventory_id: { type: 'int', desc: 'The Supplies (inventory) item that is this generator, if it is also listed there. Empty = not linked' },
+      last_run: { type: 'date', desc: 'YYYY-MM-DD of the last test run (start it and run it under load for 15–30 minutes, about once a month, so the fuel system and battery stay ready). Set it to today when the user says they ran it. Empty = never recorded' },
       notes: { type: 'text' },
     },
   },

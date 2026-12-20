@@ -372,6 +372,21 @@ test('power stations: days of stored power, solar recharge, oversize loads, remi
   assert.ok(calc.alerts().some((a) => a.type === 'station-charge' && a.id === station.id));
 });
 
+test('generators get a monthly test-run reminder from last_run', () => {
+  const c = () => ({ source: 'user', batch: crud.newBatch() });
+  const g = crud.create('generators', { name: 'Test gen', running_w: 3000, last_run: crud.today() }, c());
+  assert.equal(crud.get('generators', g.id).last_run, crud.today(), 'last_run is stored');
+  const runAlert = () => calc.alerts().find((a) => a.type === 'generator-run' && a.id === g.id);
+  assert.equal(runAlert(), undefined, 'run today: no reminder');
+  crud.update('generators', g.id, { last_run: crud.addDays(crud.today(), -40) }, c());
+  assert.equal(runAlert()?.level, 'info');
+  crud.update('generators', g.id, { last_run: crud.addDays(crud.today(), -90) }, c());
+  assert.equal(runAlert()?.level, 'warn');
+  crud.update('generators', g.id, { last_run: null }, c());
+  assert.equal(runAlert(), undefined, 'a new generator gets two weeks before the first reminder');
+  crud.remove('generators', g.id, c());
+});
+
 test('appliances can run from the generator: they leave stored power and size the fuel', () => {
   const c = () => ({ source: 'user', batch: crud.newBatch() });
   crud.setSettings({ generator_l_per_hour: 0, generator_l_per_kwh: 0.5, target_days: 10 }, c());

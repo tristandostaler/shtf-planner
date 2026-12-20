@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.40.0
+
+- **Log generator test runs.** On **Power & batteries**, each generator shows when it was last run, with a **Log run** button that records a run today (you can also set the date when editing it). Ready reminds you on the dashboard when a monthly test run is due. The Ready Android app's **Log run** now syncs with the Hub instead of being lost.
+
 ## 1.39.2
 
 - **Fix: the assistant chat no longer pulls you down while you read.** Scroll up during an answer to reread earlier messages and the chat stays where you are; scroll back to the bottom (or send a message) and it follows the answer again.

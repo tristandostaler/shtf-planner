@@ -1,19 +1,32 @@
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
-import { Plus, Fuel, Package } from 'lucide-react';
-import { useRows } from '../lib/store';
-import { Modal } from '../components/ui';
+import { Plus, Fuel, Package, Play } from 'lucide-react';
+import { useRows, updateRow } from '../lib/store';
+import { uid } from '../lib/api';
+import { Modal, toast, toastError } from '../components/ui';
 import { RecordForm } from '../components/RecordForm';
-import { fmtNum } from '../lib/format';
+import { fmtNum, todayStr } from '../lib/format';
 import { GENERATOR_PRESETS } from '../lib/powerStations';
 
-const GEN_FIELDS = ['name', 'model', 'kind', 'fuel', 'runs_on', 'running_w', 'surge_w', 'running_w_propane', 'surge_w_propane', 'inventory_id', 'notes'];
+const GEN_FIELDS = ['name', 'model', 'kind', 'fuel', 'runs_on', 'running_w', 'surge_w', 'running_w_propane', 'surge_w_propane', 'inventory_id', 'last_run', 'notes'];
 const GEN_HINTS = {
   kind: 'Inverter: clean power that power stations and electronics accept, and it throttles down at light load. Conventional: constant speed.',
   runs_on: 'The fuel you plan to use in an outage. On propane, output is about 10% lower.',
   running_w: 'Running (rated) watts on gasoline, on the label or in the manual.',
   running_w_propane: 'Leave empty to use 90% of the gasoline rating.',
+  last_run: 'Run it under load for 15–30 minutes about once a month. Ready reminds you when a run is due.',
 };
+
+/** Days since a YYYY-MM-DD date. */
+const daysSince = (d: string) => Math.round((new Date(`${todayStr()}T12:00:00Z`).getTime() - new Date(`${d}T12:00:00Z`).getTime()) / 86400000);
+
+async function logRun(g: any) {
+  try {
+    const batch = uid();
+    await updateRow('generators', g.id, { last_run: todayStr() }, batch);
+    toast(`Logged a test run of ${g.name}`, { batch });
+  } catch (e) { toastError(e); }
+}
 
 /** Picks the Supplies item that is the same unit, so it is not tracked twice without a link. */
 export function SupplyLink({ value, onChange }: { value: any; onChange: (v: number | null) => void }) {
@@ -74,7 +87,13 @@ export default function GeneratorSection({ plan }: { plan: any }) {
                     {plan?.id === g.id && plan.runningW > 0 && <span>{fmtNum(plan.runningW, 0)} W running · {fmtNum(plan.surgeW, 0)} W starting</span>}
                     {item && <Link to="/supplies" onClick={(e) => e.stopPropagation()}><Package size={11} style={{ verticalAlign: -1 }} /> {item.name} in Supplies</Link>}
                   </div>
+                  <div className="meta">
+                    {g.last_run
+                      ? <span className={`badge ${daysSince(g.last_run) > 60 ? 'red' : daysSince(g.last_run) > 30 ? 'yellow' : 'green'}`}>Last run {g.last_run}</span>
+                      : <span className="badge yellow">Never test-run</span>}
+                  </div>
                 </div>
+                <button className="btn sm" title="Record a test run today" onClick={(e) => { e.stopPropagation(); logRun(g); }}><Play size={14} /> Log run</button>
               </div>
             );
           })}

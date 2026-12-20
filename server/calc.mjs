@@ -438,6 +438,14 @@ export function alerts() {
     if ((s.charge_percent ?? 100) < 50) out.push({ level: 'warn', type: 'station-low', collection: 'power_stations', id: s.id, text: `${s.name} is at ${s.charge_percent}%: charge it while you have power` });
     else if (due && due <= now) out.push({ level: 'info', type: 'station-charge', collection: 'power_stations', id: s.id, text: `Top up ${s.name} (${s.last_charged ? `last charged ${s.last_charged}` : 'no charge date recorded'})` });
   }
+  // Generators: a test run about once a month (new ones get two weeks before the first reminder).
+  for (const g of list('generators')) {
+    const created = String(g.created_at || '').slice(0, 10);
+    const due = g.last_run ? addDays(g.last_run, 30) : created && created < addDays(now, -14) ? created : null;
+    if (!due || due > now) continue;
+    const late = g.last_run && g.last_run <= addDays(now, -60);
+    out.push({ level: late ? 'warn' : 'info', type: 'generator-run', collection: 'generators', id: g.id, to: '/power', text: g.last_run ? `Test-run ${g.name} (last run ${g.last_run})` : `Test-run ${g.name} (no run recorded)` });
+  }
   out.push(...officialAlerts());
   out.push(...haAlerts());
   const active = list('scenarios').filter((s) => s.active);
