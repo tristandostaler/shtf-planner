@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.45.0
+
+- **Edit or retry a message in the assistant.** Each message you sent has a pencil (**Edit message**) and an arrow (**Retry message**), and answers have a **Retry** button, like in the Ready Android app. Editing puts the message back in the text box with its photos and documents, so you can change, remove or add any of them. The new answer replaces the old one and everything after it. Changes the assistant already made to your plan stay unless you undo them first.
+- **The assistant says why a message could not be sent**, instead of the message just disappearing.
+
 ## 1.44.3
 
 - **Fix: moved waypoints stayed where they were on the map until you reloaded the page.** On **Maps**, a waypoint linked to a meeting point now moves as soon as you save it.

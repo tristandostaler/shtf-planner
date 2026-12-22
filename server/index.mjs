@@ -10,7 +10,7 @@ import { templateCatalog, applyTemplate, applyScenario, applyList, BUNDLES, temp
 import { applyCustomizations, choicesMeta, editChoices, setDefaults, COUNTS } from './choices.mjs';
 import { addShortfallsToShopping } from './shopping.mjs';
 import * as ds from './deepseek/auth.mjs';
-import { runTurn, chatMessagesForClient, rewindChat, storeImages, storeDocuments, suggestFields } from './ai/agent.mjs';
+import { runTurn, chatMessagesForClient, rewindChat, replaceMessage, storeImages, storeDocuments, suggestFields } from './ai/agent.mjs';
 import { saveAttachedDocument } from './ai/tools.mjs';
 import * as vault from './vault.mjs';
 import * as photos from './photos.mjs';
@@ -571,18 +571,33 @@ app.post('/api/chats/:id/documents/:docId/manual', wrap(async (req) => {
 }));
 
 const running = new Map();
+/** Waits (5 s at most) for a turn that was just stopped to wind down. False if the chat is still busy. */
+async function chatIdle(chatId) {
+  for (let i = 0; running.has(chatId) && i < 50; i++) await new Promise((r) => setTimeout(r, 100));
+  return !running.has(chatId);
+}
+// With `replaces` (edit or retry), the message takes the place of that user message and all that followed it;
+// keep_images / keep_documents are the ids of its attachments to carry over.
 app.post('/api/chats/:id/messages', async (req, res) => {
   const chatId = Number(req.params.id);
   const chat = getDb().prepare('SELECT * FROM chats WHERE id = ?').get(chatId);
   const rawImages = Array.isArray(req.body?.images) ? req.body.images : [];
   const rawDocs = Array.isArray(req.body?.documents) ? req.body.documents : [];
+  const replaces = Number(req.body?.replaces) || null;
+  const ids = (v) => (replaces && Array.isArray(v) ? v.map(Number) : []);
+  const [keepImages, keepDocuments] = [ids(req.body?.keep_images), ids(req.body?.keep_documents)];
   const text = String(req.body?.text || '').trim()
-    || (rawDocs.length ? 'Here is a document. Read it, tell me what matters, and update my plan where it helps.' : rawImages.length ? 'Here is a photo of what I have. Identify it and update my plan.' : '');
+    || (rawDocs.length || keepDocuments.length ? 'Here is a document. Read it, tell me what matters, and update my plan where it helps.' : rawImages.length || keepImages.length ? 'Here is a photo of what I have. Identify it and update my plan.' : '');
   if (!chat) return res.status(404).json({ error: 'Chat not found' });
   if (!text) return res.status(400).json({ error: 'Empty message' });
+  if (replaces) await chatIdle(chatId);
+  if (res.destroyed) return;
   if (running.has(chatId)) return res.status(409).json({ error: 'The assistant is still working on this chat' });
   let images, documents;
-  try { images = storeImages(chatId, rawImages); documents = storeDocuments(chatId, rawDocs); } catch (e) { return res.status(e.status || 400).json({ error: e.message }); }
+  try {
+    if (replaces) ({ images, documents } = replaceMessage(chatId, replaces, { images: rawImages, documents: rawDocs, keepImages, keepDocuments }));
+    else { images = storeImages(chatId, rawImages); documents = storeDocuments(chatId, rawDocs); }
+  } catch (e) { return res.status(e.status || 400).json({ error: e.message }); }
   res.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-cache, no-transform', Connection: 'keep-alive', 'X-Accel-Buffering': 'no' });
   const controller = new AbortController();
   running.set(chatId, controller);
@@ -605,8 +620,7 @@ app.post('/api/chats/:id/messages', async (req, res) => {
 app.delete('/api/chats/:id/messages/:messageId', wrap(async (req) => {
   const chatId = Number(req.params.id);
   running.get(chatId)?.abort();
-  for (let i = 0; running.has(chatId) && i < 50; i++) await new Promise((r) => setTimeout(r, 100));
-  if (running.has(chatId)) throw Object.assign(new Error('The assistant is still working on this chat'), { status: 409 });
+  if (!(await chatIdle(chatId))) throw Object.assign(new Error('The assistant is still working on this chat'), { status: 409 });
   if (!rewindChat(chatId, Number(req.params.messageId))) throw new crud.NotFoundError('Message not found');
   return { ok: true };
 }));

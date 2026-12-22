@@ -9,7 +9,7 @@ const MAX_FILE_BYTES = 25 * 1024 * 1024;
 const MAX_CHARS = 150_000;
 
 /** file_id: a PDF's file, uploaded so it can be kept as a manual or receipt later. */
-export type Doc = { name: string; text: string; shortened?: boolean; file_id?: number };
+export type Doc = { name: string; text: string; shortened?: boolean; file_id?: number; /** Already stored with a sent message that is being edited; its text stays on the server. */ id?: number };
 
 const TEXT_EXT = /\.(txt|md|markdown|csv|tsv|json|xml|html?|ics|vcf|yaml|yml|log|rtf|ini|cfg|conf|tex|srt|gpx|kml)$/i;
 

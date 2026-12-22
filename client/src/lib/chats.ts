@@ -1,5 +1,5 @@
 import { useSyncExternalStore } from 'react';
-import { api, streamPost } from './api';
+import { api, streamPost, BASE } from './api';
 import { MAX_PHOTOS } from './photos';
 import { MAX_DOCUMENTS, type Doc } from './documents';
 import { refresh } from './store';
@@ -11,7 +11,8 @@ import { refresh } from './store';
 
 export type Msg = { id: number; role: string; content: string; reasoning?: string; batch?: string; meta?: any; tool_calls?: any[] };
 export type Live = { text: string; reasoning: string; tools: { id: string; label: string; status: string; error?: string; summary?: string }[]; error?: string; done?: boolean; batch?: string; changes?: number };
-export type Queued = { text: string; images: string[]; docs: Doc[] };
+/** `replaces` is the id of a sent message to edit or retry. Its own photos (as their URLs) and documents (with `id`) can be sent again. */
+export type Queued = { text: string; images: string[]; docs: Doc[]; replaces?: number };
 export type Session = {
   id: number;
   msgs: Msg[];
@@ -47,9 +48,15 @@ export const setActive = (id: number | null) => {
 export const useActive = () => useSyncExternalStore(subscribe, () => active);
 
 // ---- callbacks the panel provides ----
-type Handlers = { onNavigate?: (page: string, id?: number | null, extra?: { pdf_page?: number }) => void; onTurnEnd?: (error?: string) => void };
+type Handlers = { onNavigate?: (page: string, id?: number | null, extra?: { pdf_page?: number }) => void; onTurnEnd?: (error?: string, refused?: boolean) => void };
 let handlers: Handlers = {};
 export const setChatHandlers = (h: Handlers) => { handlers = h; };
+
+const imageUrl = (chatId: number, id: number) => `${BASE}/api/chats/${chatId}/images/${id}`;
+export const messageImages = (chatId: number, m: Msg): string[] => (m.meta?.images || []).map((id: number) => imageUrl(chatId, id));
+export const messageDocs = (m: Msg): Doc[] => (m.meta?.documentInfo || []).map((d: any) => ({ ...d, text: '' }));
+/** The id of a photo already on the server, or null for a new one (a data URL). */
+const storedImage = (src: string) => (src.startsWith('data:') ? null : Number(src.split('/').pop()));
 
 let creating: Promise<number> | null = null;
 const aborts = new Map<number, AbortController>();
@@ -103,6 +110,7 @@ export async function submit(id: number | null, q: Queued, context: string): Pro
     id = await creating;
   }
   contexts.set(id, context);
+  if (q.replaces && sessions.get(id)?.live) throw new Error('Wait for the assistant to finish, or stop it first');
   if (isBusy(sessions.get(id))) patch(id, { queue: [...sessions.get(id)!.queue, q] });
   else void run(id, q);
   return id;
@@ -118,20 +126,25 @@ function merge(queue: Queued[]): Queued {
 }
 
 async function run(id: number, q: Queued) {
-  const { text, images, docs } = q;
+  const { text, images, docs, replaces } = q;
   const l: Live = { text: '', reasoning: '', tools: [] };
   patch(id, {
     liveUser: text || (docs.length ? 'Here is a document. Read it, tell me what matters, and update my plan where it helps.' : 'Here is a photo of what I have. Identify it and update my plan.'),
     liveImages: images,
     liveDocs: docs,
-    liveFrom: (sessions.get(id)?.msgs || []).reduce((m, x) => Math.max(m, x.id), 0),
+    liveFrom: replaces ? replaces - 1 : (sessions.get(id)?.msgs || []).reduce((m, x) => Math.max(m, x.id), 0),
     live: { ...l },
   });
   const ac = new AbortController();
   aborts.set(id, ac);
   const touched = new Set<string>();
+  let refused = false;
+  const body = {
+    text, images: images.filter((i) => storedImage(i) == null), documents: docs.filter((d) => !d.id), context: contexts.get(id),
+    ...(replaces ? { replaces, keep_images: images.map(storedImage).filter((i) => i != null), keep_documents: docs.map((d) => d.id).filter(Boolean) } : {}),
+  };
   try {
-    await streamPost(`/chats/${id}/messages`, { text, images, documents: docs, context: contexts.get(id) }, (ev, data) => {
+    await streamPost(`/chats/${id}/messages`, body, (ev, data) => {
       if (ev === 'text') l.text += data.delta;
       else if (ev === 'reasoning') l.reasoning += data.delta;
       else if (ev === 'tool') {
@@ -144,7 +157,7 @@ async function run(id: number, q: Queued) {
       patch(id, { live: { ...l, tools: [...l.tools] } });
     }, ac.signal);
   } catch (e: any) {
-    if (e.name !== 'AbortError') l.error = e.message;
+    if (e.name !== 'AbortError') { l.error = e.message; refused = true; }
   }
   if (aborts.get(id) === ac) aborts.delete(id);
   if (!sessions.has(id)) return; // deleted while it ran
@@ -153,7 +166,7 @@ async function run(id: number, q: Queued) {
   await loadChat(id);
   if (!sessions.has(id)) return;
   patch(id, { live: null, liveFrom: null, liveUser: '', liveImages: [], liveDocs: [] });
-  handlers.onTurnEnd?.(l.error);
+  handlers.onTurnEnd?.(l.error, refused);
   if (touched.size) refresh(['templates']);
 
   // The queue is read now: everything waiting goes out as one message.

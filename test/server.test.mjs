@@ -826,3 +826,30 @@ test('a chat can be cut back to one of its user messages', async () => {
   assert.equal(agent.chatMessagesForClient(other).length, 1);
   assert.deepEqual(db.prepare('SELECT id FROM chat_images WHERE chat_id = ?').all(chat).map((r) => r.id), [kept]);
 });
+
+test('replacing a chat message keeps the chosen attachments, and changes nothing when refused', async () => {
+  const agent = await import('../server/ai/agent.mjs');
+  const { getDb } = await import('../server/db.mjs');
+  const db = getDb();
+  const chat = Number(db.prepare('INSERT INTO chats(title) VALUES (NULL)').run().lastInsertRowid);
+  const png = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==';
+  const add = (role, content, meta) => Number(db.prepare('INSERT INTO chat_messages(chat_id, role, content, meta) VALUES (?,?,?,?)').run(chat, role, content, meta ? JSON.stringify(meta) : null).lastInsertRowid);
+  const count = (t) => db.prepare(`SELECT COUNT(*) n FROM ${t} WHERE chat_id = ?`).get(chat).n;
+  const [a, b] = agent.storeImages(chat, [png, png]);
+  const [d1, d2] = agent.storeDocuments(chat, [{ name: 'one.txt', text: 'first' }, { name: 'two.txt', text: 'second' }]);
+  const msg = add('user', 'look', { images: [a, b], documents: [d1.id, d2.id], documentInfo: [d1, d2] });
+  const answer = add('assistant', 'answer');
+
+  const refused = (id, opts, status) => assert.throws(() => agent.replaceMessage(chat, id, opts), { status });
+  refused(answer, {}, 404);
+  refused(msg, { images: [png, png, png], keepImages: [a, b] }, 400);
+  refused(msg, { images: [png], documents: [{ name: 'empty.txt', text: '' }] }, 400);
+  assert.deepEqual([count('chat_messages'), count('chat_images'), count('chat_documents')], [2, 2, 2]);
+
+  // 999999 is not an attachment of this message, so it is ignored.
+  const r = agent.replaceMessage(chat, msg, { images: [png], keepImages: [b, 999999], keepDocuments: [d2.id] });
+  assert.equal(r.images.length, 2);
+  assert.equal(r.images[0], b);
+  assert.deepEqual(r.documents.map((d) => d.name), ['two.txt']);
+  assert.deepEqual([count('chat_messages'), count('chat_images'), count('chat_documents')], [0, 2, 1]);
+});

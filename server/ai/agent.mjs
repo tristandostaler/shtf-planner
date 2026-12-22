@@ -288,15 +288,46 @@ export async function runTurn({ chatId, text, images = [], documents = [], pageC
   return { batch, changes };
 }
 
-/** Removes a user message and everything after it, with the photos and documents attached there. False if there is no such message. */
-export function rewindChat(chatId, messageId) {
+/**
+ * Removes a user message and everything after it, with the photos and documents attached there (except the ids in `keep`).
+ * False if there is no such message.
+ */
+export function rewindChat(chatId, messageId, keep = { images: [], documents: [] }) {
   const db = getDb();
   if (!db.prepare("SELECT 1 FROM chat_messages WHERE id = ? AND chat_id = ? AND role = 'user'").get(messageId, chatId)) return false;
   const metas = db.prepare('SELECT meta FROM chat_messages WHERE chat_id = ? AND id >= ? AND meta IS NOT NULL').all(chatId, messageId).map((r) => JSON.parse(r.meta));
-  for (const id of metas.flatMap((m) => m.images || [])) db.prepare('DELETE FROM chat_images WHERE id = ? AND chat_id = ?').run(id, chatId);
-  for (const id of metas.flatMap((m) => m.documents || [])) db.prepare('DELETE FROM chat_documents WHERE id = ? AND chat_id = ?').run(id, chatId);
+  for (const id of metas.flatMap((m) => m.images || [])) if (!keep.images.includes(id)) db.prepare('DELETE FROM chat_images WHERE id = ? AND chat_id = ?').run(id, chatId);
+  for (const id of metas.flatMap((m) => m.documents || [])) if (!keep.documents.includes(id)) db.prepare('DELETE FROM chat_documents WHERE id = ? AND chat_id = ?').run(id, chatId);
   db.prepare('DELETE FROM chat_messages WHERE chat_id = ? AND id >= ?').run(chatId, messageId);
   return true;
+}
+
+/**
+ * Edit or retry: cuts the chat back to before user message `messageId` and prepares the attachments of the message that
+ * replaces it: those of the old one listed in keepImages / keepDocuments (ids), then the new ones. All or nothing, so a
+ * refused attachment leaves the chat as it was. Returns { images, documents } for runTurn.
+ */
+export function replaceMessage(chatId, messageId, { images = [], documents = [], keepImages = [], keepDocuments = [] } = {}) {
+  const db = getDb();
+  const old = db.prepare("SELECT meta FROM chat_messages WHERE id = ? AND chat_id = ? AND role = 'user'").get(messageId, chatId);
+  if (!old) throw Object.assign(new Error('That message is no longer in this chat'), { status: 404 });
+  const meta = old.meta ? JSON.parse(old.meta) : {};
+  const keptImages = (meta.images || []).filter((id) => keepImages.includes(id));
+  const keptDocs = (meta.documentInfo || []).filter((d) => keepDocuments.includes(d.id));
+  if (keptImages.length + images.length > MAX_IMAGES) throw Object.assign(new Error(`Attach at most ${MAX_IMAGES} photos per message`), { status: 400 });
+  if (keptDocs.length + documents.length > MAX_DOCUMENTS) throw Object.assign(new Error(`Attach at most ${MAX_DOCUMENTS} documents per message`), { status: 400 });
+  db.exec('BEGIN');
+  try {
+    const newImages = storeImages(chatId, images);
+    const docs = [...keptDocs, ...storeDocuments(chatId, documents)];
+    if (docs.reduce((n, d) => n + d.chars, 0) > MAX_DOCS_TOTAL_CHARS) throw Object.assign(new Error('Those documents are too long to send together. Attach fewer or shorter ones.'), { status: 400 });
+    rewindChat(chatId, messageId, { images: keptImages, documents: keptDocs.map((d) => d.id) });
+    db.exec('COMMIT');
+    return { images: [...keptImages, ...newImages], documents: docs };
+  } catch (e) {
+    db.exec('ROLLBACK');
+    throw e;
+  }
 }
 
 export function chatMessagesForClient(chatId) {

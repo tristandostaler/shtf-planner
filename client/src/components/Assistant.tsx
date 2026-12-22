@@ -2,15 +2,15 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { marked } from 'marked';
 import DOMPurify from 'dompurify';
 import { useNavigate } from 'react-router-dom';
-import { X, Plus, Send, Square, Sparkles, Undo2, Check, Loader2, AlertTriangle, ChevronDown, History, Trash2, Brain, Camera, Paperclip, FileText, Globe, QrCode, BookOpen } from 'lucide-react';
+import { X, Plus, Send, Square, Sparkles, Undo2, Check, Loader2, AlertTriangle, ChevronDown, History, Trash2, Brain, Camera, Paperclip, FileText, Globe, QrCode, BookOpen, Pencil, RotateCcw } from 'lucide-react';
 import { api, BASE } from '../lib/api';
 import { IMAGE_ACCEPT, isImage, toDrawable } from '../lib/images';
 import { photoToDataUrl, MAX_PHOTOS } from '../lib/photos';
 import { decodeQr, qrLabel } from '../lib/qr';
 import { attachDocument, isDocument, DOCUMENT_ACCEPT, MAX_DOCUMENTS, type Doc } from '../lib/documents';
 import { undo, useSettings, refresh } from '../lib/store';
-import { useSessions, useActive, setActive, setChatHandlers, loadChat, forget, stopChat, unqueue, submit, isBusy, type Msg } from '../lib/chats';
-import { toast, toastError } from './ui';
+import { useSessions, useActive, setActive, setChatHandlers, loadChat, forget, stopChat, unqueue, submit, isBusy, messageImages, messageDocs, type Msg } from '../lib/chats';
+import { toast, toastError, confirmDialog } from './ui';
 import { DeepSeekCard, useAiStatus } from '../pages/Settings';
 import { getPageContext, usePendingPrompt, takePendingPrompt, takePendingImages } from '../App';
 
@@ -95,11 +95,13 @@ function ToolChip({ t }: { t: { label: string; status: string; error?: string; s
   );
 }
 
-function TurnFoot({ batch, changed, undone, onUndo }: { batch?: string; changed: boolean; undone: boolean; onUndo: () => void }) {
-  if (!batch || !changed) return null;
+function TurnFoot({ batch, changed, undone, onUndo, onRetry }: { batch?: string; changed: boolean; undone: boolean; onUndo: () => void; onRetry?: () => void }) {
+  const undoable = batch && changed;
+  if (!undoable && !onRetry) return null;
   return (
     <div className="turn-foot">
-      {undone ? <span className="badge">Changes undone</span> : <button className="btn sm" onClick={onUndo}><Undo2 size={13} /> Undo these changes</button>}
+      {onRetry && <button className="btn ghost sm" onClick={onRetry}><RotateCcw size={13} /> Retry</button>}
+      {undoable && (undone ? <span className="badge">Changes undone</span> : <button className="btn sm" onClick={onUndo}><Undo2 size={13} /> Undo these changes</button>)}
     </div>
   );
 }
@@ -135,6 +137,8 @@ export function Assistant({ onClose, onNavigate }: { onClose: () => void; onNavi
   const [qrs, setQrs] = useState<(string | null)[]>([]);
   const [docs, setDocs] = useState<Doc[]>([]);
   const [readingPhotos, setReadingPhotos] = useState(false);
+  // A sent message being edited in the composer; what was being typed comes back afterwards.
+  const [editing, setEditing] = useState<{ id: number; chatId: number; draft: { input: string; photos: string[]; qrs: (string | null)[]; docs: Doc[] } } | null>(null);
   const fileRef = useRef<HTMLInputElement>(null);
   const docRef = useRef<HTMLInputElement>(null);
   const [chats, setChats] = useState<any[] | null>(null);
@@ -150,7 +154,7 @@ export function Assistant({ onClose, onNavigate }: { onClose: () => void; onNavi
   useEffect(() => {
     setChatHandlers({
       onNavigate,
-      onTurnEnd: (error) => { if (error && /sign in|api key|expired/i.test(error)) loadStatus(); },
+      onTurnEnd: (error, refused) => { if (error && refused) toastError(new Error(error)); if (error && /sign in|api key|expired/i.test(error)) loadStatus(); },
     });
   }, [onNavigate, loadStatus]);
   // Show the saved messages when the panel opens or a conversation is picked; a busy one is already live in memory.
@@ -205,19 +209,39 @@ export function Assistant({ onClose, onNavigate }: { onClose: () => void; onNavi
     taRef.current?.focus();
   };
 
+  const fill = (d: { input: string; photos: string[]; qrs: (string | null)[]; docs: Doc[] }) => {
+    setInput(d.input); setPhotos(d.photos); setQrs(d.qrs); setDocs(d.docs);
+    setTimeout(() => { const t = taRef.current; if (t) { t.style.height = 'auto'; t.style.height = `${Math.min(160, t.scrollHeight)}px`; } });
+  };
+  const startEditing = (m: Msg) => {
+    const images = messageImages(chatId!, m);
+    setEditing({ id: m.id, chatId: chatId!, draft: editing?.draft || { input, photos, qrs, docs } });
+    fill({ input: m.content, photos: images, qrs: images.map(() => null), docs: messageDocs(m) });
+    setTimeout(() => taRef.current?.focus());
+  };
+  const finishEditing = () => { if (editing) { fill(editing.draft); setEditing(null); } };
+  // An edit belongs to its conversation.
+  useEffect(() => { if (editing && editing.chatId !== chatId) finishEditing(); }, [chatId]);
+
+  /** Asks again for the answer to a message; confirms first when that drops later messages or the plan was changed. */
+  const retry = async (m: Msg, risky: boolean) => {
+    if (risky && !(await confirmDialog('Retry this message?', { ok: 'Retry', detail: 'Its answer and everything after it are replaced. Changes the assistant already made to your plan stay: use "Undo these changes" first if you don\'t want them made twice.' }))) return;
+    finishEditing();
+    stickRef.current = true;
+    submit(chatId, { text: m.content, images: messageImages(chatId!, m), docs: messageDocs(m), replaces: m.id }, getPageContext() || location.pathname).catch(toastError);
+  };
+
   /** Sends to the open conversation; while it is busy the message waits and goes out with the others queued. */
   const send = (text: string, images: string[] = photos, documents: Doc[] = docs) => {
     text = text.trim();
     if ((!text && !images.length && !documents.length) || readingPhotos) return;
+    if (editing && live) { toast('Wait for the assistant to finish, or stop it first'); return; }
     const codes = images === photos ? qrs.map((q, i) => (q ? `[QR code in photo ${i + 1}: ${q.replace(/[\r\n\]]+/g, ' ').slice(0, 2000)}]` : '')).filter(Boolean) : [];
     if (codes.length) text = `${text || 'I scanned this QR code. Find out what it leads to; if it is for my equipment, find its user manual and save it to my manuals.'}\n\n${codes.join('\n')}`;
-    setInput('');
-    setPhotos([]);
-    setQrs([]);
-    setDocs([]);
-    if (taRef.current) taRef.current.style.height = 'auto';
+    fill(editing?.draft || { input: '', photos: [], qrs: [], docs: [] });
+    setEditing(null);
     stickRef.current = true;
-    submit(chatId, { text, images, docs: documents }, getPageContext() || location.pathname).catch(toastError);
+    submit(chatId, { text, images, docs: documents, ...(editing ? { replaces: editing.id } : {}) }, getPageContext() || location.pathname).catch(toastError);
   };
 
   // Buttons elsewhere in the app ("What should I do next?", "Find gaps"…) each start a conversation of their own.
@@ -230,7 +254,7 @@ export function Assistant({ onClose, onNavigate }: { onClose: () => void; onNavi
   }, [pending, status?.active]);
 
   const stop = () => { if (chatId) stopChat(chatId); };
-  const newChat = () => { setActive(null); setChats(null); setInput(''); setPhotos([]); setQrs([]); setDocs([]); setTimeout(() => taRef.current?.focus(), 50); };
+  const newChat = () => { setActive(null); setEditing(null); setChats(null); setInput(''); setPhotos([]); setQrs([]); setDocs([]); setTimeout(() => taRef.current?.focus(), 50); };
   const doUndo = async (batch: string) => {
     try { const r = await undo(batch); setUndone(new Set([...undone, batch])); toast(`Undid ${r.undone} change${r.undone === 1 ? '' : 's'}`); } catch (e) { toastError(e); }
   };
@@ -297,7 +321,7 @@ export function Assistant({ onClose, onNavigate }: { onClose: () => void; onNavi
           </div>
         )}
 
-        {turns.map((t) => {
+        {turns.map((t, i) => {
           const tools = t.parts.filter((p) => p.role === 'tool');
           const texts = t.parts.filter((p) => p.role === 'assistant');
           const reasoning = texts.map((p) => p.reasoning).filter(Boolean).join('\n\n');
@@ -305,15 +329,23 @@ export function Assistant({ onClose, onNavigate }: { onClose: () => void; onNavi
           const changed = tools.some((p) => p.meta?.summary);
           const error = texts.find((p) => p.meta?.error)?.meta?.error;
           const content = texts.map((p) => p.content).filter(Boolean).join('\n\n');
+          // Not until the last turn is saved and reloaded (live is gone): before that the list is a turn behind.
+          const onRetry = !live && status?.active ? () => retry(t.user, changed || i < turns.length - 1) : undefined;
           return (
             <div key={t.user.id} className="col" style={{ gap: 10 }}>
-              <div className="msg user"><Photos srcs={(t.user.meta?.images || []).map((id: number) => `${BASE}/api/chats/${chatId}/images/${id}`)} /><Docs docs={t.user.meta?.documentInfo || []} chatId={chatId} onOpenManual={(id) => onNavigate('manual', id)} />{t.user.content}</div>
+              <div className={`msg user${editing?.id === t.user.id ? ' editing' : ''}`}><Photos srcs={messageImages(chatId!, t.user)} /><Docs docs={t.user.meta?.documentInfo || []} chatId={chatId} onOpenManual={(id) => onNavigate('manual', id)} />{t.user.content}</div>
+              {onRetry && (
+                <div className="msg-actions">
+                  <button className="icon-btn" onClick={() => startEditing(t.user)} aria-label="Edit message" title="Edit message"><Pencil size={14} /></button>
+                  <button className="icon-btn" onClick={onRetry} aria-label="Retry message" title="Retry message"><RotateCcw size={14} /></button>
+                </div>
+              )}
               <div className="msg assistant">
                 <Reasoning text={reasoning} />
                 {tools.length > 0 && <div style={{ marginBottom: 6 }}>{tools.map((p) => <ToolChip key={p.id} t={{ label: p.meta?.label || 'Tool', status: p.meta?.error ? 'error' : 'done', error: p.meta?.error, summary: p.meta?.summary }} />)}</div>}
                 {content && <div className="md" dangerouslySetInnerHTML={{ __html: md(content) }} />}
                 {error && <div className="small" style={{ color: 'var(--red)' }}><AlertTriangle size={14} style={{ verticalAlign: -2 }} /> {error}</div>}
-                <TurnFoot batch={batch} changed={changed} undone={undone.has(batch!)} onUndo={() => doUndo(batch!)} />
+                <TurnFoot batch={batch} changed={changed} undone={undone.has(batch!)} onUndo={() => doUndo(batch!)} onRetry={onRetry} />
               </div>
             </div>
           );
@@ -343,6 +375,12 @@ export function Assistant({ onClose, onNavigate }: { onClose: () => void; onNavi
       </div>
 
       <div className="ai-input">
+        {editing && (
+          <div className="edit-note">
+            <span className="grow">Editing: sending replaces this message and everything after it. Changes already made to your plan stay.</span>
+            <button type="button" className="btn ghost sm" onClick={finishEditing}>Cancel</button>
+          </div>
+        )}
         <Photos srcs={photos} onRemove={(i) => { setPhotos(photos.filter((_, j) => j !== i)); setQrs(qrs.filter((_, j) => j !== i)); }} />
         {qrs.some(Boolean) && <div className="doc-strip">{qrs.map((q, i) => q && <span key={i} className="doc-chip" title={q}><QrCode size={13} /><span className="ellipsis">QR: {qrLabel(q)}</span></span>)}</div>}
         <Docs docs={docs} onRemove={(i) => setDocs(docs.filter((_, j) => j !== i))} />
@@ -358,7 +396,7 @@ export function Assistant({ onClose, onNavigate }: { onClose: () => void; onNavi
           <textarea ref={taRef} rows={1} value={input} placeholder={!status?.active ? 'Connect DeepSeek to chat' : running ? 'Type to queue a message…' : photos.length || docs.length ? 'What should I do with these? (optional)' : 'Ask, attach a document, or snap a photo…'} disabled={!status?.active}
             onChange={(e) => { setInput(e.target.value); e.target.style.height = 'auto'; e.target.style.height = `${Math.min(160, e.target.scrollHeight)}px`; }}
             onPaste={(e) => { const f = [...e.clipboardData.files].filter((x) => isImage(x) || isDocument(x)); if (f.length) { e.preventDefault(); addFiles(f); } }}
-            onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); send(input); } }} aria-label="Message the assistant" />
+            onKeyDown={(e) => { if (e.key === 'Escape' && editing) { e.preventDefault(); e.stopPropagation(); finishEditing(); return; } if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); send(input); } }} aria-label="Message the assistant" />
           {running && <button type="button" className="btn icon sm" onClick={stop} aria-label="Stop" title="Stop"><Square size={14} fill="currentColor" /></button>}
           {(!running || input.trim() || photos.length > 0 || docs.length > 0) &&
             <button className="btn primary icon sm" disabled={(!input.trim() && !photos.length && !docs.length) || readingPhotos || !status?.active} aria-label={running ? 'Queue message' : 'Send'} title={running ? 'Queue until the assistant is done' : 'Send'}><Send size={15} /></button>}
