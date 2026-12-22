@@ -111,8 +111,10 @@ app.put('/api/defaults/:collection', wrap((req) => { const ctx = userCtx(req); r
 app.get('/api/bootstrap', wrap(() => {
   const data = {};
   for (const n of COLLECTION_NAMES) data[n] = crud.list(n, { limit: 5000 });
-  return { settings: crud.getSettings(), data };
+  return { settings: crud.getSettings(), data, rev: crud.planRev() };
 }));
+// Has anything changed since `rev`? Asked by the Android app, and by browsers whose live connection is not getting through.
+app.get('/api/changes', wrap(() => ({ rev: crud.planRev() })));
 
 app.get('/api/c/:collection', wrap((req) => crud.list(req.params.collection, { search: req.query.search, filter: req.query.filter ? JSON.parse(req.query.filter) : {}, limit: 5000 })));
 const userCtx = (req) => ({ source: 'user', batch: /^[\w-]{8,64}$/.test(req.get('x-batch') || '') ? req.get('x-batch') : crud.newBatch() });
@@ -493,10 +495,13 @@ app.post('/api/ha/poll', wrap(async () => { await ha.poll(); return ha.status();
 // ---------------- live sync (SSE) ----------------
 app.get('/api/events', (req, res) => {
   res.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-cache, no-transform', Connection: 'keep-alive', 'X-Accel-Buffering': 'no' });
+  // `alive` carries the current rev: the client then knows the connection works, and whether it missed anything.
+  const alive = () => res.write(`event: alive\ndata: ${JSON.stringify({ rev: crud.planRev() })}\n\n`);
   res.write('retry: 3000\n\n');
-  const onChange = (e) => res.write(`event: change\ndata: ${JSON.stringify(e)}\n\n`);
+  alive();
+  const onChange = (e) => res.write(`event: change\ndata: ${JSON.stringify({ ...e, rev: crud.planRev() })}\n\n`);
   crud.bus.on('change', onChange);
-  const ping = setInterval(() => res.write(': ping\n\n'), 25000);
+  const ping = setInterval(alive, 25000);
   req.on('close', () => { clearInterval(ping); crud.bus.off('change', onChange); });
 });
 

@@ -7,6 +7,15 @@ import { normalizeCheckins } from './checkins.mjs';
 export const bus = new EventEmitter();
 bus.setMaxListeners(100);
 
+/**
+ * Changes whenever the plan does (and at every restart), so a client can ask cheaply whether it is up to date.
+ * Sensor readings and official alerts don't count: they come often and are not part of the plan.
+ */
+const boot = randomUUID().slice(0, 8);
+let changes = 0;
+bus.on('change', (e) => { if (e.source !== 'homeassistant' && e.source !== 'alerts') changes++; });
+export const planRev = () => `${boot}-${changes}`;
+
 export class ValidationError extends Error {
   constructor(message) { super(message); this.status = 400; }
 }

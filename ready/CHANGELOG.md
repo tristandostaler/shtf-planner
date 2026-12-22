@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.42.1
+
+- **Fix: moved waypoints stayed where they were on the map until you reloaded the page.** On **Maps**, a waypoint linked to a meeting point now moves as soon as you save it.
+- **Fix: changes made elsewhere could be missed.** Edits from another device, the assistant or the Android app now show up within seconds even when a proxy holds back the live connection, and after your phone or computer was asleep. The Ready Android app (version 17 or later) also uses this to follow the Hub while it is open.
+
 ## 1.42.0
 
 - **The street map works offline.** On **Maps**, the OpenStreetMap street map is now saved on your device as you look at it, and shows without internet. Zoom in past what was saved and it is enlarged, blurry but not blank. Saved areas are refreshed monthly.

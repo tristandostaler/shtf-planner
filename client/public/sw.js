@@ -13,7 +13,7 @@ self.addEventListener('activate', (e) => {
 self.addEventListener('fetch', (e) => {
   const url = new URL(e.request.url);
   if (e.request.method !== 'GET' || url.origin !== location.origin) return;
-  if (url.pathname.startsWith('/api/events') || url.pathname.startsWith('/oauth')) return;
+  if (/\/api\/(events|changes)$/.test(url.pathname) || url.pathname.startsWith('/oauth')) return;
   if (MAP_RE.test(url.pathname) && !e.request.headers.has('range')) {
     e.respondWith(caches.open(TILES).then((c) => c.match(e.request).then((hit) => hit || fetch(e.request).then((r) => {
       if (r.status === 200) c.put(e.request, r.clone()).catch(() => {});

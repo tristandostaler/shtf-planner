@@ -41,6 +41,7 @@ export async function bootstrap() {
   try {
     const [meta, boot] = await Promise.all([api('/meta'), api('/bootstrap')]);
     set({ meta, settings: boot.settings, data: boot.data, loaded: true, offline: false });
+    rev = boot.rev;
     refreshDashboard();
     loadVault();
     loadMaps();
@@ -82,15 +83,42 @@ export async function refresh(names: string[]) {
   refreshDashboard();
 }
 
+// ---------- live updates ----------
+
+/** The server's plan revision this browser's data is at (see planRev in server/crud.mjs). */
+let rev = '';
+let heardAt = 0; // when the live connection last delivered something
+let catching = false;
+
+/** Reload everything when the server is at another revision: changes were missed while disconnected or asleep. */
+async function catchUp(serverRev: string) {
+  if (!serverRev || serverRev === rev || catching) return;
+  catching = true;
+  try { await bootstrap(); } catch {} finally { catching = false; }
+}
+async function checkForChanges() {
+  if (document.hidden || catching) return;
+  try { await catchUp((await api('/changes')).rev); } catch {}
+}
+
 let es: EventSource | null = null;
 export function connectLive() {
   if (es) return;
+  // Some proxies hold back the live connection. The server says something every 25 s; when it is not heard, ask instead.
+  setInterval(() => { if (Date.now() - heardAt > 35_000) checkForChanges(); }, 5000);
+  document.addEventListener('visibilitychange', checkForChanges);
   es = new EventSource(`${BASE}/api/events`);
   es.addEventListener('change', (e: MessageEvent) => {
     try {
-      const { collections } = JSON.parse(e.data);
+      const { collections, rev: r } = JSON.parse(e.data);
+      heardAt = Date.now();
+      rev = r;
       refresh(collections);
     } catch {}
+  });
+  es.addEventListener('alive', (e: MessageEvent) => {
+    heardAt = Date.now();
+    try { catchUp(JSON.parse(e.data).rev); } catch {}
   });
   es.onerror = () => set({ offline: !navigator.onLine });
   es.onopen = () => { if (state.offline) { set({ offline: false }); bootstrap().catch(() => {}); } };
@@ -102,6 +130,15 @@ function patchLocal(name: string, id: number, changes: Record<string, any>) {
   const rows = state.data[name];
   if (!rows) return;
   set({ data: { ...state.data, [name]: rows.map((r) => (r.id === id ? { ...r, ...changes } : r)) } });
+}
+
+/** A waypoint and the meeting points linked to it share coordinates: the server moves them together, so do the same here. */
+function movePlaces(name: string, row: Row) {
+  const wid = name === 'waypoints' ? row.id : name === 'meeting_points' ? row.waypoint_id : null;
+  if (wid == null) return;
+  const at = { lat: row.lat, lon: row.lon };
+  patchLocal('waypoints', wid, at);
+  for (const p of state.data.meeting_points || []) if (p.waypoint_id === wid) patchLocal('meeting_points', p.id, at);
 }
 
 export async function createRow(name: string, data: Record<string, any>, batch = uid()) {
@@ -116,6 +153,7 @@ export async function updateRow(name: string, id: number, changes: Record<string
   try {
     const row = await api(`/c/${name}/${id}`, { method: 'PATCH', body: changes, batch });
     patchLocal(name, id, row);
+    movePlaces(name, row);
     refreshDashboard();
     return { row, batch };
   } catch (e) {

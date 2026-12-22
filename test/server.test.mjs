@@ -642,6 +642,19 @@ test('meeting points linked to a waypoint share its coordinates', async () => {
   assert.equal(kept.waypoint_id, null); assert.equal(kept.lat, 45.2);
 });
 
+test('the plan revision changes with the plan, not with sensor readings', () => {
+  const start = crud.planRev();
+  const wp = crud.create('waypoints', { name: 'Spring', lat: 45, lon: -73 }, ctx());
+  const created = crud.planRev();
+  assert.notEqual(created, start);
+  crud.update('waypoints', wp.id, { lat: 45.1 }, ctx());
+  const moved = crud.planRev();
+  assert.notEqual(moved, created);
+  crud.bus.emit('change', { collections: ['ha'], source: 'homeassistant' });
+  assert.equal(crud.planRev(), moved);
+  crud.remove('waypoints', wp.id, ctx());
+});
+
 test('address search: parses matches, explains failures', async () => {
   const { geocode } = await import('../server/geocode.mjs');
   let asked;
