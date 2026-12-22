@@ -461,7 +461,7 @@ export const SETTINGS = {
   generator_l_per_hour: { type: 'number', default: 0, desc: 'Generator fuel burn; 0 = no generator' },
   generator_hours_per_day: { type: 'number', default: 6 },
   generator_l_per_kwh: { type: 'number', default: 0.5, desc: 'Fuel used per kWh of appliances run from the generator (about 0.3–0.5 L/kWh for a small gasoline unit at moderate load). Used when appliances are set to run from the generator' },
-  default_map: { type: 'string', default: '', desc: 'Map the Maps page opens on: "" = automatic (the first offline tile map, or one covering the place being shown), "online" = the online OpenStreetMap, or the id of an offline map (as text). Set by the user on the Maps page or in Settings' },
+  default_map: { type: 'string', default: '', desc: 'Map the Maps page opens on: "" = automatic (the first offline tile map, or one covering the place being shown), "online" = the OpenStreetMap street map (each browser keeps the areas it has viewed for offline use), or the id of an offline map (as text). Set by the user on the Maps page or in Settings' },
   solar_sun_hours: { type: 'number', default: 4, desc: 'Peak sun hours per day where you live (2 in winter up north, 5–6 in sunny summers)' },
   pace_primary: { type: 'string', default: 'Cell phone call / SMS' },
   pace_alternate: { type: 'string', default: 'Messaging apps / email' },

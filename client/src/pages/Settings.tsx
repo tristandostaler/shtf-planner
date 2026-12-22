@@ -504,7 +504,7 @@ function HomeLocationCard() {
   );
 }
 
-/** Which map the Maps page opens on: automatic, the online map, or one of the offline maps. */
+/** Which map the Maps page opens on: automatic, the street map, or one of the offline maps. */
 function DefaultMapField() {
   const s = useSettings();
   const maps = useMaps();
@@ -516,7 +516,7 @@ function DefaultMapField() {
       <label htmlFor="s-default-map">Default map</label>
       <select id="s-default-map" className="select" value={missing ? '' : v} onChange={(e) => save(e.target.value)}>
         <option value="">Automatic (first offline map)</option>
-        <option value="online">Online map (OpenStreetMap)</option>
+        <option value="online">Street map (OpenStreetMap, saved as you browse)</option>
         {maps.map((m: any) => <option key={m.id} value={String(m.id)}>{m.name}{m.kind === 'pdf' ? ' (PDF)' : ''}</option>)}
       </select>
       <span className="hint">The map the Maps page opens on. A link to a place still opens an offline map that covers it. You can also pick it with the star next to each map on the Maps page.{missing ? ' The map chosen before was deleted, so the first offline map opens.' : ''}</span>

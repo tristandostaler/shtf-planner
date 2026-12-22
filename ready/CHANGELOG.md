@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.42.0
+
+- **The street map works offline.** On **Maps**, the OpenStreetMap street map is now saved on your device as you look at it, and shows without internet. Zoom in past what was saved and it is enlarged, blurry but not blank. Saved areas are refreshed monthly.
+- **Save an area of the street map.** The download button on the map saves the area on screen for the zoom levels you pick. The Maps list shows how much is saved, with a button to clear it. What you save stays in that browser: it is not shared with your other devices or the Android app.
+- **Open on the street map.** Tap the star next to **Street map** (or use **Settings → Home location → Default map**) to open it by default, now with or without internet.
+- **Tap a place on the map to edit, delete or move it.** A small window opens with **Edit**, **Delete**, **Move** and **Close**. Places only move after you choose **Move**, so the lock button is gone.
+
 ## 1.41.0
 
 - **Choose your default map.** On **Maps**, tap the star next to a map (or next to the online map) to open it by default; tap it again to go back to automatic (the first offline map). It is also under **Settings → Home location → Default map**. A link to a place still opens an offline map that covers it. The Ready Android app has the same choice on its map screen.

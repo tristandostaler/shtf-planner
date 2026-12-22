@@ -534,6 +534,8 @@ p { margin: 0; }
 .map-hint { position: absolute; bottom: 34px; left: 50%; transform: translateX(-50%); z-index: 4; box-shadow: 0 1px 4px rgba(0,0,0,.25); white-space: nowrap; }
 .map-menu { display: flex; flex-direction: column; gap: 6px; padding: 2px; min-width: 170px; }
 .map-menu .btn { justify-content: flex-start; }
+.map-place-actions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 4px; }
+.map-moving { position: absolute; top: 10px; left: 50%; transform: translateX(-50%); z-index: 6; display: flex; align-items: center; gap: 10px; max-width: calc(100% - 120px); padding: 6px 8px 6px 12px; font-size: 13px; background: var(--surface); border: 1px solid var(--border-strong); border-radius: 10px; box-shadow: 0 1px 6px rgba(0,0,0,.3); }
 .map-menu-popup .maplibregl-popup-content { background: var(--surface); color: var(--text); border: 1px solid var(--border); border-radius: var(--r-lg, 10px); padding: 10px 12px; box-shadow: var(--shadow-lg, 0 4px 16px rgba(0,0,0,.3)); }
 .map-menu-popup[class*='anchor-bottom'] .maplibregl-popup-tip { border-top-color: var(--surface); }
 .map-menu-popup[class*='anchor-top'] .maplibregl-popup-tip { border-bottom-color: var(--surface); }
@@ -541,7 +543,7 @@ p { margin: 0; }
 .map-frame { position: relative; display: grid; grid-template-columns: minmax(0, 1fr) 14px; grid-template-rows: auto 16px; gap: 2px; min-width: 0; }
 .map-frame-body { position: relative; display: flex; flex-direction: column; min-width: 0; min-height: 0; }
 .map-full-btn { position: absolute; top: 10px; left: 10px; z-index: 5; box-shadow: 0 1px 4px rgba(0,0,0,.25); }
-.map-lock-btn { position: absolute; top: 48px; left: 10px; z-index: 5; box-shadow: 0 1px 4px rgba(0,0,0,.25); }
+.map-save-btn { position: absolute; top: 48px; left: 10px; z-index: 5; box-shadow: 0 1px 4px rgba(0,0,0,.25); }
 .map-frame:has(.pdf-map) .map-full-btn { top: auto; bottom: 10px; left: auto; right: 14px; }
 .map-resize { display: flex; justify-content: center; align-items: center; color: var(--muted); touch-action: none; user-select: none; border-radius: 6px; }
 .map-resize.x { cursor: ew-resize; }
@@ -556,9 +558,10 @@ p { margin: 0; }
 body.map-full-open { overflow: hidden; }
 .pdf-map canvas { display: block; }
 .map-marker { display: flex; flex-direction: column; align-items: center; cursor: pointer; pointer-events: auto; }
-.maplibregl-marker.map-marker { cursor: grab; }
-.maplibregl-marker.map-marker:active { cursor: grabbing; }
-.map-box.locked .maplibregl-marker.map-marker, .map-box.locked .maplibregl-marker.map-marker:active { cursor: pointer; }
+.maplibregl-marker.map-marker { cursor: pointer; }
+.maplibregl-marker.map-marker.moving { cursor: grab; z-index: 3; }
+.map-marker.moving b { background: var(--accent); color: #111; }
+.maplibregl-marker.map-marker.moving:active { cursor: grabbing; }
 .map-marker span { font-size: 22px; line-height: 1; filter: drop-shadow(0 1px 1px rgba(0,0,0,.45)); }
 .map-marker b { font-size: 11px; font-weight: 650; color: #111; background: rgba(255,255,255,.88); padding: 1px 5px; border-radius: 6px; margin-top: 1px; white-space: nowrap; max-width: 140px; overflow: hidden; text-overflow: ellipsis; }
 .map-marker.pdf { position: absolute; transform: translate(-50%, -100%); pointer-events: none; }
