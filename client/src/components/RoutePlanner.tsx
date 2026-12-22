@@ -209,6 +209,10 @@ export function RouteBar({ planner: p, me, home }: { planner: Planner; me: Pos |
     setSaving(true);
     try { await p.save(as.trim()); setName(null); } catch (e) { toastError(e); } finally { setSaving(false); }
   };
+  // Asked in the bar, not in a dialog: those don't show over a fullscreen map.
+  const [leaving, setLeaving] = useState(false);
+  const unsaved = p.dirty && n > 1;
+  const leave = () => (unsaved ? setLeaving(true) : p.close());
   const hint = p.tool === 'draw' ? 'Draw along the way you want to go. Start and end on the route.'
     : p.tool === 'color' ? 'Tap the middle of a road. Do it once for each kind of road on this map.'
       : p.wantStart ? 'Tap where you start from.'
@@ -231,8 +235,13 @@ export function RouteBar({ planner: p, me, home }: { planner: Planner; me: Pos |
         <button className="btn sm" disabled={n < 2 || p.working} onClick={() => saveGpx(p.saved?.name || name || 'Route', p.route)} title="For other navigation apps"><Download size={15} /> GPX</button>
         <button className="btn sm ghost" disabled={!n} onClick={p.clear}><Trash2 size={15} /> Clear</button>
         <span className="spacer" />
-        <button className="btn sm ghost" onClick={p.close} aria-label="Close the route planner"><X size={15} /></button>
+        <button className="btn sm ghost" onClick={leave} aria-label="Close the route planner"><X size={15} /></button>
       </div>
+      {leaving && unsaved && <div className="row wrap" role="alertdialog" aria-label="Leave without saving?" style={{ gap: 6 }}>
+        <span className="small">{p.saved ? 'Leave without saving your changes?' : 'Leave without saving this route?'}</span>
+        <button className="btn sm primary" autoFocus onClick={p.close}>Leave</button>
+        <button className="btn sm ghost" onClick={() => setLeaving(false)}>Keep planning</button>
+      </div>}
       {name != null && <form className="row" style={{ gap: 6 }} onSubmit={(e) => { e.preventDefault(); store(name); }}>
         <input className="input grow" value={name} onChange={(e) => setName(e.target.value)} aria-label="Route name" autoFocus maxLength={120} />
         <button className="btn sm primary" disabled={!name.trim() || saving}>Save route</button>
