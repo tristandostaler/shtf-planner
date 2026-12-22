@@ -19,6 +19,8 @@ users** (features, fixes, UI or text changes; not README-only or test-only edits
 3. Commit, then tag `v<version>` and push the commit **and** the tag together:
    `git tag v1.2.3 && git push origin main v1.2.3`. Without the tag the Home Assistant build fails with a
    download error. Pushing is the user's call: ask before you push or tag.
+   `.github/workflows/tag-version.yml` creates the tag if it is missing when the bump reaches `main`, and always creates
+   the GitHub release (notes: that version's changelog section), so do not create the release by hand.
 
 Several changes in one session can share one version bump; bump once before the release commit.
 

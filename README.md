@@ -124,7 +124,10 @@ Ready can run as a Home Assistant **app** (formerly called an add-on). It then o
 **Maintainers: publishing a release.** The image is built on the device from the GitHub source tarball of tag `v<version>`, where the version comes from `ready/config.yaml`. No build output is committed. To release:
 
 1. Bump `version` in both `package.json` and `ready/config.yaml` (`npm test` checks they match).
-2. Commit, then tag and push the tag: `git tag v1.2.3 && git push origin main v1.2.3`.
+2. Add a section for the version at the top of `ready/CHANGELOG.md`.
+3. Commit, then tag and push the tag: `git tag v1.2.3 && git push origin main v1.2.3`.
+
+When the bump reaches `main`, the **Tag and release version** workflow creates the tag if it is missing, and the GitHub release with that changelog section as its notes.
 
 Home Assistant offers the update after its next store refresh. Push the tag before (or with) the commit that bumps the version, or the build will fail with a download error.
 
