@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { Plus, Package, Download, Sparkles, MapPin, CalendarClock, Camera, Loader2, SlidersHorizontal, BookOpen, Receipt } from 'lucide-react';
+import { IMAGE_ACCEPT } from '../lib/images';
 import { photosToDataUrls } from '../lib/photos';
 import { useRows, useSettings, useDashboard, updateRow, refresh, useMeta } from '../lib/store';
 import { api, uid } from '../lib/api';
@@ -116,7 +117,7 @@ export default function Supplies() {
       <PageHead eyebrow={<><Package size={14} /> Stock</>} title="Supplies" sub="Everything you have on hand. Set targets to see shortfalls; add calories, liters and battery types so readiness math stays accurate."
         actions={<>
           <a className="btn icon hide-mobile" href="api/export/inventory.csv" aria-label="Export CSV" title="Export CSV"><Download size={16} /></a>
-          <input ref={photoRef} type="file" accept="image/*" multiple hidden onChange={(e) => { scanPhotos(e.target.files); e.target.value = ''; }} />
+          <input ref={photoRef} type="file" accept={IMAGE_ACCEPT} multiple hidden onChange={(e) => { scanPhotos(e.target.files); e.target.value = ''; }} />
           <button className="btn" onClick={() => photoRef.current?.click()} disabled={scanning} title="Take or pick photos; the assistant identifies the items and adds them">{scanning ? <Loader2 size={16} className="spin" /> : <Camera size={16} />} Scan photo</button>
           <button className="btn" onClick={() => askAssistant('Look at my supplies inventory. What important items am I missing for my household and scenarios? Add them with sensible targets.')}><Sparkles size={16} /> Find gaps</button>
           <Link className="btn icon hide-mobile" to="/customize#choices" aria-label="Edit categories and defaults" title="Edit categories and defaults"><SlidersHorizontal size={16} /></Link>

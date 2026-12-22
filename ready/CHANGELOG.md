@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.43.0
+
+- **Fix: photos sent from the Ready Android app were refused.** Any photo, even a JPG, got "Photos must be JPEG, PNG, WebP or GIF". Updating Ready fixes this for the Android app you already have.
+- **The assistant takes more kinds of pictures.** Attach HEIC and HEIF (iPhone and Samsung photos), AVIF, TIFF, BMP and SVG as well as JPG, PNG, WebP and GIF. They are converted on your device before they are sent. This also works for **Scan photo** on Supplies, photos of supplies and household members, and **Read with the assistant** on a HEIC receipt.
+- **Fix: a photo whose type the phone or browser did not report was refused.** Ready now looks at the file itself. If one of several photos cannot be read, the others are still attached.
+
 ## 1.42.0
 
 - **The street map works offline.** On **Maps**, the OpenStreetMap street map is now saved on your device as you look at it, and shows without internet. Zoom in past what was saved and it is enlarged, blurry but not blank. Saved areas are refreshed monthly.

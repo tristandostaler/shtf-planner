@@ -4,9 +4,10 @@ import DOMPurify from 'dompurify';
 import { useNavigate } from 'react-router-dom';
 import { X, Plus, Send, Square, Sparkles, Undo2, Check, Loader2, AlertTriangle, ChevronDown, History, Trash2, Brain, Camera, Paperclip, FileText, Globe, QrCode, BookOpen } from 'lucide-react';
 import { api, BASE } from '../lib/api';
-import { photosToDataUrls, MAX_PHOTOS } from '../lib/photos';
+import { IMAGE_ACCEPT, isImage, toDrawable } from '../lib/images';
+import { photoToDataUrl, MAX_PHOTOS } from '../lib/photos';
 import { decodeQr, qrLabel } from '../lib/qr';
-import { attachDocument, isDocument, isImage, DOCUMENT_ACCEPT, MAX_DOCUMENTS, type Doc } from '../lib/documents';
+import { attachDocument, isDocument, DOCUMENT_ACCEPT, MAX_DOCUMENTS, type Doc } from '../lib/documents';
 import { undo, useSettings, refresh } from '../lib/store';
 import { useSessions, useActive, setActive, setChatHandlers, loadChat, forget, stopChat, unqueue, submit, isBusy, type Msg } from '../lib/chats';
 import { toast, toastError } from './ui';
@@ -167,13 +168,18 @@ export function Assistant({ onClose, onNavigate }: { onClose: () => void; onNavi
     const room = MAX_PHOTOS - photos.length;
     if (room <= 0) { toast(`Up to ${MAX_PHOTOS} photos per message`); return; }
     setReadingPhotos(true);
-    try {
-      const picked = [...files].slice(0, room);
-      const [urls, codes] = await Promise.all([photosToDataUrls(picked), Promise.all(picked.map((f) => decodeQr(f).catch(() => null)))]);
-      setPhotos((p) => [...p, ...urls].slice(0, MAX_PHOTOS));
-      setQrs((q) => [...q, ...codes].slice(0, MAX_PHOTOS));
-      if (codes.some(Boolean)) toast('Found a QR code in the photo: I will send its link along');
-    } catch (e) { toastError(e); }
+    // One at a time, so a photo that cannot be read does not take the others with it.
+    const got: { url: string; code: string | null }[] = [];
+    for (const f of [...files].slice(0, room)) {
+      try {
+        const drawable = await toDrawable(f).catch(() => f); // converted once for both; a failure is reported below
+        const [url, code] = await Promise.all([photoToDataUrl(new File([drawable], f.name, { type: drawable.type })), decodeQr(drawable).catch(() => null)]);
+        got.push({ url, code });
+      } catch (e) { toastError(e); }
+    }
+    setPhotos((p) => [...p, ...got.map((g) => g.url)].slice(0, MAX_PHOTOS));
+    setQrs((q) => [...q, ...got.map((g) => g.code)].slice(0, MAX_PHOTOS));
+    if (got.some((g) => g.code)) toast('Found a QR code in the photo: I will send its link along');
     setReadingPhotos(false);
     taRef.current?.focus();
   };
@@ -343,7 +349,7 @@ export function Assistant({ onClose, onNavigate }: { onClose: () => void; onNavi
         <form className="ai-compose" onSubmit={(e) => { e.preventDefault(); send(input); }}
           onDragOver={(e) => { if (e.dataTransfer.types.includes('Files')) e.preventDefault(); }}
           onDrop={(e) => { if (e.dataTransfer.files.length) { e.preventDefault(); addFiles(e.dataTransfer.files); } }}>
-          <input ref={fileRef} type="file" accept="image/*" multiple hidden onChange={(e) => { addPhotos(e.target.files); e.target.value = ''; }} />
+          <input ref={fileRef} type="file" accept={IMAGE_ACCEPT} multiple hidden onChange={(e) => { addPhotos(e.target.files); e.target.value = ''; }} />
           <input ref={docRef} type="file" accept={DOCUMENT_ACCEPT} multiple hidden onChange={(e) => { addFiles(e.target.files); e.target.value = ''; }} />
           <button type="button" className="btn ghost icon sm" onClick={() => docRef.current?.click()} disabled={!status?.active || docs.length >= MAX_DOCUMENTS}
             aria-label="Attach documents" title="Attach a document (PDF, Word or text file)"><Paperclip size={16} /></button>

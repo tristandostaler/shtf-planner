@@ -150,6 +150,8 @@ Connect in **Settings & AI**:
 
 You can choose the model, whether "thinking" is used and, with thinking on, the reasoning effort (low, high or max). The model list is read from DeepSeek (`GET /models`) for your sign-in or API key, with a refresh button next to it; the last list is kept if DeepSeek cannot be reached. Credentials stay in the local database and are only sent to DeepSeek.
 
+**Photos.** Use the camera button (or drag and drop, or paste) to attach up to 4 pictures per message: JPEG, PNG, WebP, GIF, HEIC/HEIF, AVIF, TIFF, BMP or SVG. They are converted to JPEG in your browser, at most 1600 pixels on the long side and without their location data, before they are sent.
+
 **Documents.** Use the paperclip (or drag and drop, or paste) to give the assistant PDFs, Word (`.docx`) and text-like files (`.txt`, `.md`, `.csv`, `.json`, `.html`, `.ics`, `.vcf`…): an insurance policy, an appliance manual, a contact sheet, a medication list. Text is extracted in your browser (so scanned PDFs without text won't work; send photos of the pages instead) and only that text is sent, up to 5 files per message and 150,000 characters each. The assistant reads it, summarises it and adds what is useful to your plan. In later messages it is told the document exists and re-reads it on demand rather than carrying it in every request. Documents are kept in the local database with the chat and deleted with it.
 
 **Internet access.** The assistant can search the web and read public pages, for things like shelf life, product specs, local rules and current official guidance. Turn it off under **Settings → Assistant → Internet access**.

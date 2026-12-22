@@ -44,6 +44,7 @@ Several changes in one session can share one version bump; bump once before the 
 | `server/search.mjs` | Which engine `web_search` uses (DuckDuckGo, Brave, Google, SearXNG). Keys and the SearXNG address live in the secrets table so the assistant cannot change them; only that SearXNG origin may reach the local network (`trustedOrigin` in `safeFetch`) |
 | `server/deepseek/` | DeepSeek sign-in (PKCE, account token or API key) and streaming chat |
 | `client/src/` | React app. `lib/store.ts` holds data and settings; `lib/api.ts` the fetch helpers; `pages/*` one file per page; `components/Assistant.tsx` the chat panel |
+| `client/src/lib/images.ts` | Reading pictures in any format (HEIC through `heic-to`, TIFF through `utif2`, both loaded on demand). Everything that takes a picture goes through it: use `isImage`, `IMAGE_ACCEPT` and `toJpegCanvas`/`toDrawable`, never `file.type` alone |
 | `client/src/lib/streetMap.ts` | The OpenStreetMap street map, saved per browser in IndexedDB (`ready-street-map`; never on the server): MapLibre protocols for saved/downloaded tiles and enlarged stand-ins, monthly refresh, saving an area. Tile maths in `shared/maptiles.mjs`. Keep the 400-tile limit: OpenStreetMap forbids bulk downloads |
 | `ready/` | Home Assistant app: `config.yaml`, `Dockerfile`, `ha-start.mjs` (entry point), `DOCS.md` (shown in Home Assistant), `CHANGELOG.md` |
 | `scripts/mock-deepseek.mjs` | Offline stand-in for DeepSeek's platform and API |

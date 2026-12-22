@@ -1,3 +1,5 @@
+import { toDrawable } from './images';
+
 /**
  * Finds a QR code in a photo, in the browser (the photo never leaves the device for this).
  * Uses the built-in BarcodeDetector where there is one (Chrome, Android), else jsQR, at a few sizes:
@@ -5,7 +7,7 @@
  */
 export async function decodeQr(file: Blob): Promise<string | null> {
   let bitmap: ImageBitmap;
-  try { bitmap = await createImageBitmap(file, { imageOrientation: 'from-image' } as any); } catch { return null; }
+  try { bitmap = await createImageBitmap(await toDrawable(file), { imageOrientation: 'from-image' } as any); } catch { return null; }
   try {
     const BD = (window as any).BarcodeDetector;
     if (BD) {
