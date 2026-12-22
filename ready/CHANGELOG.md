@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.46.1
+
+- **Maps:** closing the route planner now asks first when the route has changes that are not saved.
+
 ## 1.46.0
 
 - **Plan a route on any of your maps, without internet.** On **Offline maps**, tap the new route button on the map (or **Plan a route** in the Routes card), then tap where you start and where you are going. Ready follows the roads it sees drawn on the map, so it works on the street map, your MBTiles and PMTiles, and map PDFs that know their position (GeoPDF), by car or on foot. You can also tap a place and choose **Route to here**.
