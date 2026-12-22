@@ -197,6 +197,11 @@ test('photos: stored only when they are real images, vision model picked', async
   assert.equal(getDb().prepare('SELECT mime FROM chat_images WHERE id = ?').get(ids[0]).mime, 'image/png');
   // declared as JPEG but the bytes are PNG: stored with the real type
   assert.equal(getDb().prepare('SELECT mime FROM chat_images WHERE id = ?').get(agent.storeImages(chatId, [png.replace('image/png', 'image/jpeg')])[0]).mime, 'image/png');
+  // no usable type (some phones), and the { dataUrl } objects older versions of the Android app send
+  for (const u of [png.replace('image/png', 'application/octet-stream'), png.replace('image/png', ''), { dataUrl: png.replace('image/png', 'image/jpg'), name: 'a.jpg' }]) {
+    assert.equal(getDb().prepare('SELECT mime FROM chat_images WHERE id = ?').get(agent.storeImages(chatId, [u])[0]).mime, 'image/png');
+  }
+  assert.throws(() => agent.storeImages(chatId, [{ name: 'a.jpg' }]), /JPEG, PNG/);
   assert.throws(() => agent.storeImages(chatId, ['data:image/png;base64,' + Buffer.from('not an image').toString('base64')]), /not a readable photo/);
   assert.throws(() => agent.storeImages(chatId, ['data:text/html;base64,PGgxPg==']), /JPEG, PNG/);
   assert.throws(() => agent.storeImages(chatId, Array(agent.MAX_IMAGES + 1).fill(png)), /at most/);

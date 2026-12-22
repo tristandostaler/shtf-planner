@@ -4,6 +4,7 @@ import { Link } from 'react-router-dom';
 import { Modal, toast, toastError, confirmDialog } from './ui';
 import { updateRow, useRows } from '../lib/store';
 import { useVault, loadVault, listVaultFiles, uploadToVault, vaultFileUrl, type VaultFile } from '../lib/vault';
+import { IMAGE_ACCEPT, toDrawable } from '../lib/images';
 import { photoUrl, shrinkImage, uploadPhoto } from '../lib/memberPhotos';
 import { KIND_EMOJI } from '../lib/format';
 import { PasswordForm } from '../pages/Vault';
@@ -87,8 +88,10 @@ function PhotoPicker({ member, onClose }: { member: any; onClose: () => void }) 
   useEffect(() => { if (!v?.configured && place === 'vault') setPlace('open'); }, [v?.configured]);
   useEffect(() => {
     if (!file) { setPreview(null); return; }
-    const u = URL.createObjectURL(file); setPreview(u);
-    return () => URL.revokeObjectURL(u);
+    let u = '';
+    let off = false;
+    toDrawable(file).catch(() => file).then((b) => { if (!off) { u = URL.createObjectURL(b); setPreview(u); } });
+    return () => { off = true; if (u) URL.revokeObjectURL(u); };
   }, [file]);
   useEffect(() => {
     if (tab !== 'vault' || !v?.unlocked) return;
@@ -135,7 +138,7 @@ function PhotoPicker({ member, onClose }: { member: any; onClose: () => void }) 
               <button type="button" className="photo-box clickable" onClick={() => input.current?.click()}><Camera size={28} /><span className="small">Choose or take a picture</span></button>
             )}
             {preview && <div><button type="button" className="btn sm" onClick={() => input.current?.click()}>Choose another</button></div>}
-            <input ref={input} type="file" accept="image/*" hidden onChange={(e) => { setFile(e.target.files?.[0] || null); e.target.value = ''; }} />
+            <input ref={input} type="file" accept={IMAGE_ACCEPT} hidden onChange={(e) => { setFile(e.target.files?.[0] || null); e.target.value = ''; }} />
             <div>
               <div className="small strong" style={{ marginBottom: 6 }}>Where to keep it</div>
               <PlaceChoice value={place} onChange={setPlace} />

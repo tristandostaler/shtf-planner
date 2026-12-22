@@ -1,6 +1,7 @@
 import { useRef, useState } from 'react';
 import { Camera, Loader2, Trash2, ImageOff } from 'lucide-react';
 import { toastError } from './ui';
+import { IMAGE_ACCEPT } from '../lib/images';
 import { photoUrl, shrinkImage, uploadPhoto } from '../lib/memberPhotos';
 
 /**
@@ -18,7 +19,7 @@ export function ItemPhotoField({ value, onChange }: { value?: number | null; onC
   };
   return (
     <div className="col" style={{ gap: 8 }}>
-      <input ref={input} type="file" accept="image/*" hidden onChange={(e) => { pick(e.target.files?.[0]); e.target.value = ''; }} />
+      <input ref={input} type="file" accept={IMAGE_ACCEPT} hidden onChange={(e) => { pick(e.target.files?.[0]); e.target.value = ''; }} />
       {busy ? <div className="photo-box item"><Loader2 size={24} className="spin" /></div>
         : value ? (broken
           ? <div className="photo-box item"><ImageOff size={24} /><span className="small muted">This photo could not be loaded.</span></div>

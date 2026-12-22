@@ -6,6 +6,7 @@ import { listModels } from '../deepseek/auth.mjs';
 import { toolDefs, runTool, schemaSummary } from './tools.mjs';
 import { collections } from '../schema.mjs';
 import { defaultable } from '../choices.mjs';
+import { sniffImage } from '../photos.mjs';
 
 const MAX_STEPS = 16;
 const HISTORY_LIMIT = 60;
@@ -159,21 +160,22 @@ export function pickVisionModel(chatModel, models, setting) {
 }
 
 export const MAX_IMAGES = 4;
-const IMAGE_RE = /^data:(image\/(?:jpeg|png|webp|gif));base64,([A-Za-z0-9+/=]+)$/;
+// The declared type only has to be plausible: the real one is read from the bytes.
+const IMAGE_RE = /^data:(?:image\/[\w.+-]+|application\/octet-stream)?(?:;[\w-]+=[^;,]*)*;base64,([A-Za-z0-9+/=\s]+)$/i;
 
-/** Validates data-URL photos from the client and stores them. Returns their ids. */
+/**
+ * Validates data-URL photos from the client and stores them. Returns their ids. The clients convert other formats (HEIC,
+ * TIFF, AVIF…) to JPEG first, because models only take these four. Ready Android up to 18.0 sends { dataUrl } objects.
+ */
 export function storeImages(chatId, images) {
   if (!Array.isArray(images) || !images.length) return [];
   if (images.length > MAX_IMAGES) throw Object.assign(new Error(`Attach at most ${MAX_IMAGES} photos per message`), { status: 400 });
   const decoded = images.map((u) => {
-    const m = IMAGE_RE.exec(String(u || ''));
+    const m = IMAGE_RE.exec(String((u && typeof u === 'object' ? u.dataUrl : u) || ''));
     if (!m) throw Object.assign(new Error('Photos must be JPEG, PNG, WebP or GIF'), { status: 400 });
-    const data = Buffer.from(m[2], 'base64');
-    const sniffed = data[0] === 0xff && data[1] === 0xd8 ? 'image/jpeg'
-      : data.subarray(0, 4).toString('hex') === '89504e47' ? 'image/png'
-      : data.subarray(0, 4).toString() === 'GIF8' ? 'image/gif'
-      : data.subarray(0, 4).toString() === 'RIFF' && data.subarray(8, 12).toString() === 'WEBP' ? 'image/webp' : null;
-    if (!sniffed) throw Object.assign(new Error('That file is not a readable photo'), { status: 400 });
+    const data = Buffer.from(m[1], 'base64');
+    const sniffed = sniffImage(data);
+    if (!sniffed) throw Object.assign(new Error('That file is not a readable photo (JPEG, PNG, WebP or GIF)'), { status: 400 });
     if (data.length > 6 * 1024 * 1024) throw Object.assign(new Error('A photo is too large (max 6 MB)'), { status: 400 });
     return { mime: sniffed, data };
   });

@@ -50,8 +50,14 @@ jobs:
           fi
           echo "tag=v$pkg" >> "$GITHUB_OUTPUT"
           # Tag the commit that last changed the version line (the release
-          # commit), not whatever happens to be newest on main.
-          echo "sha=$(git log -1 --format=%H -G'^version:' -- ready/config.yaml)" >> "$GITHUB_OUTPUT"
+          # commit), not whatever happens to be newest on main. The bump can be
+          # in a merge commit, which git log skips without -m --first-parent.
+          sha=$(git log -1 --first-parent -m --format=%H -G'^version:' -- ready/config.yaml)
+          if ! git show "$sha:ready/config.yaml" | grep -qE "^version:[[:space:]]*\"?$pkg\"?[[:space:]]*$"; then
+            echo "::error::Commit $sha does not have version $pkg; not tagging it"
+            exit 1
+          fi
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
 
       - name: Create the tag if it is missing
         env:

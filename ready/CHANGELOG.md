@@ -1,8 +1,18 @@
 # Changelog
 
-## 1.43.1
+## 1.44.2
 
 - **The street map opens around your home.** On **Maps**, the street map now starts centered on your home, zoomed to the area around it, instead of showing the whole world. Set your home by clicking the map or under **Settings → Home location**.
+
+## 1.44.1
+
+- **Fix: 1.44.0 was published without all of its changes.** Skip it and install this version: it has everything listed under 1.44.0 and 1.43.0.
+
+## 1.44.0
+
+- **Fix: photos sent from the Ready Android app were refused.** Any photo, even a JPG, got "Photos must be JPEG, PNG, WebP or GIF". Updating Ready fixes this for the Android app you already have.
+- **The assistant takes more kinds of pictures.** Attach HEIC and HEIF (iPhone and Samsung photos), AVIF, TIFF, BMP and SVG as well as JPG, PNG, WebP and GIF. They are converted on your device before they are sent. This also works for **Scan photo** on Supplies, photos of supplies and household members, and **Read with the assistant** on a HEIC receipt.
+- **Fix: a photo whose type the phone or browser did not report was refused.** Ready now looks at the file itself. If one of several photos cannot be read, the others are still attached.
 
 ## 1.43.0
 

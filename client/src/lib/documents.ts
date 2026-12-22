@@ -1,4 +1,6 @@
 import { BASE } from './api';
+import { isImage } from './images';
+
 /** Most documents the assistant takes per message (the server enforces the same limit). */
 export const MAX_DOCUMENTS = 5;
 /** Largest file we try to read, before text extraction. */
@@ -13,7 +15,6 @@ const TEXT_EXT = /\.(txt|md|markdown|csv|tsv|json|xml|html?|ics|vcf|yaml|yml|log
 
 export const DOCUMENT_ACCEPT = '.pdf,.docx,.txt,.md,.markdown,.csv,.tsv,.json,.xml,.html,.htm,.ics,.vcf,.yaml,.yml,.log,.rtf,.gpx,.kml,application/pdf,text/*';
 
-export const isImage = (f: File) => f.type.startsWith('image/');
 export const isDocument = (f: File) =>
   !isImage(f) && (f.type === 'application/pdf' || /\.(pdf|docx)$/i.test(f.name) || f.type.startsWith('text/') || TEXT_EXT.test(f.name) || f.type === 'application/json' || f.type === 'application/xml');
 
