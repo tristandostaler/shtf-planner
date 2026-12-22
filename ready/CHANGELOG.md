@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.47.0
+
+- **Custom instructions for the assistant.** Under **Settings → Assistant → Custom instructions**, write what the assistant should know or do in every chat: your situation, the language to answer in, how long answers should be. The Ready Android app (version 23 or later) shares the same text.
+
 ## 1.46.1
 
 - **Maps:** closing the route planner now asks first when the route has changes that are not saved.

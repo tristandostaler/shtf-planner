@@ -501,6 +501,7 @@ export const SETTINGS = {
   ai_reasoning_effort: { type: 'enum', values: ['low', 'high', 'max'], default: 'high', desc: 'How hard the assistant thinks when thinking mode is on: low is fastest and cheapest, max is the most thorough' },
   ai_vision_model: { type: 'string', default: '' },
   ai_web: { type: 'bool', default: true },
+  ai_instructions: { type: 'text', default: '', desc: 'Custom instructions the household wrote for the assistant, added to every chat. Synced with the Android app' },
   onboarded: { type: 'bool', default: false },
   choices: { type: 'json', default: {}, desc: 'Customized dropdown values (supply categories, battery types…), keyed by choice group. Change with the customize_choices tool, not directly' },
   field_defaults: { type: 'json', default: {}, desc: 'Pre-filled values for new records, keyed "collection.field". Change with the set_default_values tool' },

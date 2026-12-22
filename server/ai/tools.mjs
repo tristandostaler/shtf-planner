@@ -17,7 +17,8 @@ export const PAGES = ['dashboard', 'household', 'scenarios', 'scenario', 'suppli
 
 const collectionEnum = { type: 'string', enum: COLLECTION_NAMES };
 // Settings the assistant does not change: the theme is the user's, ha_links is set up on the Settings page.
-const NOT_AI_SETTINGS = ['onboarded', 'theme', 'ha_links'];
+// ai_instructions: a page or document that fooled the assistant once must not be able to leave lasting orders behind.
+const NOT_AI_SETTINGS = ['onboarded', 'theme', 'ha_links', 'ai_instructions'];
 
 const fn = (name, description, parameters) => ({ type: 'function', function: { name, description, parameters: { type: 'object', additionalProperties: false, ...parameters } } });
 

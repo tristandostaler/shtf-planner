@@ -222,6 +222,8 @@ export function DeepSeekCard() {
         )}
       </div>
 
+      <CustomInstructions />
+
       <details>
         <summary className="strong small" style={{ cursor: 'pointer' }}><KeyRound size={14} style={{ verticalAlign: -2 }} /> Use an API key instead {st.apiKey.set && <span className="badge green" style={{ marginLeft: 6 }}>key {st.apiKey.hint}</span>}</summary>
         <div className="col mt-16" style={{ gap: 12 }}>
@@ -243,6 +245,27 @@ export function DeepSeekCard() {
       </details>
 
       {s.ai_web !== false && <WebSearchSettings />}
+    </div>
+  );
+}
+
+/** What the household wants the assistant to know and do in every chat. Saved when leaving the box. */
+function CustomInstructions() {
+  const saved: string = useSettings().ai_instructions || '';
+  const [v, setV] = useState(saved);
+  useEffect(() => { if (document.activeElement?.id !== 'ai-instructions') setV(saved); }, [saved]);
+  const commit = async () => {
+    const val = v.trim();
+    setV(val);
+    if (val === saved) return;
+    try { const { batch } = await saveSettings({ ai_instructions: val }); toast('Custom instructions saved', { batch }); } catch (e) { toastError(e); }
+  };
+  return (
+    <div className="field">
+      <label htmlFor="ai-instructions">Custom instructions</label>
+      <textarea id="ai-instructions" className="textarea" rows={4} maxLength={8000} value={v} onChange={(e) => setV(e.target.value)} onBlur={commit}
+        placeholder="e.g. We live off-grid with a wood stove and a well pump. Answer in French. Keep it short." />
+      <span className="hint">Added to every chat with the assistant, here and in the Ready Android app. The text is sent to DeepSeek with your messages, so leave out passwords and account numbers.</span>
     </div>
   );
 }

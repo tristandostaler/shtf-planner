@@ -152,6 +152,8 @@ Connect in **Settings & AI**:
 
 You can choose the model, whether "thinking" is used and, with thinking on, the reasoning effort (low, high or max). The model list is read from DeepSeek (`GET /models`) for your sign-in or API key, with a refresh button next to it; the last list is kept if DeepSeek cannot be reached. Credentials stay in the local database and are only sent to DeepSeek.
 
+**Custom instructions.** Under **Settings → Assistant → Custom instructions**, write what the assistant should know or do in every chat (your situation, the language to answer in, how long answers should be). They are added after the built-in rules, which keep priority, and are shared with the Ready Android app (version 23 or later). The assistant cannot change them itself.
+
 **Edit and retry.** The pencil under a message you sent puts it back in the text box, with its photos and documents, to change and send again; the arrow asks for a new answer to the same message. Either way the new answer replaces the old one and everything after it. Changes the assistant already made to your plan stay: use **Undo these changes** first if you don't want them made twice.
 
 **Photos.** Use the camera button (or drag and drop, or paste) to attach up to 4 pictures per message: JPEG, PNG, WebP, GIF, HEIC/HEIF, AVIF, TIFF, BMP or SVG. They are converted to JPEG in your browser, at most 1600 pixels on the long side and without their location data, before they are sent.
