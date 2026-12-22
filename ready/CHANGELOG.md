@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.44.1
+
+- **Fix: 1.44.0 was published without all of its changes.** Skip it and install this version: it has everything listed under 1.44.0 and 1.43.0.
+
 ## 1.44.0
 
 - **Fix: photos sent from the Ready Android app were refused.** Any photo, even a JPG, got "Photos must be JPEG, PNG, WebP or GIF". Updating Ready fixes this for the Android app you already have.
