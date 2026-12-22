@@ -4,6 +4,12 @@ Ready is a self-hosted emergency-preparedness planner: an Express + SQLite serve
 and a DeepSeek-powered assistant that can read and change every part of the plan. It runs standalone
 (`npm start`) and as a Home Assistant app (the `ready/` folder). See `README.md` for the user-facing picture.
 
+## Branches and pushing
+
+- **Never push a new branch to GitHub** unless the user says otherwise. Local branches are fine.
+- **Push finished work to `main`** unless the user says otherwise: `git push origin HEAD:main`. No need to ask first.
+  If the push is rejected, merge `origin/main` and push again; never force-push `main`.
+
 ## Every change ships as a new version
 
 Home Assistant only offers an update when the version changes, and it builds the image on the device
@@ -17,8 +23,8 @@ users** (features, fixes, UI or text changes; not README-only or test-only edits
 2. Add a section for that version at the top of `ready/CHANGELOG.md` (Home Assistant shows it in the update dialog).
    Write it for users: what changed and where to find it, not how it was implemented.
 3. Commit, then tag `v<version>` and push the commit **and** the tag together:
-   `git tag v1.2.3 && git push origin main v1.2.3`. Without the tag the Home Assistant build fails with a
-   download error. Pushing is the user's call: ask before you push or tag.
+   `git tag v1.2.3 && git push origin HEAD:main v1.2.3`. Without the tag the Home Assistant build fails with a
+   download error.
    `.github/workflows/tag-version.yml` creates the tag if it is missing when the bump reaches `main`, and always creates
    the GitHub release (notes: that version's changelog section), so do not create the release by hand.
 
