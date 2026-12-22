@@ -286,6 +286,17 @@ export async function runTurn({ chatId, text, images = [], documents = [], pageC
   return { batch, changes };
 }
 
+/** Removes a user message and everything after it, with the photos and documents attached there. False if there is no such message. */
+export function rewindChat(chatId, messageId) {
+  const db = getDb();
+  if (!db.prepare("SELECT 1 FROM chat_messages WHERE id = ? AND chat_id = ? AND role = 'user'").get(messageId, chatId)) return false;
+  const metas = db.prepare('SELECT meta FROM chat_messages WHERE chat_id = ? AND id >= ? AND meta IS NOT NULL').all(chatId, messageId).map((r) => JSON.parse(r.meta));
+  for (const id of metas.flatMap((m) => m.images || [])) db.prepare('DELETE FROM chat_images WHERE id = ? AND chat_id = ?').run(id, chatId);
+  for (const id of metas.flatMap((m) => m.documents || [])) db.prepare('DELETE FROM chat_documents WHERE id = ? AND chat_id = ?').run(id, chatId);
+  db.prepare('DELETE FROM chat_messages WHERE chat_id = ? AND id >= ?').run(chatId, messageId);
+  return true;
+}
+
 export function chatMessagesForClient(chatId) {
   return getDb().prepare('SELECT id, role, content, reasoning, tool_calls, tool_call_id, batch, meta, created_at FROM chat_messages WHERE chat_id = ? ORDER BY id').all(chatId)
     .map((m) => ({ ...m, tool_calls: m.tool_calls ? JSON.parse(m.tool_calls) : null, meta: m.meta ? JSON.parse(m.meta) : null }));

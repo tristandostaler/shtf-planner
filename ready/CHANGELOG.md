@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.43.0
+
+- **Edit and retry assistant messages from the Android app.** The Ready Android app (version 18 or later) can now edit a message you sent or ask for a new answer. The conversation on the Hub is cut back to that point too, so the assistant no longer sees the replaced messages.
+
 ## 1.42.0
 
 - **The street map works offline.** On **Maps**, the OpenStreetMap street map is now saved on your device as you look at it, and shows without internet. Zoom in past what was saved and it is enlarged, blurry but not blank. Saved areas are refreshed monthly.
