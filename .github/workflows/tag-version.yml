@@ -1,0 +1,66 @@
+name: Tag version
+
+# Creates the tag v<version> when a version bump reaches main and that tag does
+# not exist yet. Home Assistant builds the app from the GitHub tarball of tag
+# v<version> (ready/Dockerfile), so without the tag the update fails with a
+# download error. Re-runs are harmless: an existing tag is left where it is.
+#
+# The version must match in package.json and ready/config.yaml (npm test checks
+# the same thing); the job fails rather than tag a half-bumped release.
+#
+# Tags created with the built-in GITHUB_TOKEN do not start other workflows
+# (GitHub blocks that chain). Nothing here listens for tag pushes today; if a
+# workflow ever should, run it from this one or switch to a personal token.
+
+on:
+  push:
+    branches: [main]
+    paths: [package.json, ready/config.yaml, .github/workflows/tag-version.yml]
+  workflow_dispatch:
+
+concurrency:
+  group: tag-version
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+
+jobs:
+  tag:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0 # to find the commit that set the version
+
+      - name: Read the version
+        id: version
+        run: |
+          pkg=$(node -p "require('./package.json').version")
+          ha=$(sed -n 's/^version:[[:space:]]*"\{0,1\}\([^"]*\)"\{0,1\}[[:space:]]*$/\1/p' ready/config.yaml | head -n1)
+          if [ "$pkg" != "$ha" ]; then
+            echo "::error file=ready/config.yaml::Version mismatch: package.json $pkg, ready/config.yaml $ha"
+            exit 1
+          fi
+          if ! [[ "$pkg" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::error file=package.json::Not a MAJOR.MINOR.PATCH version: '$pkg'"
+            exit 1
+          fi
+          echo "tag=v$pkg" >> "$GITHUB_OUTPUT"
+          # Tag the commit that last changed the version line (the release
+          # commit), not whatever happens to be newest on main.
+          echo "sha=$(git log -1 --format=%H -G'^version:' -- ready/config.yaml)" >> "$GITHUB_OUTPUT"
+
+      - name: Create the tag if it is missing
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.version.outputs.tag }}
+          SHA: ${{ steps.version.outputs.sha }}
+        run: |
+          if gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$TAG" >/dev/null 2>&1; then
+            echo "$TAG already exists; nothing to do."
+            exit 0
+          fi
+          gh api "repos/$GITHUB_REPOSITORY/git/refs" -f ref="refs/tags/$TAG" -f sha="$SHA" >/dev/null
+          echo "Created $TAG at $SHA" >> "$GITHUB_STEP_SUMMARY"
+          echo "Created $TAG at $SHA"
