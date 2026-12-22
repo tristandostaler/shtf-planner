@@ -145,6 +145,19 @@ maplibregl.addProtocol('ready-street', async (req, abort) => {
   return { data };
 });
 
+/** One street-map tile for the route planner: the saved one, else (when allowed) downloaded and saved. Null when it can't be had. */
+export async function streetTile(z: number, x: number, y: number, fetchIt: boolean): Promise<Blob | null> {
+  const key = id(z, x, y);
+  const have = await saved(key);
+  if (have) return new Blob([have.data]);
+  if (!fetchIt) return null;
+  try {
+    const data = await download(key);
+    put(key, { data: data.slice(0), at: Date.now() }).catch(() => {});
+    return new Blob([data]);
+  } catch { return null; }
+}
+
 /** Under it: the closest saved zoomed-out tile, enlarged. Shows while a tile downloads, and when it can't be. */
 maplibregl.addProtocol('ready-street-far', async (req) => {
   const [z, x, y] = parse(req.url);

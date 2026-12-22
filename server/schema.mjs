@@ -340,6 +340,18 @@ export const collections = {
     },
   },
 
+  routes: {
+    label: 'Map routes',
+    desc: 'Routes planned on the offline map, by car or on foot. The line itself is drawn by the user on the Maps page (it follows the roads in the map picture): you can rename a route, edit its notes or delete it, but not draw or change its line, so do not create routes.',
+    fields: {
+      name: { type: 'string', required: true },
+      mode: { type: 'enum', values: ['drive', 'walk'], default: 'drive' },
+      distance_km: { type: 'number', desc: 'Length of the route. Set by the app from the line' },
+      notes: { type: 'text' },
+      shape: { type: 'json', appOnly: true, desc: 'The line on the map. Set by the app: never set or change it yourself' },
+    },
+  },
+
   vehicles: {
     label: 'Vehicles',
     desc: 'Vehicles you could evacuate in, for the bug-out range check against meeting points.',

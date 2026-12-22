@@ -202,7 +202,8 @@ function withVault(collection, rows) {
 
 function trimRow(r) {
   const o = {};
-  for (const [k, v] of Object.entries(r)) if (v !== null && v !== '' && k !== 'created_at' && k !== 'updated_at') o[k] = v;
+  // `shape` is a map route's line: long, and of no use as text.
+  for (const [k, v] of Object.entries(r)) if (v !== null && v !== '' && k !== 'created_at' && k !== 'updated_at' && k !== 'shape') o[k] = v;
   return o;
 }
 

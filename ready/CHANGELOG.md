@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.46.0
+
+- **Plan a route on any of your maps, without internet.** On **Offline maps**, tap the new route button on the map (or **Plan a route** in the Routes card), then tap where you start and where you are going. Ready follows the roads it sees drawn on the map, so it works on the street map, your MBTiles and PMTiles, and map PDFs that know their position (GeoPDF), by car or on foot. You can also tap a place and choose **Route to here**.
+- **Correct it by hand.** Drag the line to go another way, drag or tap its points to move or remove them, or use **Draw** to trace part of it with your finger. Stretches that are not on a road Ready recognised are shown in red.
+- **Maps in other colours.** If no roads are recognised, use **Road colour** and tap a road once: Ready remembers that map's colours on this device.
+- **Save routes** with a name and notes, and export them as GPX for other navigation apps. They also sync with the Ready Android app (version 22 or later).
+- Ready only sees the picture of the map: it does not know about one-way streets, closed roads, or roads that cross on a bridge without meeting. Check a route before you rely on it.
+
 ## 1.45.0
 
 - **Edit or retry a message in the assistant.** Each message you sent has a pencil (**Edit message**) and an arrow (**Retry message**), and answers have a **Retry** button, like in the Ready Android app. Editing puts the message back in the text box with its photos and documents, so you can change, remove or add any of them. The new answer replaces the old one and everything after it. Changes the assistant already made to your plan stay unless you undo them first.

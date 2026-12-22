@@ -37,6 +37,7 @@ const ORDER = {
   power_loads: 'essential DESC, watts * hours_per_day * quantity DESC, name COLLATE NOCASE',
   cash_stashes: 'id',
   waypoints: 'kind, name COLLATE NOCASE',
+  routes: 'name COLLATE NOCASE, id',
   vehicles: 'name COLLATE NOCASE',
   manuals: 'name COLLATE NOCASE',
   equipment_docs: 'purchase_date DESC, name COLLATE NOCASE',

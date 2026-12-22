@@ -52,6 +52,8 @@ Several changes in one session can share one version bump; bump once before the 
 | `client/src/` | React app. `lib/store.ts` holds data and settings; `lib/api.ts` the fetch helpers; `pages/*` one file per page; `components/Assistant.tsx` the chat panel |
 | `client/src/lib/images.ts` | Reading pictures in any format (HEIC through `heic-to`, TIFF through `utif2`, both loaded on demand). Everything that takes a picture goes through it: use `isImage`, `IMAGE_ACCEPT` and `toJpegCanvas`/`toDrawable`, never `file.type` alone |
 | `client/src/lib/streetMap.ts` | The OpenStreetMap street map, saved per browser in IndexedDB (`ready-street-map`; never on the server): MapLibre protocols for saved/downloaded tiles and enlarged stand-ins, monthly refresh, saving an area. Tile maths in `shared/maptiles.mjs`. Keep the 400-tile limit: OpenStreetMap forbids bulk downloads |
+| `shared/pictureroute.mjs` | Offline route planner: finds roads by colour in a picture of the map and searches a route over them; the saved format of `routes.shape`; GPX. Ported to the Android app as `PictureRouter.kt`: change both, and keep both test files the same |
+| `client/src/lib/routes.ts`, `route.worker.ts`, `components/RoutePlanner.tsx` | The planner on the Maps page: draws the map around a leg into a picture (street map, raster, vector, PDF), runs the router in a worker; the line over the map and its buttons |
 | `ready/` | Home Assistant app: `config.yaml`, `Dockerfile`, `ha-start.mjs` (entry point), `DOCS.md` (shown in Home Assistant), `CHANGELOG.md` |
 | `scripts/mock-deepseek.mjs` | Offline stand-in for DeepSeek's platform and API |
 | `test/` | `node:test` suites; each run uses a throwaway database |
