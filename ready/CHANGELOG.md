@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.43.1
+
+- **The street map opens around your home.** On **Maps**, the street map now starts centered on your home, zoomed to the area around it, instead of showing the whole world. Set your home by clicking the map or under **Settings → Home location**.
+
 ## 1.43.0
 
 - **Edit and retry assistant messages from the Android app.** The Ready Android app (version 18 or later) can now edit a message you sent or ask for a new answer. The conversation on the Hub is cut back to that point too, so the assistant no longer sees the replaced messages.
