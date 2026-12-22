@@ -197,6 +197,11 @@ test('photos: stored only when they are real images, vision model picked', async
   assert.equal(getDb().prepare('SELECT mime FROM chat_images WHERE id = ?').get(ids[0]).mime, 'image/png');
   // declared as JPEG but the bytes are PNG: stored with the real type
   assert.equal(getDb().prepare('SELECT mime FROM chat_images WHERE id = ?').get(agent.storeImages(chatId, [png.replace('image/png', 'image/jpeg')])[0]).mime, 'image/png');
+  // no usable type (some phones), and the { dataUrl } objects older versions of the Android app send
+  for (const u of [png.replace('image/png', 'application/octet-stream'), png.replace('image/png', ''), { dataUrl: png.replace('image/png', 'image/jpg'), name: 'a.jpg' }]) {
+    assert.equal(getDb().prepare('SELECT mime FROM chat_images WHERE id = ?').get(agent.storeImages(chatId, [u])[0]).mime, 'image/png');
+  }
+  assert.throws(() => agent.storeImages(chatId, [{ name: 'a.jpg' }]), /JPEG, PNG/);
   assert.throws(() => agent.storeImages(chatId, ['data:image/png;base64,' + Buffer.from('not an image').toString('base64')]), /not a readable photo/);
   assert.throws(() => agent.storeImages(chatId, ['data:text/html;base64,PGgxPg==']), /JPEG, PNG/);
   assert.throws(() => agent.storeImages(chatId, Array(agent.MAX_IMAGES + 1).fill(png)), /at most/);
@@ -797,4 +802,27 @@ test('web search: the Settings test reports errors in plain words', async () => 
     assert.match(r.error, /^DuckDuckGo is blocking.*You can set up Brave Search, Google or your own SearXNG/);
     assert.doesNotMatch(r.error, /web_fetch|Tell the user/);
   } finally { https.request = real; }
+});
+
+test('a chat can be cut back to one of its user messages', async () => {
+  const agent = await import('../server/ai/agent.mjs');
+  const { getDb } = await import('../server/db.mjs');
+  const db = getDb();
+  const newChat = () => Number(db.prepare('INSERT INTO chats(title) VALUES (NULL)').run().lastInsertRowid);
+  const [chat, other] = [newChat(), newChat()];
+  const png = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==';
+  const add = (id, role, content, meta) => Number(db.prepare('INSERT INTO chat_messages(chat_id, role, content, meta) VALUES (?,?,?,?)').run(id, role, content, meta ? JSON.stringify(meta) : null).lastInsertRowid);
+  const [kept, dropped] = agent.storeImages(chat, [png, png]);
+  add(chat, 'user', 'one', { images: [kept] });
+  const answer = add(chat, 'assistant', 'answer one');
+  const second = add(chat, 'user', 'two', { images: [dropped] });
+  add(chat, 'tool', '{}', { name: 'x' });
+  add(other, 'user', 'elsewhere');
+  add(chat, 'assistant', 'answer two');
+  assert.equal(agent.rewindChat(other, second), false);
+  assert.equal(agent.rewindChat(chat, answer), false);
+  assert.equal(agent.rewindChat(chat, second), true);
+  assert.deepEqual(agent.chatMessagesForClient(chat).map((m) => m.content), ['one', 'answer one']);
+  assert.equal(agent.chatMessagesForClient(other).length, 1);
+  assert.deepEqual(db.prepare('SELECT id FROM chat_images WHERE chat_id = ?').all(chat).map((r) => r.id), [kept]);
 });

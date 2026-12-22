@@ -22,6 +22,8 @@ import { api } from '../lib/api';
 const WP_ICON: Record<string, string> = { water: '💧', cache: '📦', shelter: '⛺', medical: '⛑️', fuel: '⛽', food: '🍞', hazard: '⚠️', checkpoint: '🚩', other: '📍' };
 const MP_ICON: Record<string, string> = { home: '🏠', neighborhood: '🌳', town: '🏛️', 'out-of-area': '🛣️', 'evacuation-destination': '🏕️' };
 const ONLINE = 'online';
+/** Where the street map opens around home: the town and its surroundings. */
+const HOME_ZOOM = 12;
 const HEIGHT_KEY = 'ready.map-height';
 const WIDTH_KEY = 'ready.map-width';
 
@@ -221,7 +223,7 @@ function SaveAreaDialog({ area, onClose }: { area: Area; onClose: () => void }) 
   );
 }
 
-function TileMap({ source, places, me, focus, onPick, onSelect, onAdd, onMove, onPlace }: { source: any; places: Place[]; me: any; focus: { lat: number; lon: number; z?: number } | null; onPick: (p: { lat: number; lon: number }) => void; onSelect: (p: Place) => void; onAdd: (k: AddKind, p: { lat: number; lon: number }) => void; onMove: (place: Place, p: { lat: number; lon: number }) => void; onPlace: (a: PlaceAction, p: Place) => void }) {
+function TileMap({ source, home, places, me, focus, onPick, onSelect, onAdd, onMove, onPlace }: { source: any; home: { lat: number; lon: number } | null; places: Place[]; me: any; focus: { lat: number; lon: number; z?: number } | null; onPick: (p: { lat: number; lon: number }) => void; onSelect: (p: Place) => void; onAdd: (k: AddKind, p: { lat: number; lon: number }) => void; onMove: (place: Place, p: { lat: number; lon: number }) => void; onPlace: (a: PlaceAction, p: Place) => void }) {
   const box = useRef<HTMLDivElement>(null);
   const map = useRef<maplibregl.Map | null>(null);
   const marks = useRef<maplibregl.Marker[]>([]);
@@ -245,8 +247,11 @@ function TileMap({ source, places, me, focus, onPick, onSelect, onAdd, onMove, o
   const popup = useRef<maplibregl.Popup | null>(null);
   const fit = () => { const m = map.current; if (m && source.bounds) m.fitBounds([[source.bounds[0], source.bounds[1]], [source.bounds[2], source.bounds[3]]], { padding: 20, maxZoom: source.maxzoom }); };
   useEffect(() => {
+    // The street map covers the world: start around home when it is set.
+    const start: { center: [number, number]; zoom: number } = source === ONLINE && home ? { center: [home.lon, home.lat], zoom: HOME_ZOOM }
+      : { center: source.center ? [source.center[0], source.center[1]] : [0, 20], zoom: source.center?.[2] ?? 2 };
     const m = new maplibregl.Map({
-      container: box.current!, style: styleFor(source), center: source.center ? [source.center[0], source.center[1]] : [0, 20], zoom: source.center?.[2] ?? 2,
+      container: box.current!, style: styleFor(source), ...start,
       // Zoom 0 shows the whole world; MapLibre's default allows -2, where nothing lines up any more.
       minZoom: 0, maxZoom: 22, attributionControl: { compact: true },
     });
@@ -688,7 +693,7 @@ export default function MapsPage() {
       <div className="maps-layout">
         <div className="col" style={{ gap: 16, minWidth: 0 }}>
           {view ? <MapFrame>{view === ONLINE || view.kind !== 'pdf'
-            ? <TileMap source={view} places={places} me={me} focus={focus} onPick={(p) => { setPicked(p); setSelected(null); }} onSelect={(p) => { setSelected(p); setPicked(null); }} onAdd={addAt} onMove={moveTo} onPlace={onPlace} />
+            ? <TileMap source={view} home={s.home_lat != null && s.home_lon != null ? { lat: s.home_lat, lon: s.home_lon } : null} places={places} me={me} focus={focus} onPick={(p) => { setPicked(p); setSelected(null); }} onSelect={(p) => { setSelected(p); setPicked(null); }} onAdd={addAt} onMove={moveTo} onPlace={onPlace} />
             : <PdfMap m={view} places={places} me={me} onPick={(p) => { setPicked(p); setSelected(null); }} />}
             {form}</MapFrame>
             : <div className="card"><Empty icon="🗺️" title="No offline maps yet" text="Add an .mbtiles or .pmtiles tile set or a map PDF (GeoPDFs from USGS, Avenza or QGIS show your position). See “Where to get maps” for free sources." action={<div className="row wrap"><button className="btn primary" onClick={() => fileRef.current?.click()}><Upload size={16} /> Add map</button><button className="btn" onClick={() => setOnline(true)}><Globe size={16} /> Use the street map</button></div>} /></div>}

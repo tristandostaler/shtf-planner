@@ -10,7 +10,7 @@ import { templateCatalog, applyTemplate, applyScenario, applyList, BUNDLES, temp
 import { applyCustomizations, choicesMeta, editChoices, setDefaults, COUNTS } from './choices.mjs';
 import { addShortfallsToShopping } from './shopping.mjs';
 import * as ds from './deepseek/auth.mjs';
-import { runTurn, chatMessagesForClient, storeImages, storeDocuments, suggestFields } from './ai/agent.mjs';
+import { runTurn, chatMessagesForClient, rewindChat, storeImages, storeDocuments, suggestFields } from './ai/agent.mjs';
 import { saveAttachedDocument } from './ai/tools.mjs';
 import * as vault from './vault.mjs';
 import * as photos from './photos.mjs';
@@ -601,6 +601,15 @@ app.post('/api/chats/:id/messages', async (req, res) => {
     res.end();
   }
 });
+// Edit or retry (the Android app): forget a user message and all that followed, so it can be sent again.
+app.delete('/api/chats/:id/messages/:messageId', wrap(async (req) => {
+  const chatId = Number(req.params.id);
+  running.get(chatId)?.abort();
+  for (let i = 0; running.has(chatId) && i < 50; i++) await new Promise((r) => setTimeout(r, 100));
+  if (running.has(chatId)) throw Object.assign(new Error('The assistant is still working on this chat'), { status: 409 });
+  if (!rewindChat(chatId, Number(req.params.messageId))) throw new crud.NotFoundError('Message not found');
+  return { ok: true };
+}));
 app.post('/api/chats/:id/stop', (req, res) => { running.get(Number(req.params.id))?.abort(); res.json({ ok: true }); });
 
 app.use('/api', (req, res) => res.status(404).json({ error: 'Not found' }));

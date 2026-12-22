@@ -240,18 +240,18 @@ export function EquipmentDocDetail() {
   const f = d.file_id ? files[d.file_id] : null;
   const g = groupOf(groups, 'equipment_docs', d.id);
   const w = warrantyBadge(d);
-  const shownPhoto = f && SHOWN_IMAGES.includes(f.mime) && !f.missing;
-  const readable = shownPhoto || (f && f.status === 'ready') || (!f && d.details);
+  const photo = f && String(f.mime).startsWith('image/') && !f.missing;
+  const readable = photo || (f && f.status === 'ready') || (!f && d.details);
   const empty = !d.purchase_date && !d.warranty_until && !d.store;
   const about = g?.item ? ` for my ${g.item.name}` : g && g.key !== 'none' ? ` for ${g.title}` : '';
   const prompt = `This is my ${d.kind?.toLowerCase() || 'document'} "${d.name}" (equipment_docs id ${d.id})${about}. Read it and fill in its record: a clear name, kind, the equipment in my plan it belongs to (if not linked yet), purchase date, store, price, order and serial numbers, warranty provider, the last day of the warranty, what it covers and how to make a claim. Leave out anything it does not say.`;
   const ask = async () => {
-    if (!shownPhoto) { askAssistant(prompt); return; }
+    if (!photo) { askAssistant(prompt); return; }
     setAsking(true);
     try {
       const blob = await (await fetch(docFileUrl(d.id))).blob();
-      const photo = await photoToDataUrl(new File([blob], f.name || 'photo.jpg', { type: blob.type || f.mime }));
-      askAssistant(`${prompt} The photo is attached.`, [photo]);
+      const image = await photoToDataUrl(new File([blob], f.name || 'photo.jpg', { type: blob.type || f.mime }));
+      askAssistant(`${prompt} The photo is attached.`, [image]);
     } catch (e) { toastError(e); } finally { setAsking(false); }
   };
   const reindex = async () => { try { await api(`/manuals/docs/${d.id}/reindex`, { body: {} }); refresh(['equipment_docs']); } catch (e) { toastError(e); } };
@@ -263,7 +263,7 @@ export function EquipmentDocDetail() {
         actions={<>
           <button className="btn" onClick={ask} disabled={!readable || asking} title={readable ? 'Let the assistant read it and fill in the details' : 'Attach a file first'}>{asking ? <Loader2 size={16} className="spin" /> : <Sparkles size={16} />} Read with the assistant</button>
           <button className="btn" onClick={() => setEdit(true)}><Pencil size={16} /> Edit</button>
-          {f && !f.missing && (f.mime === 'application/pdf' || shownPhoto) && <a className="btn" href={docFileUrl(d.id)} target="_blank" rel="noreferrer"><ExternalLink size={16} /><span className="btn-label">Open</span></a>}
+          {f && !f.missing && (f.mime === 'application/pdf' || SHOWN_IMAGES.includes(f.mime)) && <a className="btn" href={docFileUrl(d.id)} target="_blank" rel="noreferrer"><ExternalLink size={16} /><span className="btn-label">Open</span></a>}
           {f && !f.missing && <a className="btn" href={docFileUrl(d.id, true)} download><Download size={16} /><span className="btn-label">Download</span></a>}
         </>} />
 
