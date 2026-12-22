@@ -790,3 +790,26 @@ test('web search: the Settings test reports errors in plain words', async () => 
     assert.doesNotMatch(r.error, /web_fetch|Tell the user/);
   } finally { https.request = real; }
 });
+
+test('a chat can be cut back to one of its user messages', async () => {
+  const agent = await import('../server/ai/agent.mjs');
+  const { getDb } = await import('../server/db.mjs');
+  const db = getDb();
+  const newChat = () => Number(db.prepare('INSERT INTO chats(title) VALUES (NULL)').run().lastInsertRowid);
+  const [chat, other] = [newChat(), newChat()];
+  const png = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==';
+  const add = (id, role, content, meta) => Number(db.prepare('INSERT INTO chat_messages(chat_id, role, content, meta) VALUES (?,?,?,?)').run(id, role, content, meta ? JSON.stringify(meta) : null).lastInsertRowid);
+  const [kept, dropped] = agent.storeImages(chat, [png, png]);
+  add(chat, 'user', 'one', { images: [kept] });
+  const answer = add(chat, 'assistant', 'answer one');
+  const second = add(chat, 'user', 'two', { images: [dropped] });
+  add(chat, 'tool', '{}', { name: 'x' });
+  add(other, 'user', 'elsewhere');
+  add(chat, 'assistant', 'answer two');
+  assert.equal(agent.rewindChat(other, second), false);
+  assert.equal(agent.rewindChat(chat, answer), false);
+  assert.equal(agent.rewindChat(chat, second), true);
+  assert.deepEqual(agent.chatMessagesForClient(chat).map((m) => m.content), ['one', 'answer one']);
+  assert.equal(agent.chatMessagesForClient(other).length, 1);
+  assert.deepEqual(db.prepare('SELECT id FROM chat_images WHERE chat_id = ?').all(chat).map((r) => r.id), [kept]);
+});

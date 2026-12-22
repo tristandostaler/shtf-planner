@@ -165,7 +165,7 @@ const IMAGE_RE = /^data:(?:image\/[\w.+-]+|application\/octet-stream)?(?:;[\w-]+
 
 /**
  * Validates data-URL photos from the client and stores them. Returns their ids. The clients convert other formats (HEIC,
- * TIFF, AVIF…) to JPEG first, because models only take these four. Ready Android up to 16.0 sends { dataUrl } objects.
+ * TIFF, AVIF…) to JPEG first, because models only take these four. Ready Android up to 18.0 sends { dataUrl } objects.
  */
 export function storeImages(chatId, images) {
   if (!Array.isArray(images) || !images.length) return [];
@@ -286,6 +286,17 @@ export async function runTurn({ chatId, text, images = [], documents = [], pageC
   }
   emit('done', { batch, changes, usage, model });
   return { batch, changes };
+}
+
+/** Removes a user message and everything after it, with the photos and documents attached there. False if there is no such message. */
+export function rewindChat(chatId, messageId) {
+  const db = getDb();
+  if (!db.prepare("SELECT 1 FROM chat_messages WHERE id = ? AND chat_id = ? AND role = 'user'").get(messageId, chatId)) return false;
+  const metas = db.prepare('SELECT meta FROM chat_messages WHERE chat_id = ? AND id >= ? AND meta IS NOT NULL').all(chatId, messageId).map((r) => JSON.parse(r.meta));
+  for (const id of metas.flatMap((m) => m.images || [])) db.prepare('DELETE FROM chat_images WHERE id = ? AND chat_id = ?').run(id, chatId);
+  for (const id of metas.flatMap((m) => m.documents || [])) db.prepare('DELETE FROM chat_documents WHERE id = ? AND chat_id = ?').run(id, chatId);
+  db.prepare('DELETE FROM chat_messages WHERE chat_id = ? AND id >= ?').run(chatId, messageId);
+  return true;
 }
 
 export function chatMessagesForClient(chatId) {

@@ -1,10 +1,14 @@
 # Changelog
 
-## 1.43.0
+## 1.44.0
 
 - **Fix: photos sent from the Ready Android app were refused.** Any photo, even a JPG, got "Photos must be JPEG, PNG, WebP or GIF". Updating Ready fixes this for the Android app you already have.
 - **The assistant takes more kinds of pictures.** Attach HEIC and HEIF (iPhone and Samsung photos), AVIF, TIFF, BMP and SVG as well as JPG, PNG, WebP and GIF. They are converted on your device before they are sent. This also works for **Scan photo** on Supplies, photos of supplies and household members, and **Read with the assistant** on a HEIC receipt.
 - **Fix: a photo whose type the phone or browser did not report was refused.** Ready now looks at the file itself. If one of several photos cannot be read, the others are still attached.
+
+## 1.43.0
+
+- **Edit and retry assistant messages from the Android app.** The Ready Android app (version 18 or later) can now edit a message you sent or ask for a new answer. The conversation on the Hub is cut back to that point too, so the assistant no longer sees the replaced messages.
 
 ## 1.42.0
 
