@@ -8,7 +8,7 @@ maplibregl.setWorkerUrl(workerUrl);
 import { Map as MapIcon, Star, Upload, Trash2, LocateFixed, Plus, Home, ZoomIn, ZoomOut, Globe, FileText, Layers, X, Crosshair, Maximize2, Minimize2, GripHorizontal, GripVertical, Download, Route as RouteIcon } from 'lucide-react';
 import * as C from '../../../shared/calculators.mjs';
 import { BASE } from '../lib/api';
-import { streetStyle, keepTrying, useStreetMap, loadStreetMapSize, savedTileKeys, clearStreetMap, saveTiles, cancelSaving } from '../lib/streetMap';
+import { streetStyle, keepFilled, useStreetMap, loadStreetMapSize, savedTileKeys, clearStreetMap, saveTiles, cancelSaving } from '../lib/streetMap';
 import { AREA_TILE_LIMIT, OSM_MAX_ZOOM, countTiles, defaultRange, listTiles, zoomDetail } from '../../../shared/maptiles.mjs';
 import { useMaps, useRows, useSettings, saveSettings, loadMaps, updateRow, deleteRow } from '../lib/store';
 import { Modal, PageHead, Empty, toast, toastError, confirmDialog, InlineEdit, Bar } from '../components/ui';
@@ -263,7 +263,7 @@ function TileMap({ planner, source, home, places, me, focus, onPick, onSelect, o
     });
     // Street-map tiles that can't be downloaded are expected offline: saved ones show instead, and a note says so.
     if (source === ONLINE) m.on('error', (e: any) => { if (e.sourceId !== 'base') console.error(e.error); });
-    const stopTrying = source === ONLINE ? keepTrying(m) : null;
+    const stopTrying = source === ONLINE ? keepFilled(m) : null;
     m.addControl(new maplibregl.NavigationControl({ visualizePitch: false }), 'top-right');
     m.addControl(new maplibregl.ScaleControl({ unit: (window as any).__units === 'imperial' ? 'imperial' : 'metric' }), 'bottom-left');
     // Click or right-click (long-press on touch screens) a spot: a menu there adds a waypoint, a meeting point or home.

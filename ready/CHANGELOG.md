@@ -2,6 +2,7 @@
 
 ## 1.47.1
 
+- **Street map: smoother to move around.** Saved parts of the map now show right away while you drag or zoom, even while other parts are still downloading, and no longer fade in.
 - **Street map:** saved areas older than a month are now all refreshed when you view them with internet. Before, only a couple of tiles were refreshed each time you looked. The saved map still shows first, without waiting for the internet.
 
 ## 1.47.0
