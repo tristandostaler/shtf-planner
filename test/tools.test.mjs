@@ -336,6 +336,28 @@ test('Home Assistant: connect, link sensors, live charge without log spam, alert
   }
 });
 
+test('Home Assistant: a user gets the location of their own person only', async () => {
+  const at = '2026-01-02T03:04:05+00:00';
+  const states = [
+    { entity_id: 'person.a', attributes: { user_id: 'ua', latitude: 45.5, longitude: -73.6, gps_accuracy: 12, source: 'device_tracker.a' }, last_updated: '2026-01-01T00:00:00+00:00' },
+    { entity_id: 'device_tracker.a', attributes: {}, last_reported: at },
+    { entity_id: 'person.b', attributes: { user_id: 'ub' } },
+    { entity_id: 'person.c', attributes: { user_id: null, latitude: 1, longitude: 1 } },
+  ];
+  const srv = createServer((req, res) => res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify(req.url === '/api/states' ? states : {})));
+  await new Promise((r) => srv.listen(0, '127.0.0.1', r));
+  try {
+    await ha.connect({ url: `http://127.0.0.1:${srv.address().port}`, token: 'test-token-0123456789abcdef' });
+    assert.deepEqual(await ha.userLocation('ua'), { lat: 45.5, lon: -73.6, acc: 12, at });
+    await assert.rejects(ha.userLocation('ub'), /does not know where/);
+    await assert.rejects(ha.userLocation('nobody'), /no person/);
+    await assert.rejects(ha.userLocation(''), /no person/);
+  } finally {
+    ha.disconnect();
+    srv.close();
+  }
+});
+
 test('barometer: units and 3-hour trend', () => {
   assert.equal(Math.round(ha.toHpa(29.92, 'inHg')), 1013);
   assert.equal(ha.toHpa(101.3, 'kPa'), 1013);

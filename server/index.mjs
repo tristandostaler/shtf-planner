@@ -485,6 +485,12 @@ app.get('/api/contacts/export/:format', wrap((req, res) => {
 // ---------------- Home Assistant sensors ----------------
 app.get('/api/ha', wrap(() => ha.status()));
 app.get('/api/ha/entities', wrap(() => ha.entities()));
+// The signed-in user's own location. Only the ingress proxy's word is taken for who that is.
+app.get('/api/ha/location', wrap((req, res) => {
+  if (!viaIngress(req)) throw Object.assign(new Error('Only available inside Home Assistant'), { status: 404, code: 'NOT_INGRESS' });
+  noStore(res);
+  return ha.userLocation(String(req.headers['x-remote-user-id'] || ''));
+}));
 app.put('/api/ha/connection', wrap((req) => ha.connect(req.body || {})));
 app.delete('/api/ha/connection', wrap(() => ha.disconnect()));
 app.put('/api/ha/links', wrap((req) => { const ctx = userCtx(req); return { links: ha.saveLinks(req.body?.links, ctx), batch: ctx.batch }; }));

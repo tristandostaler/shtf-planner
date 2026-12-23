@@ -1,9 +1,14 @@
 # Changelog
 
-## 1.47.1
+## 1.47.2
 
 - **Street map: smoother to move around.** Saved parts of the map now show right away while you drag or zoom, even while other parts are still downloading, and no longer fade in.
 - **Street map:** saved areas older than a month are now all refreshed when you view them with internet. Before, only a couple of tiles were refreshed each time you looked. The saved map still shows first, without waiting for the internet.
+
+## 1.47.1
+
+- **Offline maps: "Show my position" now works in the Home Assistant app.** That app may refuse live GPS to the pages it shows, which gave "Location permission was denied". The map now shows where Home Assistant last saw your phone, and how long ago. Location must be on in the Home Assistant app, and your user and phone linked to a person under **Settings → People**. For live GPS, open Home Assistant in your browser over https.
+- When location is refused, the button no longer stays on "Locating…", and the message says what to do.
 
 ## 1.47.0
 

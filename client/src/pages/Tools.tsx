@@ -3,7 +3,7 @@ import { useSearchParams, Link } from 'react-router-dom';
 import { Calculator, Droplets, ArrowLeftRight, Zap, Wheat, Radio, Compass, Sun, Thermometer, CloudRain, Car, BookOpen, LocateFixed, Plus, Sparkles, Printer, AlertTriangle, Pencil } from 'lucide-react';
 import * as C from '../../../shared/calculators.mjs';
 import { useSettings, useDashboard, useRows, saveSettings, useHa } from '../lib/store';
-import { api } from '../lib/api';
+import { api, BASE } from '../lib/api';
 import { PageHead, Seg, Switch, toast, toastError, Empty, Masonry } from '../components/ui';
 import { RecordForm } from '../components/RecordForm';
 import { fmtNum } from '../lib/format';
@@ -343,7 +343,7 @@ function useGps() {
     if (!window.isSecureContext) return reject(new Error('Location needs a secure connection (https or localhost). Open Ready over https, e.g. through Home Assistant with SSL.'));
     setBusy(true);
     navigator.geolocation.getCurrentPosition((p) => { setBusy(false); resolve({ lat: p.coords.latitude, lon: p.coords.longitude, acc: p.coords.accuracy }); },
-      (e) => { setBusy(false); reject(new Error(e.code === 1 ? 'Location permission was denied' : 'Could not get a position (try outdoors)')); }, { enableHighAccuracy: true, timeout: 20000, maximumAge: 10000 });
+      (e) => { setBusy(false); reject(new Error(e.code === 1 ? (BASE ? 'Location was refused. The Home Assistant app does not share GPS with Ready: open Home Assistant in your browser for this.' : 'Location was refused. Allow it for this site in your browser and phone settings.') : 'Could not get a position (try outdoors)')); }, { enableHighAccuracy: true, timeout: 20000, maximumAge: 10000 });
   });
   return { get, busy };
 }
