@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.47.1
+
+- **Offline maps: "Show my position" now works in the Home Assistant app.** That app may refuse live GPS to the pages it shows, which gave "Location permission was denied". The map now shows where Home Assistant last saw your phone, and how long ago. Location must be on in the Home Assistant app, and your user and phone linked to a person under **Settings → People**. For live GPS, open Home Assistant in your browser over https.
+- When location is refused, the button no longer stays on "Locating…", and the message says what to do.
+
 ## 1.47.0
 
 - **Custom instructions for the assistant.** Under **Settings → Assistant → Custom instructions**, write what the assistant should know or do in every chat: your situation, the language to answer in, how long answers should be. The Ready Android app (version 23 or later) shares the same text.

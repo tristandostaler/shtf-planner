@@ -17,6 +17,7 @@ import { MeetingPointForm } from '../components/MeetingPointForm';
 import { fmtNum } from '../lib/format';
 import { usePageContext } from '../App';
 import { useGps } from './Tools';
+import { ago } from '../components/CrisisLog';
 import { usePlanner, RouteLayer, RouteBar, RoutesCard, type Planner } from '../components/RoutePlanner';
 import { mapSource, pdfSource, streetSource } from '../lib/routes';
 import { api } from '../lib/api';
@@ -620,9 +621,32 @@ export default function MapsPage() {
   };
   useEffect(() => {
     if (!follow) return;
-    if (!('geolocation' in navigator) || !window.isSecureContext) { toastError(new Error('Location needs a secure connection (https or localhost).')); setFollow(false); return; }
-    const id = navigator.geolocation.watchPosition((p) => setMe({ lat: p.coords.latitude, lon: p.coords.longitude, acc: p.coords.accuracy }), (e) => { toastError(new Error(e.code === 1 ? 'Location permission was denied' : 'No GPS position yet')); }, { enableHighAccuracy: true, maximumAge: 5000, timeout: 30000 });
-    return () => navigator.geolocation.clearWatch(id);
+    let timer: any, stopped = false, found = false;
+    // The Home Assistant app gives pages no location: use where Home Assistant last saw this user's phone instead.
+    const fromHomeAssistant = async (reason: string) => {
+      try {
+        const p = await api('/ha/location');
+        if (stopped) return;
+        setMe({ ...p, ha: true });
+        if (!found) toast('This app does not share live GPS, so this is where Home Assistant last saw your phone', { ms: 6000 });
+        found = true;
+      } catch (e: any) {
+        if (stopped) return;
+        // Once found, a failed refresh keeps the last position; its age is on the button.
+        if (!found) { toastError(new Error(BASE && e?.code !== 'NOT_INGRESS' ? `${reason} ${e.message}` : reason)); setFollow(false); return; }
+      }
+      timer = setTimeout(() => fromHomeAssistant(reason), 30000);
+    };
+    let id: number | null = null;
+    if (!('geolocation' in navigator) || !window.isSecureContext) fromHomeAssistant('Location needs a secure connection (https or localhost).');
+    else {
+      id = navigator.geolocation.watchPosition((p) => setMe({ lat: p.coords.latitude, lon: p.coords.longitude, acc: p.coords.accuracy }), (e) => {
+        if (e.code !== 1) { toastError(new Error('No GPS position yet')); return; }
+        if (id != null) navigator.geolocation.clearWatch(id);
+        fromHomeAssistant('Location was refused. Allow it for this site in your browser and phone settings.');
+      }, { enableHighAccuracy: true, maximumAge: 5000, timeout: 30000 });
+    }
+    return () => { stopped = true; clearTimeout(timer); if (id != null) navigator.geolocation.clearWatch(id); };
   }, [follow]);
 
   const isHome = (p: { key: string; lat: number; lon: number }) => p.key !== 'home' && s.home_lat != null && Math.abs(p.lat - s.home_lat) < 1e-6 && Math.abs(p.lon - s.home_lon) < 1e-6;
@@ -727,7 +751,7 @@ export default function MapsPage() {
     <div className="page">
       <PageHead eyebrow={<><MapIcon size={14} /> Plan</>} title="Offline maps" sub="Maps that work without internet: the street map, saved as you browse it, and your own MBTiles, PMTiles and map PDFs, served by Ready. Meeting points and waypoints show on them, and so does your GPS position."
         actions={<>
-          <button className={`btn ${follow ? 'primary' : ''}`} onClick={() => setFollow(!follow)}><LocateFixed size={16} /> {follow ? (me ? `±${Math.round(me.acc)} m` : 'Locating…') : 'Show my position'}</button>
+          <button className={`btn ${follow ? 'primary' : ''}`} onClick={() => setFollow(!follow)}><LocateFixed size={16} /> {follow ? (me ? [me.acc != null && `±${Math.round(me.acc)} m`, me.ha && me.at && ago(me.at)].filter(Boolean).join(' · ') || 'Position shown' : 'Locating…') : 'Show my position'}</button>
           <button className="btn primary" onClick={() => fileRef.current?.click()} disabled={progress != null}><Upload size={16} /> Add map</button>
           <input ref={fileRef} type="file" accept=".mbtiles,.pmtiles,.pdf,application/pdf" hidden onChange={(e) => onFiles(e.target.files)} />
         </>} />

@@ -129,6 +129,21 @@ export async function entities() {
     .sort((a, b) => a.name.localeCompare(b.name));
 }
 
+/**
+ * Where Home Assistant last saw one user's phone: { lat, lon, acc, at }. For the map when the browser gives no
+ * location, as in the Home Assistant app. `userId` must come from the ingress proxy, so people only get their own.
+ */
+export async function userLocation(userId) {
+  const all = (await call('/states')) || [];
+  const person = userId && all.find((e) => e.entity_id.startsWith('person.') && e.attributes?.user_id === userId);
+  if (!person) throw err('Home Assistant has no person linked to your user. Link one in Home Assistant → Settings → People.', 404);
+  const a = person.attributes;
+  if (!Number.isFinite(a.latitude) || !Number.isFinite(a.longitude)) throw err('Home Assistant does not know where your phone is. Turn on location in the Home Assistant app (Settings → Companion app → Manage sensors), and choose the phone under Settings → People.', 404);
+  // The person only changes when the phone moves; its tracker says when the phone last reported.
+  const tracker = all.find((e) => e.entity_id === a.source) || person;
+  return { lat: a.latitude, lon: a.longitude, acc: a.gps_accuracy > 0 ? a.gps_accuracy : null, at: tracker.last_reported || tracker.last_updated || null };
+}
+
 const today = () => crud.today();
 
 /** Reads every linked entity once and applies it to the plan. */
