@@ -74,6 +74,7 @@ export async function savedTileKeys(): Promise<Set<string>> {
 }
 
 export async function clearStreetMap() {
+  toRefresh.clear();
   const t = (await db()).transaction(['tiles', 'meta'], 'readwrite');
   t.objectStore('tiles').clear();
   t.objectStore('meta').clear();
@@ -116,16 +117,34 @@ async function download(key: string, signal?: AbortSignal, cache: RequestCache =
   } finally { clearTimeout(timer); signal?.removeEventListener('abort', stop); }
 }
 
-/** Re-downloads a tile saved over a month ago, two at a time; the saved copy stays if that fails. */
+/**
+ * Re-downloads tiles saved over a month ago, two at a time; the others wait their turn. The saved copy stays if that
+ * fails. Without a connection the queue is dropped: the tiles are queued again the next time they are viewed.
+ */
+const toRefresh = new Set<string>();
 const refreshing = new Set<string>();
-function refresh(key: string, old: Tile) {
-  if (refreshing.size >= 2 || refreshing.has(key)) return;
-  refreshing.add(key);
-  download(key, undefined, 'no-cache')
-    .then((data) => put(key, { data, at: Date.now() }))
-    .catch((e) => (e instanceof NoConnection ? undefined : put(key, { ...old, at: Date.now() - REFRESH_MS + DAY_MS })))
-    .catch(() => {})
-    .finally(() => refreshing.delete(key));
+function refresh(key: string) {
+  if (!refreshing.has(key)) toRefresh.add(key);
+  while (refreshing.size < 2 && toRefresh.size) {
+    const next = toRefresh.values().next().value!;
+    toRefresh.delete(next);
+    refreshing.add(next);
+    refreshOne(next).catch(() => {}).finally(() => {
+      refreshing.delete(next);
+      const more = toRefresh.values().next().value;
+      if (more) refresh(more);
+    });
+  }
+}
+async function refreshOne(key: string) {
+  const old = await saved(key);
+  if (!old || Date.now() - old.at <= REFRESH_MS) return; // cleared, or saved again, while it waited
+  try {
+    await put(key, { data: await download(key, undefined, 'no-cache'), at: Date.now() });
+  } catch (e) {
+    if (e instanceof NoConnection) toRefresh.clear();
+    else await put(key, { ...old, at: Date.now() - REFRESH_MS + DAY_MS }); // try again in a day
+  }
 }
 
 // ---------------------------------------------------------------- the map's tile sources
@@ -137,7 +156,7 @@ maplibregl.addProtocol('ready-street', async (req, abort) => {
   const key = id(...parse(req.url));
   const have = await saved(key);
   if (have) {
-    if (Date.now() - have.at > REFRESH_MS) refresh(key, have);
+    if (Date.now() - have.at > REFRESH_MS) refresh(key);
     return { data: have.data };
   }
   const data = await download(key, abort.signal);

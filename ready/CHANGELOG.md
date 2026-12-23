@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.47.1
+
+- **Street map:** saved areas older than a month are now all refreshed when you view them with internet. Before, only a couple of tiles were refreshed each time you looked. The saved map still shows first, without waiting for the internet.
+
 ## 1.47.0
 
 - **Custom instructions for the assistant.** Under **Settings → Assistant → Custom instructions**, write what the assistant should know or do in every chat: your situation, the language to answer in, how long answers should be. The Ready Android app (version 23 or later) shares the same text.
