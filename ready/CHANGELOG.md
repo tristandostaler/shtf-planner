@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.48.0
+
+- **Generator test runs follow your own schedule.** The reminder was always every 30 days. It now follows your recurring task for the generator (like "Run generator under load"), or **Test run every (days)** on the generator itself (**Power** → your generator). 0 turns it off. Each generator shows how often and when the next run is.
+- **Water leak, smoke, CO and other on/off sensors.** Under **Settings → Home Assistant sensors**, link one as **Alarm**: it raises an urgent alert when it turns on. Before, on/off sensors other than grid power could not raise an alert.
+- Alarms and grid power are now read every 10 seconds instead of every minute.
+- The Ready Android app (version 32 or later) can now get these alerts within seconds, with **Instant alerts** in its settings.
+
 ## 1.47.2
 
 - **Street map: smoother to move around.** Saved parts of the map now show right away while you drag or zoom, even while other parts are still downloading, and no longer fade in.

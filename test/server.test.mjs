@@ -399,6 +399,15 @@ test('generators get a monthly test-run reminder from last_run', () => {
   assert.equal(runAlert()?.level, 'warn');
   crud.update('generators', g.id, { last_run: null }, c());
   assert.equal(runAlert(), undefined, 'a new generator gets two weeks before the first reminder');
+  // The household's own schedule: its recurring task, then the generator's own setting.
+  crud.update('generators', g.id, { last_run: crud.addDays(crud.today(), -90) }, c());
+  const task = crud.create('tasks', { title: 'Run generator under load for 20 min', interval_days: 365 }, c());
+  assert.equal(runAlert(), undefined, 'the task says once a year');
+  crud.update('generators', g.id, { run_every_days: 80 }, c());
+  assert.equal(runAlert()?.level, 'info');
+  crud.update('generators', g.id, { run_every_days: 0 }, c());
+  assert.equal(runAlert(), undefined, '0 = no reminders');
+  crud.remove('tasks', task.id, c());
   crud.remove('generators', g.id, c());
 });
 

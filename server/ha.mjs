@@ -11,14 +11,18 @@ export const LINK_KINDS = {
   temperature: 'Temperature (freezer, fridge, room)',
   level: 'Level (water tank, fuel, propane)',
   grid: 'Grid power (on/off)',
+  alarm: 'Alarm (water leak, smoke, CO, door)',
   pressure: 'Air pressure (barometer)',
   other: 'Other reading',
 };
 const POLL_MS = Math.max(10, Number(process.env.HA_POLL_SECONDS) || 60) * 1000;
+/** Alarms and grid power are read more often than the rest: minutes count. */
+const FAST_MS = Math.min(POLL_MS, 10000);
+const isFast = (l) => l.kind === 'alarm' || l.kind === 'grid';
 const err = (message, status = 400) => Object.assign(new Error(message), { status });
 
 let readings = {}; // link id -> { value, state, unit, name, at, ok, error }
-let lastPoll = null, lastError = null, timer = null, polling = null;
+let lastPoll = null, lastError = null, timer = null, polling = null, pollingAll = false, lastFull = 0;
 const grid = {}; // link id -> { since, triggered, restoredAt }
 const pressure = {}; // link id -> [{ t, hpa }] for the last few hours
 
@@ -86,6 +90,10 @@ export const links = () => {
   return Array.isArray(l) ? l : [];
 };
 
+/** "On , Wet" as "on, wet". */
+const stateList = (v, fallback) => String(v ?? fallback).split(',').map((s) => s.trim().toLowerCase()).filter(Boolean).join(', ') || fallback;
+const inStates = (states, state) => String(states).split(',').map((x) => x.trim()).includes(String(state).toLowerCase());
+
 /** Checks and tidies the list of linked sensors before it is saved in the ha_links setting. */
 export function cleanLinks(list) {
   if (!Array.isArray(list)) throw err('Links must be a list');
@@ -104,8 +112,9 @@ export function cleanLinks(list) {
     }
     if (kind === 'temperature' || kind === 'level' || kind === 'other') { o.min = num(l.min); o.max = num(l.max); }
     if (kind === 'pressure') o.drop = Math.max(0.5, Math.min(20, num(l.drop) ?? 4));
+    if (kind === 'alarm') o.alarm_states = stateList(l.alarm_states, 'on');
     if (kind === 'grid') {
-      o.outage_states = String(l.outage_states ?? 'off, unavailable').split(',').map((s) => s.trim().toLowerCase()).filter(Boolean).join(', ') || 'off';
+      o.outage_states = stateList(l.outage_states ?? 'off, unavailable', 'off');
       o.scenario_id = scenarios.has(Number(l.scenario_id)) ? Number(l.scenario_id) : null;
       o.after_min = Math.max(0, Math.min(1440, Math.round(num(l.after_min) ?? 5)));
     }
@@ -146,17 +155,24 @@ export async function userLocation(userId) {
 
 const today = () => crud.today();
 
-/** Reads every linked entity once and applies it to the plan. */
-export async function poll() {
-  if (polling) return polling;
+/** Reads every linked entity once and applies it to the plan. fastOnly: just the alarms and grid power. */
+export async function poll({ fastOnly = false } = {}) {
+  if (polling) {
+    if (fastOnly || pollingAll) return polling;
+    await polling;
+    return poll();
+  }
+  pollingAll = !fastOnly;
+  if (!fastOnly) lastFull = Date.now();
   polling = (async () => {
     const conn = connection();
     const ls = links();
     if (!conn || !ls.length) { if (!conn) lastError = null; readings = {}; return; }
-    const next = {};
+    // A quick look keeps the other sensors' readings.
+    const next = fastOnly ? Object.fromEntries(ls.filter((l) => readings[l.id]).map((l) => [l.id, readings[l.id]])) : {};
     const cache = {};
     try {
-      for (const l of ls) {
+      for (const l of fastOnly ? ls.filter(isFast) : ls) {
         let e;
         try { e = cache[l.entity_id] ?? (cache[l.entity_id] = await call(`/states/${encodeURIComponent(l.entity_id)}`, conn)); } catch (x) { next[l.id] = { ok: false, error: x.message, at: new Date().toISOString() }; throw x; }
         if (!e) { next[l.id] = { ok: false, error: 'Entity not found', at: new Date().toISOString() }; continue; }
@@ -166,13 +182,15 @@ export async function poll() {
         next[l.id] = {
           ok: !['unavailable', 'unknown'].includes(state.toLowerCase()) || l.kind === 'grid',
           state, value: Number.isFinite(value) ? value : null, unit: e.attributes?.unit_of_measurement || null,
-          name: e.attributes?.friendly_name || l.entity_id, at: e.last_updated || new Date().toISOString(),
+          name: e.attributes?.friendly_name || l.entity_id, device_class: e.attributes?.device_class || null, at: e.last_updated || new Date().toISOString(),
         };
         apply(l, next[l.id]);
       }
       lastError = null;
     } catch (x) {
       lastError = x.message;
+      // Losing Home Assistant does not end an alarm.
+      for (const l of ls) if (l.kind === 'alarm' && readings[l.id]?.ok && !next[l.id]?.ok) next[l.id] = readings[l.id];
     }
     const changed = JSON.stringify(next) !== JSON.stringify(readings);
     readings = next;
@@ -210,7 +228,7 @@ function apply(l, r) {
   }
   if (l.kind === 'grid') {
     const g = grid[l.id] || (grid[l.id] = { since: null, triggered: false, restoredAt: null });
-    const out = String(l.outage_states || 'off').split(',').map((x) => x.trim()).includes(r.state.toLowerCase());
+    const out = inStates(l.outage_states || 'off', r.state);
     if (out) {
       if (!g.since) { g.since = Date.now(); g.restoredAt = null; }
       if (!g.triggered && l.scenario_id && Date.now() - g.since >= (l.after_min ?? 5) * 60000) {
@@ -236,6 +254,7 @@ export function status() {
 }
 
 const fmt = (r) => `${Math.round(r.value * 10) / 10}${r.unit ? ` ${r.unit}` : ''}`;
+const DETECTED = { moisture: 'Water detected', smoke: 'Smoke detected', carbon_monoxide: 'Carbon monoxide detected', gas: 'Gas detected', heat: 'High heat detected', cold: 'Freezing cold detected', door: 'Door open', garage_door: 'Garage door open', window: 'Window open', opening: 'Open', motion: 'Motion detected', tamper: 'Tampering detected', problem: 'Problem reported' };
 const hm = (ms) => { const d = new Date(ms); return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`; };
 
 /** Alerts from the live sensors, in the shape calc.alerts() returns. */
@@ -259,6 +278,10 @@ export function haAlerts() {
       continue;
     }
     if (!r.ok) { out.push({ level: 'info', type: 'ha-sensor', to: '/settings#home-assistant', text: `${name}: sensor ${r.error ? r.error.toLowerCase() : 'unavailable'}` }); continue; }
+    if (l.kind === 'alarm') {
+      if (inStates(l.alarm_states || 'on', r.state)) out.push({ level: 'danger', type: 'ha-alarm', to: '/settings#home-assistant', text: `${DETECTED[r.device_class] || 'Alarm'}: ${name}` });
+      continue;
+    }
     if (r.value == null) continue;
     if (l.max != null && r.value > l.max) out.push({ level: l.kind === 'temperature' ? 'danger' : 'warn', type: 'ha-high', to: '/settings#home-assistant', text: `${name} is at ${fmt(r)} (above ${l.max})${l.kind === 'temperature' ? ': check it and eat or cook what is thawing first' : ''}` });
     if (l.min != null && r.value < l.min) out.push({ level: 'warn', type: 'ha-low', to: '/settings#home-assistant', text: `${name} is at ${fmt(r)} (below ${l.min})` });
@@ -274,9 +297,12 @@ export function liveSummary() {
 
 export function startPolling() {
   if (timer) return;
-  const tick = () => poll().catch(() => {});
+  const tick = () => {
+    const all = Date.now() - lastFull >= POLL_MS - 500;
+    if (all || links().some(isFast)) poll({ fastOnly: !all }).catch(() => {});
+  };
   setTimeout(tick, 3000).unref?.();
-  timer = setInterval(tick, POLL_MS);
+  timer = setInterval(tick, FAST_MS);
   timer.unref?.();
 }
 

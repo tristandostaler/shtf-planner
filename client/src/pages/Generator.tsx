@@ -7,18 +7,17 @@ import { Modal, toast, toastError } from '../components/ui';
 import { RecordForm } from '../components/RecordForm';
 import { fmtNum, todayStr } from '../lib/format';
 import { GENERATOR_PRESETS } from '../lib/powerStations';
+import { generatorRuns } from '../../../shared/generatorruns.mjs';
 
-const GEN_FIELDS = ['name', 'model', 'kind', 'fuel', 'runs_on', 'running_w', 'surge_w', 'running_w_propane', 'surge_w_propane', 'inventory_id', 'last_run', 'notes'];
+const GEN_FIELDS = ['name', 'model', 'kind', 'fuel', 'runs_on', 'running_w', 'surge_w', 'running_w_propane', 'surge_w_propane', 'inventory_id', 'last_run', 'run_every_days', 'notes'];
 const GEN_HINTS = {
   kind: 'Inverter: clean power that power stations and electronics accept, and it throttles down at light load. Conventional: constant speed.',
   runs_on: 'The fuel you plan to use in an outage. On propane, output is about 10% lower.',
   running_w: 'Running (rated) watts on gasoline, on the label or in the manual.',
   running_w_propane: 'Leave empty to use 90% of the gasoline rating.',
-  last_run: 'Run it under load for 15–30 minutes about once a month. Ready reminds you when a run is due.',
+  last_run: 'Run it under load for 15–30 minutes. Ready reminds you when a run is due.',
+  run_every_days: 'Leave empty to follow your recurring task for it (Tasks page), or every 30 days without one. 0 = no reminders.',
 };
-
-/** Days since a YYYY-MM-DD date. */
-const daysSince = (d: string) => Math.round((new Date(`${todayStr()}T12:00:00Z`).getTime() - new Date(`${d}T12:00:00Z`).getTime()) / 86400000);
 
 async function logRun(g: any) {
   try {
@@ -66,6 +65,7 @@ function PresetPicker({ onPick, onClose }: { onPick: (d: any) => void; onClose: 
 export default function GeneratorSection({ plan }: { plan: any }) {
   const gens = useRows('generators');
   const inventory = useRows('inventory');
+  const tasks = useRows('tasks');
   const [picking, setPicking] = useState(false);
   const [edit, setEdit] = useState<{ record?: any; defaults?: any } | null>(null);
   return (
@@ -75,6 +75,7 @@ export default function GeneratorSection({ plan }: { plan: any }) {
       ) : (
         <div className="rows">
           {gens.map((g: any) => {
+            const runs = generatorRuns(g, tasks, todayStr());
             const item = g.inventory_id ? inventory.find((i: any) => i.id === g.inventory_id) : null;
             return (
               <div key={g.id} className="item-row" style={{ cursor: 'pointer' }} onClick={() => setEdit({ record: g })}>
@@ -88,9 +89,10 @@ export default function GeneratorSection({ plan }: { plan: any }) {
                     {item && <Link to="/supplies" onClick={(e) => e.stopPropagation()}><Package size={11} style={{ verticalAlign: -1 }} /> {item.name} in Supplies</Link>}
                   </div>
                   <div className="meta">
-                    {g.last_run
-                      ? <span className={`badge ${daysSince(g.last_run) > 60 ? 'red' : daysSince(g.last_run) > 30 ? 'yellow' : 'green'}`}>Last run {g.last_run}</span>
-                      : <span className="badge yellow">Never test-run</span>}
+                    <span className={`badge ${runs.late ? 'red' : runs.isDue || !runs.last ? 'yellow' : 'green'}`}>{runs.last ? `Last run ${runs.last}` : 'Never test-run'}</span>
+                    {runs.every > 0
+                      ? <span title={runs.task ? `From the task "${runs.task.title}"` : undefined}>Test every {runs.every} days{runs.task ? ' (from your task)' : ''}{runs.due ? ` · ${runs.isDue ? 'due' : 'next'} ${runs.due}` : ''}</span>
+                      : <span>No test-run reminders</span>}
                   </div>
                 </div>
                 <button className="btn sm" title="Record a test run today" onClick={(e) => { e.stopPropagation(); logRun(g); }}><Play size={14} /> Log run</button>

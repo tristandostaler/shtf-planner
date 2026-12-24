@@ -276,7 +276,9 @@ test('Home Assistant: connect, link sensors, live charge without log spam, alert
     'sensor.baro': { state: '29.80', attributes: { unit_of_measurement: 'inHg', friendly_name: 'Barometer' } },
   };
   const seen = [];
+  let down = false;
   const srv = createServer((req, res) => {
+    if (down) { res.writeHead(502).end(); return; }
     seen.push(req.headers.authorization);
     if (req.headers.authorization !== 'Bearer test-token-0123456789abcdef') { res.writeHead(401).end(); return; }
     const send = (o) => res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify(o));
@@ -328,6 +330,27 @@ test('Home Assistant: connect, link sensors, live charge without log spam, alert
     states['binary_sensor.grid'].state = 'on';
     await ha.poll();
     assert.ok(calc.alerts().some((a) => a.type === 'grid-back'));
+
+    // A water leak sensor: on/off, read between the full rounds.
+    states['binary_sensor.leak'] = { state: 'off', attributes: { friendly_name: 'Basement', device_class: 'moisture' } };
+    ha.saveLinks([...ha.links(), { entity_id: 'binary_sensor.leak', kind: 'alarm' }], ctx());
+    await ha.poll();
+    const leak = () => calc.alerts().find((a) => a.type === 'ha-alarm');
+    assert.equal(leak(), undefined);
+    const freezer = () => ha.status().links.find((l) => l.kind === 'temperature').reading.value;
+    states['binary_sensor.leak'].state = 'on';
+    states['sensor.freezer_temp'].state = '-20';
+    await ha.poll({ fastOnly: true });
+    assert.deepEqual([leak()?.level, leak()?.text], ['danger', 'Water detected: Basement']);
+    assert.equal(freezer(), -5, 'the quick look leaves the others as they were');
+    down = true;
+    await ha.poll();
+    assert.ok(leak(), 'losing Home Assistant does not end the alarm');
+    down = false;
+    states['binary_sensor.leak'].state = 'off';
+    await ha.poll();
+    assert.equal(leak(), undefined);
+    assert.equal(freezer(), -20);
 
     st = ha.disconnect();
     assert.equal(st.available, false);

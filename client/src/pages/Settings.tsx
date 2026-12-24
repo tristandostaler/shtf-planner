@@ -549,7 +549,10 @@ function DefaultMapField() {
 
 // ---------------------------------------------------------------- Home Assistant
 
-type HaLink = { id?: string; entity_id: string; kind: string; label?: string | null; drop?: number; station_id?: number | null; min?: number | null; max?: number | null; outage_states?: string; scenario_id?: number | null; after_min?: number; reading?: any };
+type HaLink = { id?: string; entity_id: string; kind: string; label?: string | null; drop?: number; station_id?: number | null; min?: number | null; max?: number | null; outage_states?: string; alarm_states?: string; scenario_id?: number | null; after_min?: number; reading?: any };
+
+/** On/off sensors that are alarms by nature. */
+const ALARM_CLASSES = new Set(['moisture', 'smoke', 'carbon_monoxide', 'gas', 'heat', 'cold', 'tamper', 'problem']);
 
 function HomeAssistantCard() {
   const st = useHa();
@@ -582,7 +585,7 @@ function HomeAssistantCard() {
     <div className="card col" style={{ gap: 14 }} id="home-assistant">
       <div className="row"><h2 className="grow"><Plug size={18} style={{ verticalAlign: -3 }} /> Home Assistant sensors</h2>
         {st.available && <span className={`badge ${st.error ? 'red' : 'green'}`}>{st.error ? 'Error' : 'Connected'}</span>}</div>
-      <p className="small muted">Link sensors to your plan: power-station charge updates itself, freezer and tank readings raise alerts when out of range, and a grid-power sensor can turn on crisis mode during an outage.</p>
+      <p className="small muted">Link sensors to your plan: power-station charge updates itself, freezer and tank readings raise alerts when out of range, a water leak or smoke sensor raises one within seconds, and a grid-power sensor can turn on crisis mode during an outage.</p>
 
       {!st.available && (st.inside_ha
         ? <p className="small">Ready runs inside Home Assistant but has no API access. Update the app, then restart it.</p>
@@ -611,7 +614,7 @@ function HomeAssistantCard() {
           return (
             <div key={l.id || i} className="card tight col" style={{ gap: 8, background: 'var(--surface-2)', boxShadow: 'none' }}>
               <div className="row wrap" style={{ gap: 8, alignItems: 'flex-end' }}>
-                <div className="field grow" style={{ minWidth: 200 }}><label>Entity</label><input className="input" list="ha-ents" value={l.entity_id} onChange={(ev) => upd(i, { entity_id: ev.target.value.trim() })} placeholder="sensor.freezer_temperature" /></div>
+                <div className="field grow" style={{ minWidth: 200 }}><label>Entity</label><input className="input" list="ha-ents" value={l.entity_id} onChange={(ev) => { const id = ev.target.value.trim(); upd(i, { entity_id: id, ...(l.kind === 'temperature' && ALARM_CLASSES.has(entName(id)?.device_class) ? { kind: 'alarm' } : {}) }); }} placeholder="sensor.freezer_temperature" /></div>
                 <div className="field"><label>Use as</label><select className="select" value={l.kind} onChange={(ev) => upd(i, { kind: ev.target.value })}>{Object.entries(kinds).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select></div>
                 <div className="field"><label>Label</label><input className="input" value={l.label || ''} onChange={(ev) => upd(i, { label: ev.target.value })} placeholder={e?.name || 'optional'} style={{ width: 160 }} /></div>
                 <button className="icon-btn" aria-label="Remove link" onClick={() => setDraft(list.filter((_, j) => j !== i))}><Trash2 size={15} /></button>
@@ -622,6 +625,7 @@ function HomeAssistantCard() {
                   <div className="field"><label>Alert below</label><input className="input" inputMode="decimal" value={l.min ?? ''} onChange={(ev) => upd(i, { min: numOrNull(ev.target.value) })} style={{ width: 100 }} /></div>
                   <div className="field"><label>Alert above</label><input className="input" inputMode="decimal" value={l.max ?? ''} onChange={(ev) => upd(i, { max: numOrNull(ev.target.value) })} style={{ width: 100 }} placeholder={l.kind === 'temperature' ? 'e.g. -12' : ''} /></div>
                 </>}
+                {l.kind === 'alarm' && <div className="field"><label>Alarm states</label><input className="input" value={l.alarm_states ?? 'on'} onChange={(ev) => upd(i, { alarm_states: ev.target.value })} style={{ width: 160 }} /></div>}
                 {l.kind === 'pressure' && <div className="field"><label>Alert when it falls by</label><div className="row" style={{ gap: 6 }}><input className="input" inputMode="decimal" value={l.drop ?? 4} onChange={(ev) => upd(i, { drop: numOrNull(ev.target.value) ?? undefined })} style={{ width: 70 }} /><span className="small muted">hPa in 3 h</span></div></div>}
                 {l.kind === 'grid' && <>
                   <div className="field"><label>Outage states</label><input className="input" value={l.outage_states ?? 'off, unavailable'} onChange={(ev) => upd(i, { outage_states: ev.target.value })} style={{ width: 160 }} /></div>

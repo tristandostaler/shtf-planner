@@ -58,8 +58,15 @@ On **Settings → Home Assistant sensors**, link sensors to the plan. Ready read
 
 - **Power station charge** (a battery % sensor) keeps that station's charge up to date.
 - **Temperature** or **level** sensors (freezer, fridge, water tank, propane) raise an alert on the dashboard when they go outside the range you set.
+- **Alarm** (an on/off sensor: water leak, smoke, CO, gas, a door) raises an urgent alert when it turns on. It is read every 10 seconds.
 - **Air pressure** (a barometer) warns when the pressure falls fast, a sign that a storm is coming. Ready reads the last 3 hours from Home Assistant's history, so the trend is there right after a restart.
-- **Grid power** (an on/off or voltage sensor) alerts you to an outage and can turn on crisis mode for a scenario after the number of minutes you choose. Pick a sensor that keeps working during an outage (on a UPS or battery).
+- **Grid power** (an on/off or voltage sensor) alerts you to an outage and can turn on crisis mode for a scenario after the number of minutes you choose. Pick a sensor that keeps working during an outage (on a UPS or battery). It is read every 10 seconds.
+
+The Ready Android app (version 32 or later) can notify your phone of these alerts: see its **Settings → Reminders & notifications**. It checks about every 15 minutes, or keeps a connection open to get them within seconds with **Instant alerts**. The phone must be able to reach Ready.
+
+## Generator test runs
+
+Ready reminds you to test-run each generator. It follows the interval of your recurring task for it on **Tasks** (for example "Run generator under load", repeated every 365 days). To set it on the generator itself, edit the generator on **Power** and fill in **Test run every (days)**; 0 turns the reminder off. Without either, it is every 30 days.
 
 ## Printing
 

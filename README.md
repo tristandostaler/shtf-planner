@@ -19,7 +19,7 @@ A self-hosted planner for getting a household ready for anything from a weekend 
 | **Manuals & warranties** | Receipts, warranty cards and extended-warranty emails (photo, PDF, `.eml` or text), grouped with the manuals of the same equipment in folding sections and linked from the item on Supplies; the assistant reads them to fill in purchase and warranty details, and the dashboard reminds you a month before cover ends. PDF user manuals for your equipment, kept on the server and readable offline in a built-in page-by-page viewer (swipe or arrow keys to turn pages), with contents (the PDF's bookmarks or one the assistant writes) and full-text search inside one or all manuals. The assistant answers questions from them with links to the page, writes summaries, finds manuals online for your equipment, follows the QR code on a device's label, and keeps a PDF attached in the chat as a manual or receipt |
 | **Offline maps** | MBTiles and PMTiles served by Ready itself, map PDFs with GeoPDF georeferencing and your GPS position, waypoints, meeting points and home on the map. The OpenStreetMap street map is saved on each device as you browse, or by area, for offline use. An offline route planner follows the roads drawn on any of these maps, by car or on foot, with corrections by hand and GPX export |
 | **Field tools** | Offline calculators: water treatment, units, power/wire/solar sizing, rationing, rainwater, heat index and wind chill, sun and moon, UTM/MGRS coordinates and bearings, vehicle range, and an **antenna builder** (dipole, ground plane, J-pole, end-fed) with build directions. Reference cards for first aid, water, CO, utilities, signaling, knots and navigation, plus your own cards |
-| **Home Assistant sensors** | Live power-station charge, freezer/fridge/tank alerts, a barometer that warns when pressure falls fast, and a grid-power sensor that can turn on crisis mode during an outage |
+| **Home Assistant sensors** | Live power-station charge, freezer/fridge/tank alerts, water leak, smoke and other on/off alarms, a barometer that warns when pressure falls fast, and a grid-power sensor that can turn on crisis mode during an outage |
 | **Official alerts** | Optional weather and emergency alerts for the home location from the US National Weather Service or Environment Canada |
 | **Tasks & skills** | Recurring maintenance (rotate water, test the generator…) that reschedules itself; skill levels against targets |
 | **Shopping** | Generated from shortfalls in one tap, or one shortfall at a time |
@@ -88,7 +88,7 @@ npm test             # server tests (throwaway database)
 | `DEEPSEEK_PLATFORM_ORIGIN` / `DEEPSEEK_API_ORIGIN` | DeepSeek's | Override for testing (see the mock below) |
 | `MAPS_MAX_FILE_MB` | `16384` | Largest offline map file accepted (stored in `DATA_DIR/maps`) |
 | `MANUAL_MAX_MB` | `200` | Largest manual PDF or receipt / warranty file accepted (stored in `DATA_DIR/manuals`; downloads by the assistant stop at 80 MB) |
-| `HA_POLL_SECONDS` | `60` | How often linked Home Assistant sensors are read |
+| `HA_POLL_SECONDS` | `60` | How often linked Home Assistant sensors are read (alarms and grid power: every 10 seconds) |
 | `HA_SYNC` | on | Set to `0` to stop reading Home Assistant sensors |
 | `ALERTS_POLL_MINUTES` | `10` | How often official alerts are checked (when turned on in Settings) |
 | `ALERTS_SYNC` | on | Set to `0` to never check official alerts |

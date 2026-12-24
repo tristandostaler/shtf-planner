@@ -1,5 +1,5 @@
 import express from 'express';
-import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
+import { createHash, createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
 import { existsSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { openDb, getDb, tx, getSecret, setSecret } from './db.mjs';
@@ -508,6 +508,24 @@ app.get('/api/events', (req, res) => {
   const onChange = (e) => res.write(`event: change\ndata: ${JSON.stringify({ ...e, rev: crud.planRev() })}\n\n`);
   crud.bus.on('change', onChange);
   const ping = setInterval(alive, 25000);
+  req.on('close', () => { clearInterval(ping); crud.bus.off('change', onChange); });
+});
+
+/**
+ * For the Android app: says when an official or sensor alert starts or ends, and little else, so that a phone can stay
+ * connected all day. `rev` stays the same while only the figures change.
+ */
+const alertsRev = () => createHash('sha256').update([...officialAlerts.officialAlerts(), ...ha.haAlerts()].filter((a) => a.level !== 'info')
+  .map((a) => `${a.type}:${a.level}:${a.text.replace(/[-−\d.,:]+/g, '#')}`).sort().join('\n')).digest('hex').slice(0, 16);
+app.get('/api/alerts/stream', (req, res) => {
+  res.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-cache, no-transform', Connection: 'keep-alive', 'X-Accel-Buffering': 'no' });
+  let sent = '';
+  const tell = () => { const rev = alertsRev(); if (rev !== sent) { sent = rev; res.write(`event: alerts\ndata: ${JSON.stringify({ rev })}\n\n`); } };
+  tell();
+  const onChange = (e) => { if (e.collections?.some((c) => c === 'ha' || c === 'official_alerts' || c === 'settings')) tell(); };
+  crud.bus.on('change', onChange);
+  // Also catches alerts that end with time.
+  const ping = setInterval(() => { tell(); res.write(': alive\n\n'); }, 55000);
   req.on('close', () => { clearInterval(ping); crud.bus.off('change', onChange); });
 });
 
