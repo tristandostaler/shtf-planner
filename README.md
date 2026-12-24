@@ -192,3 +192,9 @@ The mock supports sign-in, balance, models and a scripted assistant (try "add ri
 - **Settings → Export** downloads everything as JSON; **Import** restores it. CSV export is available per collection.
 - Or copy `data/ready.db` while the server is stopped.
 - Print the binder and keep a paper copy: it's the backup that works when nothing else does.
+
+## License
+
+The code is under the [MIT License](LICENSE). The packages it uses keep their own licenses; among those built into the
+web client, `heic-to` (opens HEIC photos) is LGPL-3.0. Map data is ©
+[OpenStreetMap contributors](https://www.openstreetmap.org/copyright).
