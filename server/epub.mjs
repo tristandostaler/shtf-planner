@@ -8,10 +8,11 @@ const err = (message, status = 400) => Object.assign(new Error(message), { statu
 const MAX_ENTRY = 100 * 1024 * 1024;
 
 export class Zip {
-  constructor(path) {
-    this.fd = openSync(path, 'r');
+  /** `from`: the path of a file, or { size, read(offset, length) } for one that is elsewhere (library-preview.mjs). */
+  constructor(from) {
+    if (typeof from === 'string') this.fd = openSync(from, 'r'); else this.source = from;
     try {
-      this.size = fstatSync(this.fd).size;
+      this.size = this.source ? this.source.size : fstatSync(this.fd).size;
       const tail = this.read(Math.max(0, this.size - 65557), 65557);
       const at = tail.lastIndexOf(Buffer.from([0x50, 0x4b, 5, 6]));
       if (at < 0) throw err('That file is not a complete zip archive');
@@ -29,7 +30,9 @@ export class Zip {
   }
   close() { if (this.fd != null) { closeSync(this.fd); this.fd = null; } }
   read(offset, length) {
-    const b = Buffer.alloc(Math.max(0, Math.min(length, this.size - offset)));
+    const n = Math.max(0, Math.min(length, this.size - offset));
+    if (this.source) return this.source.read(offset, n);
+    const b = Buffer.alloc(n);
     let got = 0;
     while (got < b.length) { const r = readSync(this.fd, b, got, b.length - got, offset + got); if (!r) break; got += r; }
     return b.subarray(0, got);

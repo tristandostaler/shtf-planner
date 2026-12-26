@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.51.0
+
+- **Look inside before you download.** In **Library → Add**, suggestions, Kiwix catalog results and web addresses now have a **Preview** button. It opens the book, guide or archive in Ready's reader straight from its web site, even when the whole file is many gigabytes: read pages, follow links and look up titles, then tap **Download** if you want to keep it. Nothing is saved until then.
+- A preview also tells you when Ready cannot read an archive, before you spend hours downloading it.
+- Previews need internet. The first page of a large archive can take several seconds.
+- The Android app has the same button from version 1.37.
+
 ## 1.50.0
 
 - **Search receipts and warranties too.** The search box on **Manuals & warranties** now looks inside receipts, warranties and saved emails as well as manuals, and opens the page it found. A photo is found by what is written on its page in Ready: the store, serial or order number, coverage, details and notes.

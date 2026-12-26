@@ -18,6 +18,7 @@ import * as gdrive from './gdrive.mjs';
 import * as maps from './maps.mjs';
 import * as manuals from './manuals.mjs';
 import * as library from './library.mjs';
+import * as preview from './library-preview.mjs';
 import * as ha from './ha.mjs';
 import * as officialAlerts from './official-alerts.mjs';
 import { exportChirp, importChirp } from './chirp.mjs';
@@ -448,6 +449,10 @@ app.delete('/api/library/uploads/:id', wrap((req) => library.abortUpload(req.par
 app.get('/api/library/search', wrap((req) => library.search(req.query.q, { id: req.query.id || null, limit: req.query.limit })));
 app.get('/api/library/kiwix', wrap((req) => library.kiwixCatalog({ q: req.query.q, lang: req.query.lang, start: req.query.start })));
 app.post('/api/library/download', wrap((req) => (req.body?.suggestion ? library.downloadSuggestion(req.body.suggestion) : library.startDownload(req.body))));
+// Looking inside an item before it is downloaded: { suggestion } or { url, title }, as for a download.
+app.post('/api/library/preview', wrap((req) => preview.open(req.body)));
+app.delete('/api/library/preview/:pid', wrap((req) => preview.close(req.params.pid)));
+app.get('/api/library/preview/:pid/titles', wrap((req) => preview.titles(req.params.pid, req.query)));
 app.get('/api/library/:id', wrap((req) => library.get(req.params.id)));
 app.patch('/api/library/:id', wrap((req) => library.update(req.params.id, req.body)));
 app.delete('/api/library/:id', wrap((req) => library.remove(req.params.id)));
@@ -472,7 +477,21 @@ app.get('/api/library/:id/file', wrap((req, res) => {
 // Pages inside a book or archive. They come from the internet, so they are shown without scripts and cannot reach
 // anything but their own archive: the policy holds even when such a page is opened outside the reader's frame.
 const LIBRARY_CSP = "sandbox allow-same-origin allow-popups allow-popups-to-escape-sandbox; default-src 'self' data: blob:; script-src 'none'; style-src 'self' 'unsafe-inline' data:; img-src 'self' data: blob:; media-src 'self' data: blob:; font-src 'self' data:; connect-src 'none'; frame-src 'none'; form-action 'none'; base-uri 'self'; object-src 'none'";
-app.use('/api/library/:id/content', wrap((req, res, next) => {
+const sendPart = async (req, res, c, open) => {
+  res.set('Accept-Ranges', 'bytes');
+  const range = c.size ? req.range(c.size) : undefined;
+  if (range === -1) return void res.status(416).set('Content-Range', `bytes */${c.size}`).end();
+  const { start, end } = Array.isArray(range) && range.type === 'bytes' && range.length === 1 ? range[0] : { start: 0, end: c.size - 1 };
+  if (req.method === 'HEAD' || !c.size) return void res.set('Content-Length', String(c.size || 0)).end();
+  const s = await open(c, start, end);
+  if (Array.isArray(range)) res.status(206).set('Content-Range', `bytes ${start}-${end}/${c.size}`);
+  res.set('Content-Length', String(Math.max(0, end - start + 1)));
+  s.on('error', () => res.destroy());
+  res.on('close', () => s.destroy());
+  if (res.destroyed) return void s.destroy();
+  s.pipe(res);
+};
+const libraryPages = (read, open) => wrap(async (req, res, next) => {
   if (req.method !== 'GET' && req.method !== 'HEAD') return next();
   const parts = req.path.replace(/^\//, '').split('/');
   let path;
@@ -480,12 +499,12 @@ app.use('/api/library/:id/content', wrap((req, res, next) => {
   const raw = req.query.raw === '1';
   const q = raw ? -1 : req.originalUrl.indexOf('?');
   let c;
-  try { c = library.content(req.params.id, path, { raw }); } catch (e) {
+  try { c = await read(req, path, { raw }); } catch (e) {
     // Some archives keep the question mark of the original address in the page's name.
     if (e.status !== 404 || q < 0) throw e;
     let tail = req.originalUrl.slice(q);
     try { tail = decodeURIComponent(tail); } catch {}
-    c = library.content(req.params.id, path + tail);
+    c = await read(req, path + tail, {});
   }
   if (c.redirect != null) return res.redirect(302, '../'.repeat(parts.length - 1) + c.redirect.split('/').map(encodeURIComponent).join('/').replace(/^(?=[^/]*:)/, './'));
   res.set({ 'Content-Type': c.mime, 'Content-Security-Policy': LIBRARY_CSP, 'Cache-Control': 'private, max-age=3600' });
@@ -493,17 +512,14 @@ app.use('/api/library/:id/content', wrap((req, res, next) => {
   if (raw && c.mime === 'application/pdf') res.removeHeader('Content-Security-Policy');
   if (c.attachment) res.set('Content-Disposition', 'attachment');
   if (c.data) return void res.send(c.data);
-  res.set('Accept-Ranges', 'bytes');
-  const range = c.size ? req.range(c.size) : undefined;
-  if (range === -1) return void res.status(416).set('Content-Range', `bytes */${c.size}`).end();
-  const { start, end } = Array.isArray(range) && range.type === 'bytes' && range.length === 1 ? range[0] : { start: 0, end: c.size - 1 };
-  if (Array.isArray(range)) res.status(206).set('Content-Range', `bytes ${start}-${end}/${c.size}`);
-  res.set('Content-Length', String(Math.max(0, end - start + 1)));
-  if (req.method === 'HEAD' || !c.size) return void res.end();
-  const s = library.openRange(c, start, end);
-  s.on('error', () => res.destroy());
-  res.on('close', () => s.destroy());
-  s.pipe(res);
+  return sendPart(req, res, c, (part, start, end) => open(req, part, start, end));
+});
+app.use('/api/library/:id/content', libraryPages((req, path, o) => library.content(req.params.id, path, o), (req, c, start, end) => library.openRange(c, start, end)));
+app.use('/api/library/preview/:pid/content', libraryPages((req, path, o) => preview.content(req.params.pid, path, o), (req, c, start, end) => preview.openRange(req.params.pid, c, start, end)));
+app.get('/api/library/preview/:pid/file', wrap((req, res) => {
+  const c = preview.file(req.params.pid);
+  res.set({ 'Content-Type': c.mime, 'Cache-Control': 'private, no-store', 'X-Content-Type-Options': 'nosniff', ...(c.mime === 'application/pdf' ? {} : { 'Content-Security-Policy': "default-src 'none'; sandbox" }) });
+  return sendPart(req, res, c, (part, start, end) => preview.openRange(req.params.pid, part, start, end));
 }));
 
 // ---------------- user manuals ----------------

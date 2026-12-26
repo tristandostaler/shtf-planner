@@ -96,13 +96,13 @@ function checkTrustedUrl(u) {
   if (u.username || u.password) throw new BlockedError('Links with a user name or password are not allowed');
 }
 
-function once(u, { method = 'GET', headers = {}, body, signal, trusted = false }) {
+function once(u, { method = 'GET', headers = {}, body, signal, trusted = false, agents }) {
   return new Promise((resolve, reject) => {
     const lib = u.protocol === 'https:' ? https : http;
     const req = lib.request(u, {
       method,
       lookup: trusted ? dns.lookup : guardedLookup,
-      agent: false, // never reuse a socket that was opened for another host
+      agent: agents?.[u.protocol] || false, // never reuse a socket that was opened for another host (an agent keeps them apart by host)
       headers: { 'user-agent': UA, accept: 'text/html,application/xhtml+xml,text/plain,application/json;q=0.9,*/*;q=0.5', 'accept-language': 'en', 'accept-encoding': 'identity', ...headers },
       timeout: TIMEOUT_MS,
       signal,
@@ -163,16 +163,17 @@ export async function safeFetch(url, opts = {}) {
 /**
  * Opens a public file for streaming (large downloads to the library): same address checks as safeFetch on every hop, but
  * the body is left to the caller. Resolves with { url, status, headers, res }. Without a deadline: a connection that stays
- * silent for TIMEOUT_MS is dropped, and `signal` cancels.
+ * silent for TIMEOUT_MS is dropped, and `signal` cancels. `agents` ({ 'http:', 'https:' }) keeps connections open for the
+ * many small requests of a preview; addresses are still checked whenever one is opened.
  */
-export async function safeStream(url, { headers = {}, signal, trustedOrigin } = {}) {
+export async function safeStream(url, { headers = {}, signal, trustedOrigin, agents } = {}) {
   let u;
   try { u = new URL(url); } catch { throw new BlockedError('That is not a valid web address'); }
   for (let hop = 0; hop <= MAX_REDIRECTS; hop++) {
     const trusted = !!trustedOrigin && u.origin === trustedOrigin;
     if (trusted) checkTrustedUrl(u); else checkUrl(u);
     let res;
-    try { res = await once(u, { headers: { accept: '*/*', ...headers }, signal, trusted }); } catch (e) {
+    try { res = await once(u, { headers: { accept: '*/*', ...headers }, signal, trusted, agents }); } catch (e) {
       const blocked = e instanceof BlockedError ? e : e.cause instanceof BlockedError ? e.cause : null;
       if (blocked) throw blocked;
       throw Object.assign(new Error(e.code === 'TIMEOUT' ? e.message : `Could not reach ${u.hostname}: ${e.code || e.message}`), { code: e.code || 'NETWORK' });
