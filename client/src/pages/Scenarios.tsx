@@ -1,12 +1,13 @@
 import { useMemo, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
-import { Plus, Siren, Pencil, Trash2, Sparkles, ShieldAlert, ListChecks, Printer, Link2, BookmarkPlus, SlidersHorizontal } from 'lucide-react';
+import { Plus, Siren, Pencil, Trash2, Sparkles, ShieldAlert, ListChecks, Printer, HandCoins, Link2, BookmarkPlus, SlidersHorizontal } from 'lucide-react';
 import { TemplateEditor } from './Customize';
 import { useRows, useDashboard, useMeta, createRow, updateRow, deleteRow, refresh, useSettings } from '../lib/store';
 import { api, uid } from '../lib/api';
 import { PageHead, Empty, Modal, Bar, Check, PrioDot, InlineEdit, Switch, toast, toastError, confirmDialog, Ring, Masonry } from '../components/ui';
 import { RecordForm } from '../components/RecordForm';
 import { CrisisLog } from '../components/CrisisLog';
+import { StayOrGo } from '../components/StayOrGo';
 import { pct, scoreColor, scoreBar, fmtNum } from '../lib/format';
 import { askAssistant, usePageContext } from '../App';
 import { printOrSave, pdfName } from '../lib/print';
@@ -72,7 +73,7 @@ export default function Scenarios() {
   return (
     <div className="page">
       <PageHead eyebrow={<><Siren size={14} /> Plan</>} title="Scenarios" sub="What could realistically happen to you, how bad it would be, and the plan for each."
-        actions={<><button className="btn" onClick={() => askAssistant('Based on my location and household, which emergency scenarios should I plan for? Add the most relevant ones with tailored steps.')}><Sparkles size={16} /> Suggest for me</button>
+        actions={<><Link className="btn" to="/recovery"><HandCoins size={16} /> Recovery & claims</Link><button className="btn" onClick={() => askAssistant('Based on my location and household, which emergency scenarios should I plan for? Add the most relevant ones with tailored steps.')}><Sparkles size={16} /> Suggest for me</button>
           <button className="btn primary" onClick={() => setAdding(true)}><Plus size={16} /> Add scenario</button></>} />
 
       {scenarios.length === 0 ? (
@@ -119,6 +120,7 @@ export default function Scenarios() {
           </div>
         </div>
       )}
+      <StayOrGo />
       {adding && <AddScenario onClose={() => setAdding(false)} />}
     </div>
   );

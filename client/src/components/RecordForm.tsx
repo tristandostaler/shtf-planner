@@ -6,6 +6,7 @@ import { createRow, updateRow, deleteRow, useMeta, useRows } from '../lib/store'
 import { relDate } from '../lib/format';
 
 const LABELS: Record<string, string> = {
+  follow_up: 'Follow up on', reference: 'Claim / receipt number', resolved: 'Settled, reimbursed or done', at: 'When',
   photo_id: 'Photo', qty: 'Quantity', target_qty: 'Target quantity', calories_per_unit: 'Calories per unit (kcal)', volume_l: 'Liters per unit',
   battery_type: 'Battery type', expiry_date: 'Expiry date', purchased_date: 'Purchased', cost_per_unit: 'Cost per unit',
   birth_date: 'Date of birth', weight_kg: 'Weight (kg)', calories_per_day: 'Calories / day (override)', water_l_per_day: 'Water / day (L)', blood_type: 'Blood type', duration_days: 'Self-sufficient for (days)', water_days: 'Stored water for (days)',

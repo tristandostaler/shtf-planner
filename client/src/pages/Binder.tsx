@@ -16,13 +16,14 @@ import * as C from '../../../shared/calculators.mjs';
 import { REFERENCE, refHtml } from '../lib/reference';
 import { PHONETIC, familyChannels, channelLine, type Checkin } from '../lib/radio';
 import { KIND_ICON, logTime } from '../components/CrisisLog';
+import { goPlanRows } from '../components/StayOrGo';
 
 const mgrs = (lat: any, lon: any) => { try { return lat == null || lon == null ? '' : C.toMgrs({ lat, lon }).mgrs; } catch { return ''; } };
 const ll = (lat: any, lon: any) => (lat == null || lon == null ? '' : `${Number(lat).toFixed(5)}, ${Number(lon).toFixed(5)}`);
 const checkinText = (c: Checkin) => `${c.every === 'day' ? `Daily ${String(c.hour ?? 12).padStart(2, '0')}:${String(c.minute || 0).padStart(2, '0')}` : `Every hour at :${String(c.minute || 0).padStart(2, '0')}`} for ${c.duration_min || 5} min${c.channel ? ` on ${c.channel}` : ''}${c.notes ? ` — ${c.notes}` : ''}`;
 
 const SECTIONS = [
-  ['household', 'Household & medical'], ['comms', 'Contacts & comms plan'], ['scenarios', 'Scenario action plans'], ['documents', 'Documents checklist'],
+  ['household', 'Household & medical'], ['comms', 'Contacts & comms plan'], ['go', 'Stay-or-go plan'], ['scenarios', 'Scenario action plans'], ['documents', 'Documents checklist'],
   ['kits', 'Go-bags & kit lists'], ['inventory', 'Supplies inventory'], ['radio', 'Radio plan'], ['places', 'Map places'], ['cards', 'Wallet cards'], ['log', 'Crisis log sheet'], ['reference', 'Quick reference'],
 ] as const;
 /** File types for the offline copy. Only HTML has the Field tools calculators (they need JavaScript). */
@@ -181,6 +182,15 @@ export default function Binder() {
           </div>
         )}
 
+        {on.go && (
+          <div className="binder-section">
+            <h2>Stay-or-go plan <Edit to="/scenarios#stay-or-go" /></h2>
+            <table><tbody>
+              {goPlanRows(s, points).map(([k, v]) => <tr key={k}><th style={{ width: 190 }}>{k}</th><td style={{ whiteSpace: 'pre-wrap' }}>{v || BLANK}</td></tr>)}
+            </tbody></table>
+          </div>
+        )}
+
         {on.scenarios && scenarios.map((sc: any) => (
           <div key={sc.id} className="binder-section">
             <h2>{sc.icon} {sc.name} <Edit to={`/scenarios/${sc.id}`} /></h2>
@@ -270,7 +280,7 @@ export default function Binder() {
             <p className="small muted">Write down times, decisions, who checked in and where, radio messages, damage and supplies used.</p>
             <table><thead><tr><th style={{ width: 90 }}>Time</th><th style={{ width: 90 }}>Who</th><th>What happened</th><th style={{ width: 110 }}>Where / channel</th></tr></thead>
               <tbody>
-                {log.slice().reverse().map((r: any) => <tr key={r.id}><td>{logTime(r.at)}</td><td>{r.who}</td><td>{KIND_ICON[r.kind]} {r.text}</td><td>{[r.place, r.channel].filter(Boolean).join(' · ')}</td></tr>)}
+                {log.slice().reverse().map((r: any) => <tr key={r.id}><td>{logTime(r.at)}</td><td>{r.who}</td><td>{KIND_ICON[r.kind]} {r.text}{r.amount ? ` (${fmtNum(r.amount, 2)} ${s.currency})` : ''}{r.reference ? ` #${r.reference}` : ''}</td><td>{[r.place, r.channel].filter(Boolean).join(' · ')}</td></tr>)}
                 {Array.from({ length: Math.max(12, 24 - log.length) }).map((_, i) => <tr key={`b${i}`} style={{ height: 26 }}><td /><td /><td /><td /></tr>)}
               </tbody></table>
           </div>

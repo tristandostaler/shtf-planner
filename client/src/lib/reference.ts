@@ -1,5 +1,6 @@
 // Offline reference cards (Field tools → Reference, and the print binder). Based on CDC, EPA, USDA, FEMA,
-// American Red Cross / AHA and Stop the Bleed public guidance. They are reminders, not training.
+// American Red Cross / AHA and Stop the Bleed public guidance, and for the later ones NHS, FDA, WHO, National Kidney Foundation, American Stroke
+// Association, Epilepsy Foundation, National Weather Service and US Forest Service pages. They are reminders, not training.
 
 export type RefCard = { key: string; icon: string; title: string; body: string };
 
@@ -53,6 +54,111 @@ Take a Stop the Bleed or first-aid class: practice matters more than reading.`,
 5. AED: turn it on and follow its voice prompts.
 
 Children, infants and drowning victims need rescue breaths: take a CPR class.`,
+  },
+  {
+    key: 'warning-signs', icon: '🚨', title: 'Stroke, heart attack, seizure, severe allergy',
+    body: `**Stroke** (sudden): **F**ace droops on one side, **A**rm drifts down, **S**peech slurred or strange, **T**ime to call. Also sudden loss of balance or sight.
+- Call emergency services at once, even if it passes. **Note when the person was last well**: treatment depends on it. No food, drink or medication.
+
+**Heart attack**: pressure or pain in the chest that may spread to arm, neck, jaw or back; short breath, cold sweat, nausea. Some people, more often women, have no chest pain.
+- Call **first**. Then sit and rest. Chewing one aspirin (300–325 mg) may help, unless allergic or told not to: ask the operator.
+
+**Seizure**:
+- Time it. Clear hard objects away, cushion the head, turn the person on their side. Do not hold them down and put **nothing in the mouth**. Stay until they are fully awake.
+- Call if it lasts **more than 5 minutes**, a second one follows, they do not wake up or breathe well, they are hurt, pregnant or diabetic, or it happened in water.
+
+**Severe allergic reaction** (anaphylaxis): swelling of face, lips or throat, trouble breathing, hives, faintness, minutes after food, a sting or a drug.
+- **Epinephrine auto-injector right away**, then call. Antihistamines do not replace it.
+- Lie down with legs raised (sit up if breathing is hard; on the left side if pregnant). Do not stand or walk, even if better.
+- No improvement after **5 minutes**: use a second injector. Go to hospital even if the symptoms pass.`,
+  },
+  {
+    key: 'chronic', icon: '💊', title: 'When regular care is interrupted',
+    body: `Reminders for the first days. Ask your own care team **now** for a written emergency plan: it comes before anything here.
+
+**Insulin**
+- Keep it cool, but **never frozen**; do not use insulin that froze. Most vials and cartridges keep up to **28 days** between 15 and 30 °C (59–86 °F); some pens only 10 days. Check the leaflet.
+- Insulin that got hotter loses strength. In an emergency it is better than none: test more often and replace it as soon as you can.
+- With type 1 diabetes, **never stop insulin completely**, even if you eat less. Vomiting, deep fast breathing or confusion: emergency.
+
+**Dialysis**
+- Call your center first; ask which other center can take you.
+- Until then, follow the emergency diet your clinic gave you. As a guide: very little fluid (about 500 mL / 2 cups a day), no salt or salt substitute, no high-potassium food (bananas, oranges, potatoes, tomatoes, beans).
+- Short breath, swelling, weakness or an irregular heartbeat: go to hospital.
+
+**Oxygen, CPAP, ventilator**
+- Tell the power company and local emergency services that you depend on power. Keep oxygen **cylinders** as a backup for a concentrator and know how long they last.
+- Oxygen makes everything burn faster: no candles, stoves or smoking near it.
+- Know where to go before the battery is empty, and leave early.
+
+**Daily medication**
+- Do not stop heart, blood pressure, seizure, steroid or psychiatric medication on your own: stopping suddenly can be dangerous. Do not halve doses to make them last without asking a pharmacist or doctor.
+- In many places a pharmacist can give an emergency refill: bring the bottle or the printed list.`,
+  },
+  {
+    key: 'pfa', icon: '🫂', title: 'Helping someone in shock or distress',
+    body: `**Look, listen, link** (World Health Organization). Anyone can do this.
+1. **Look**: is it safe? Who needs medical help first? Who is alone, very upset, or a child?
+2. **Listen**: say who you are, sit at their level, speak calmly. Ask what they need **now**. Let there be silence.
+3. **Link**: water, warmth, a blanket, a place to sit. Help them reach family. Give facts you are sure of. Leave them with someone, not alone.
+
+**Do not**: press them to tell what happened, say "I know how you feel" or "it could be worse", promise what you cannot keep, or pass on their story.
+
+**Children**: keep them with their family. Tell them the truth in short sentences, what happens next, and that it is not their fault. Keep meals and bedtime regular. Limit the news.
+
+**Yourself**: eat, sleep, take turns, talk to someone. Shaking, poor sleep and being on edge are common in the first weeks.
+
+Get professional help if someone speaks of dying or hurting themselves or others, cannot care for themselves, or is no better after a few weeks. In immediate danger, stay with them and call emergency services.`,
+  },
+  {
+    key: 'radiation', icon: '☢️', title: 'Radiation and fallout',
+    body: `**Get inside, stay inside, stay tuned.**
+1. After a nuclear flash or a radiation warning, get into the nearest solid building **within minutes**: brick or concrete, basement or the middle of the building, far from walls and roof. A car does not protect you.
+2. Were you outside? Take off your **outer layer of clothing** (this can remove up to 90 % of the dust), bag it and put it away from people. Shower with soap or shampoo, without scrubbing; if you cannot, wipe skin and hair with a damp cloth. Do the same for pets.
+3. Close windows and doors; turn off fans and air conditioning that draw outside air.
+4. Stay in for at least **24 hours**, unless officials say otherwise or the building is on fire or falling down. Do not go out to fetch family: children are safer inside their school.
+5. Eat and drink what was indoors or sealed. Listen to a battery radio.
+
+**Why wait**: fallout fades fast. For every 7 times more hours, the radiation falls about 10 times: after 7 hours a tenth of the level at 1 hour, after 2 days about a hundredth. This is a rule of thumb, not a reason to leave without instructions.
+
+**Potassium iodide** (KI) protects only the thyroid, only from radioactive iodine. Take it only when officials or a doctor say so, at the dose they give. Table salt does not replace it.`,
+  },
+  {
+    key: 'chemical', icon: '🧪', title: 'Chemical release or toxic smoke',
+    body: `Follow the official order: **some releases mean leave, others mean stay in**. Without instructions:
+- **Outside**: move away at once, upwind and uphill of the source. If you cannot get clear quickly, go into a building.
+- **Inside**: close windows and doors; turn off ventilation, air conditioning and fans. Go to a room with few windows, on a **higher floor** (many gases are heavier than air and sink), unlike for a storm or fallout.
+- If told to, seal vents, door and windows with plastic and tape. A sealed room is for a few hours at most: open it when officials say the air is clear.
+- **On your skin or clothes**: undress (cut off what goes over the head), bag it, rinse with plenty of water, then soap. Eyes: rinse 10 to 15 minutes.
+- Call poison control or emergency services. Do not make anyone vomit.`,
+  },
+  {
+    key: 'do-not', icon: '⛔', title: 'What not to do',
+    body: `Common mistakes that hurt people:
+- **Floodwater**: do not walk or drive through it. 15 cm (6 in) of fast water knocks an adult over; 30 cm (12 in) carries off a small car.
+- **Generator, grill or camp stove indoors**: never, not even in an open garage.
+- **Gas smell**: no switch, flame or phone inside. Leave, then call.
+- **Downed wire**: stay at least 10 m (35 ft) away and keep others away. If one falls on your car, stay inside.
+- **Snakebite**: do not cut, suck, ice or tie a tourniquet, and give no aspirin or ibuprofen. Keep still, remove rings, get to hospital.
+- **Burn**: no ice, butter or toothpaste. Cool running water for **20 minutes**, then cover loosely.
+- **Object stuck in a wound**: do not pull it out. Press around it.
+- **Head, neck or back injury**: do not move the person unless they are in danger.
+- **Grease fire**: no water. Lid on, heat off.
+- **CPR**: do not hesitate because you are unsure of the pulse. Not responding and not breathing normally: start.
+- **Fire**: do not go back in. Do not use the elevator.
+- **Bleach**: never mix with ammonia, vinegar or another cleaner.
+- **After a disaster**: do not sign or pay at the door, and do not throw out damaged things before you photograph them.`,
+  },
+  {
+    key: 'lost', icon: '🌲', title: 'Lost or stranded',
+    body: `**S.T.O.P.**: **S**top and sit down. **T**hink: when did you last know where you were? **O**bserve: landmarks, weather, daylight, what you carry. **P**lan before you take a step.
+- **Stay put** if it is getting dark, you are hurt or tired, or someone knows your route. Do not leave a trail you are on.
+- **Send your position**: call, then text the emergency number where that works, with coordinates. Then save the battery and keep it warm.
+- **Be found**: three whistle blasts, bright cloth, a light, a clearing.
+- **Stay warm and dry**: put on layers before you are cold, sit on your pack, get out of the wind.
+- **Drink**: thirst comes long before hunger matters. Melt snow before drinking it.
+- **In a car**: stay with it. In snow, clear the exhaust pipe, run the engine 10 minutes an hour, window slightly open. Tie something bright to the antenna.
+- **Children**: stay by one tree, answer when searchers call your name.`,
   },
   {
     key: 'cold', icon: '🥶', title: 'Hypothermia and frostbite',

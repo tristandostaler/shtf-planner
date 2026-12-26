@@ -29,6 +29,7 @@ import Customize from './pages/Customize';
 import Onboarding from './pages/Onboarding';
 import ToolsPage from './pages/Tools';
 import Manuals, { ManualDetail } from './pages/Manuals';
+import Recovery from './pages/Recovery';
 import { EquipmentDocDetail } from './pages/EquipmentDocs';
 // The map viewer (MapLibre) is large: load it only when the Maps page opens.
 const MapsPage = lazy(() => import('./pages/Maps'));
@@ -87,7 +88,7 @@ export const usePendingPrompt = () => useSyncExternalStore((l) => { pL.add(l); r
 export const takePendingPrompt = () => { const p = pendingPrompt; pendingPrompt = null; return p; };
 
 export const ROUTE_FOR: Record<string, (id?: number | null, extra?: { pdf_page?: number }) => string> = {
-  dashboard: () => '/', household: () => '/household', scenarios: () => '/scenarios', scenario: (id) => (id ? `/scenarios/${id}` : '/scenarios'),
+  dashboard: () => '/', household: () => '/household', scenarios: () => '/scenarios', scenario: (id) => (id ? `/scenarios/${id}` : '/scenarios'), recovery: () => '/recovery',
   supplies: () => '/supplies', lists: () => '/lists', list: (id) => (id ? `/lists/${id}` : '/lists'), documents: () => '/documents', vault: () => '/vault', power: () => '/power',
   cash: () => '/cash', comms: () => '/comms', tasks: () => '/tasks', skills: () => '/skills', shopping: () => '/shopping', binder: () => '/binder',
   settings: () => '/settings', history: () => '/history', customize: () => '/customize', tools: () => '/tools', maps: () => '/maps',
@@ -144,6 +145,7 @@ function Sidebar() {
 function titleFor(path: string) {
   for (const g of NAV) for (const it of g.items) if (it.to !== '/' && path.startsWith(it.to)) return it.label;
   if (path.startsWith('/more')) return 'More';
+  if (path.startsWith('/recovery')) return 'Recovery & claims';
   return 'Ready';
 }
 
@@ -179,6 +181,7 @@ function Shell() {
           <Route path="/household" element={<Household />} />
           <Route path="/scenarios" element={<Scenarios />} />
           <Route path="/scenarios/:id" element={<ScenarioDetail />} />
+          <Route path="/recovery" element={<Recovery />} />
           <Route path="/supplies" element={<Supplies />} />
           <Route path="/lists" element={<Lists />} />
           <Route path="/lists/:id" element={<ListDetail />} />

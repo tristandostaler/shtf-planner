@@ -46,7 +46,7 @@ export const SCENARIO_TEMPLATES = {
       prepare: [P('Have a safe backup heat source and fuel (indoor-rated only)', 'critical'), P('Sleeping bags / wool blankets rated for cold for each person', 'high'), P('Insulate pipes and know where the water main shutoff is', 'high'), P('Winter car kit: blanket, shovel, traction, scraper', 'normal'), P('Rock salt / sand and snow shovel')],
       trigger: [P('Fill bathtubs for flushing water'), P('Fill up the car fuel tank'), P('Let faucets drip to prevent freezing'), P('Bring pets inside')],
       during: [P('Close off unused rooms; hang blankets over doors'), P('Watch for frostbite and hypothermia signs', 'high'), P('Avoid travel; if stranded, stay in the car and run engine 10 min/hour with window cracked')],
-      after: [P('Check pipes for cracks before turning water back on'), P('Clear vents and exhaust pipes of snow', 'high'), P('Check roof for snow load')],
+      after: [P('Check pipes for cracks before turning water back on'), P('Clear vents and exhaust pipes of snow', 'high'), P('Check roof for snow load'), P('Work through the "Recovery after an emergency" list; log damage, expenses and claims', 'high')],
     },
   },
   hurricane: {
@@ -57,7 +57,7 @@ export const SCENARIO_TEMPLATES = {
       prepare: [P('Know your evacuation zone and route', 'critical'), P('Plywood or shutters for windows'), P('2 weeks of water and food', 'critical'), P('Waterproof bag for documents', 'high'), P('Flood insurance (30-day waiting period!)', 'high'), P('Photograph home and belongings for insurance')],
       trigger: [P('Fill vehicles and gas cans'), P('Bring in outdoor furniture and anything that can fly'), P('Turn fridge/freezer to coldest settings'), P('Fill bathtubs and containers with water'), P('Leave early if ordered — traffic jams kill', 'critical')],
       during: [P('Stay in an interior room away from windows'), P('Do not go out in the eye of the storm'), P('Monitor NOAA radio')],
-      after: [P('Avoid floodwater — contamination and live wires', 'critical'), P('Document damage with photos before cleanup'), P('Check on neighbors'), P('Boil water until advisory lifted')],
+      after: [P('Avoid floodwater — contamination and live wires', 'critical'), P('Document damage with photos before cleanup'), P('Check on neighbors'), P('Boil water until advisory lifted'), P('Work through the "Recovery after an emergency" list; log damage, expenses and claims', 'high')],
     },
   },
   earthquake: {
@@ -68,7 +68,7 @@ export const SCENARIO_TEMPLATES = {
       prepare: [P('Secure tall furniture and water heater to studs', 'high'), P('Know how to shut off gas — keep a wrench at the meter', 'critical'), P('Shoes and flashlight under every bed', 'high'), P('2 weeks of water — mains will break', 'critical'), P('Practice Drop, Cover, Hold On with the family'), P('Pick an out-of-area contact (local lines jam)')],
       trigger: [P('Drop, Cover, Hold On until shaking stops', 'critical'), P('If coastal and shaking is long/strong, walk to high ground immediately', 'critical')],
       during: [P('Check for injuries; apply first aid'), P('Smell for gas — shut off only if leaking', 'high'), P('Expect aftershocks; stay out of damaged buildings'), P('Text, do not call — keep lines free')],
-      after: [P('Inspect home for structural damage before re-entering'), P('Photograph damage'), P('Purify water if supply is suspect')],
+      after: [P('Inspect home for structural damage before re-entering'), P('Photograph damage'), P('Purify water if supply is suspect'), P('Work through the "Recovery after an emergency" list; log damage, expenses and claims', 'high')],
     },
   },
   wildfire: {
@@ -79,7 +79,7 @@ export const SCENARIO_TEMPLATES = {
       prepare: [P('Create 30 m / 100 ft defensible space around the home', 'high'), P('Go-bags packed and by the door', 'critical'), P('N95 masks for everyone', 'high'), P('Plan 2 routes out of the neighborhood'), P('Keep car fuel above half during fire season', 'high'), P('Pre-arrange where pets/livestock go')],
       trigger: [P('Grab the 5 Ps: People/pets, Papers, Prescriptions, Pictures, Personal computer', 'critical'), P('Close all windows and doors, leave lights on, unlock door'), P('Move flammable furniture away from windows'), P('Leave early — do not wait for an order if conditions look bad', 'critical')],
       during: [P('Drive with headlights on, windows up, recirculate air'), P('Check in at the evacuation center / with out-of-area contact')],
-      after: [P('Return only when officials say it is safe'), P('Wear N95 and gloves during cleanup — ash is toxic'), P('Contact insurer, document losses')],
+      after: [P('Return only when officials say it is safe'), P('Wear N95 and gloves during cleanup — ash is toxic'), P('Contact insurer, document losses'), P('Work through the "Recovery after an emergency" list; log damage, expenses and claims', 'high')],
     },
   },
   flood: {
@@ -90,7 +90,7 @@ export const SCENARIO_TEMPLATES = {
       prepare: [P('Know if you are in a flood zone; buy flood insurance', 'high'), P('Elevate utilities and valuables'), P('Keep documents in waterproof containers', 'high'), P('Sandbags / flood barriers if prone')],
       trigger: [P('Move to higher ground — never wait to be told', 'critical'), P('Turn off utilities at main switches if instructed'), P('Never drive or walk through floodwater — turn around, don\'t drown', 'critical')],
       during: [P('Get to the highest level (not a closed attic)'), P('Signal for help from the roof if trapped')],
-      after: [P('Throw away food that touched floodwater'), P('Boil or treat water until declared safe', 'high'), P('Dry out within 48h to prevent mold')],
+      after: [P('Throw away food that touched floodwater'), P('Boil or treat water until declared safe', 'high'), P('Dry out within 48h to prevent mold'), P('Work through the "Recovery after an emergency" list; log damage, expenses and claims', 'high')],
     },
   },
   pandemic: {
@@ -156,7 +156,7 @@ export const SCENARIO_TEMPLATES = {
       prepare: [P('Smoke alarms on every level and bedroom; test monthly', 'critical'), P('Fire extinguisher in kitchen and garage', 'high'), P('Escape ladder for upper floors'), P('Practice a home fire drill twice a year', 'high'), P('Fireproof safe or off-site copies of documents')],
       trigger: [P('Get out, stay out, call emergency services', 'critical'), P('Feel doors before opening; crawl low under smoke')],
       during: [P('Meet at the designated spot outside'), P('Never go back in for belongings or pets')],
-      after: [P('Call insurer; arrange temporary housing'), P('Replace documents using your off-site copies')],
+      after: [P('Call insurer; arrange temporary housing'), P('Replace documents using your off-site copies'), P('Work through the "Recovery after an emergency" list; log damage, expenses and claims', 'high')],
     },
   },
   heatwave: {
@@ -168,6 +168,28 @@ export const SCENARIO_TEMPLATES = {
       trigger: [P('Check on elderly and those living alone', 'high'), P('Move activity to early morning')],
       during: [P('Watch for heat exhaustion / heat stroke signs', 'critical'), P('Never leave kids or pets in cars')],
       after: [P('Restock electrolytes and water')],
+    },
+  },
+  cyber: {
+    name: 'Cyberattack / payment outage', icon: '💳', category: 'infrastructure', likelihood: 3, impact: 3, duration_days: 5, water_days: 2, strategy: 'shelter-in-place',
+    description: 'Card payments, banking apps, phone networks or whole services down for days because of an attack or a failed update. Power and roads still work, but shops take cash only and pharmacies cannot see prescriptions.',
+    triggers: 'Cards refused in several shops; your bank or phone network confirms an outage; an account of yours is taken over.',
+    steps: {
+      prepare: [P('Keep a week of essential spending at home in small bills', 'critical'), P('Keep an account and card at a second bank, on another card network', 'high'), P('Print account numbers and the phone numbers of your banks and insurers', 'high'), P('Print recovery codes for email, bank and password manager; keep them in a safe', 'high'), P('Keep half a tank of fuel: pumps need the payment network'), P('Refill prescriptions early and keep a printed list with doses', 'high'), P('Save offline maps and the documents you need on your phone'), P('Back up important files to a drive that stays unplugged')],
+      trigger: [P('Check another card, another shop and the news before assuming it is only you'), P('Withdraw some cash early if machines still work; do not wait in a crowd for it'), P('Pay for what you need now: medication, fuel, food for a few days', 'high'), P('Do not click links or call numbers in messages about the outage; use the number on your card', 'critical')],
+      during: [P('Spend cash slowly and ask for change; keep receipts'), P('Note payments you could not make, with date and amount'), P('Use the phone, radio or a visit instead of apps to reach family'), P('Never give a code, password or remote access to someone who contacts you', 'critical')],
+      after: [P('Check bank and card statements line by line for two months', 'high'), P('Change passwords of affected accounts, starting with email', 'high'), P('Ask for late fees caused by the outage to be cancelled'), P('Refill the cash you used'), P('Write down what was missing for next time')],
+    },
+  },
+  stranded: {
+    name: 'Stranded or lost', icon: '🧭', category: 'personal', likelihood: 3, impact: 4, duration_days: 2, strategy: 'shelter-in-place',
+    description: 'Car stuck in snow or on an empty road, lost on a hike, or stuck far from home with no transport. Most people are found within a day or two if someone knows where to look.',
+    triggers: 'You cannot continue safely, or you no longer know where you are.',
+    steps: {
+      prepare: [P('Tell someone where you go, by which route and when to raise the alarm', 'critical'), P('Keep a winter / breakdown kit in the car all year', 'high'), P('On any hike carry water, a warm layer, a rain shell, a light, a whistle and a map', 'high'), P('Download the map of the area before you leave'), P('Teach children: stay in one place, hug a tree, answer searchers', 'high'), P('Know how to send your position by text, or from your phone\'s satellite SOS if it has one')],
+      trigger: [P('Stop. Sit down, drink, think about how you got here before you walk', 'critical'), P('Call or text for help with your coordinates while the battery lasts; a text can get through when a call cannot', 'critical'), P('Stay with the vehicle: it is shelter and far easier to find than a person', 'critical'), P('Put on dry, warm layers before you feel cold', 'high')],
+      during: [P('In snow: clear the exhaust pipe first, then run the engine about 10 minutes an hour with a window slightly open', 'critical'), P('Make yourself visible: hood up, bright cloth, light at night, three whistle blasts', 'high'), P('Insulate yourself from the ground; huddle together'), P('Drink water; do not eat snow without melting it'), P('Keep the phone warm and off between tries'), P('If you must move, leave a note with the time and direction, and mark your way')],
+      after: [P('Tell everyone who was looking that you are safe', 'high'), P('Get checked for frostbite, dehydration or injuries'), P('Refill the car kit and pack'), P('Write down what was missing for next time')],
     },
   },
 };
@@ -227,6 +249,95 @@ export const LIST_TEMPLATES = {
     name: 'Blackout box', icon: '🔦', kind: 'kit', description: 'One box you can find in the dark.',
     items: [I('Headlamps (1 per person)', 4, { priority: 'high' }), I('LED lantern', 2), I('Spare batteries (AA/AAA)', 24), I('Candles + matches'), I('Power banks (charged)', 2, { priority: 'high' }), I('Battery radio'), I('Extension cord (generator)'), I('Glow sticks', 10), I('List of what to unplug')],
   },
+  tonight: {
+    name: 'Tonight: 8 free things', icon: '🌙', kind: 'checklist', description: 'One evening, nothing to buy. Each takes 5 to 15 minutes.',
+    items: [
+      I('Fill clean bottles and jugs with tap water: 4 L (1 gal) per person per day, for 3 days', 1, { priority: 'critical' }),
+      I('Write the phone numbers you need on paper, one copy per wallet', 1, { priority: 'critical' }),
+      I('Choose someone who lives far away as the contact everyone texts', 1, { priority: 'high' }),
+      I('Agree on two meeting places: outside the home and outside the neighborhood', 1, { priority: 'high' }),
+      I('Find the water, gas and electricity shut-offs; note where they are in Ready', 1, { priority: 'high' }),
+      I('Press the test button on every smoke and CO alarm', 1, { priority: 'critical' }),
+      I('Put shoes and a light beside every bed'),
+      I('Photograph each room, your ID and insurance papers; keep a copy off the phone', 1, { priority: 'high' }),
+    ],
+  },
+  recovery: {
+    name: 'Recovery after an emergency', icon: '🏗️', kind: 'checklist', description: 'What to do after it passes, by phase. Log damage, expenses and claims under Recovery & claims on the Scenarios page.',
+    items: [
+      I('Everyone accounted for, injuries treated, family told', 1, { category: '1. First 24 hours', priority: 'critical' }),
+      I('Do not enter until it is safe: check for gas smell, sagging ceilings, downed lines, water near outlets', 1, { category: '1. First 24 hours', priority: 'critical' }),
+      I('Photograph and film all damage before you move or clean anything', 1, { category: '1. First 24 hours', priority: 'critical' }),
+      I('Prevent further damage: cover openings, shut off water, move things to a dry place; keep the receipts', 1, { category: '1. First 24 hours', priority: 'high' }),
+      I('Call your insurer and write down the claim number, the name and the time', 1, { category: '1. First 24 hours', priority: 'high' }),
+      I('Throw out food that got warm or touched floodwater; use safe water only', 1, { category: '1. First 24 hours', priority: 'high' }),
+      I('Start drying within 24 to 48 hours: mold grows fast', 1, { category: '2. First week', priority: 'high' }),
+      I('List what was lost or damaged: item, age, price, photo', 1, { category: '2. First week', priority: 'high' }),
+      I('Keep every receipt: lodging, meals, fuel, repairs, tools', 1, { category: '2. First week', priority: 'high' }),
+      I('Apply for government and Red Cross help; note the deadlines', 1, { category: '2. First week', priority: 'high' }),
+      I('Ask your bank, landlord and utilities to postpone payments before you miss one', 1, { category: '2. First week' }),
+      I('Ask your insurer what it pays for living elsewhere', 1, { category: '2. First week' }),
+      I('Replace lost medication, glasses and medical devices', 1, { category: '2. First week', priority: 'high' }),
+      I('Beware of door-to-door contractors: no full payment up front, check license and insurance', 1, { category: '2. First week', priority: 'high' }),
+      I('Get two or three written repair quotes', 1, { category: '3. First month' }),
+      I('Read the insurer\'s offer line by line; dispute in writing what is missing', 1, { category: '3. First month', priority: 'high' }),
+      I('Replace ID, titles and other lost documents', 1, { category: '3. First month' }),
+      I('Check statements for fraud: scams follow disasters', 1, { category: '3. First month' }),
+      I('Watch how everyone sleeps, eats and copes, children too; ask for help early', 1, { category: '3. First month', priority: 'high' }),
+      I('Restock water, food, batteries, fuel and first aid', 1, { category: '3. First month', priority: 'high' }),
+      I('Ask about tax relief for losses and keep the papers', 1, { category: '4. First year' }),
+      I('Close the claims still open; note the legal deadline to contest', 1, { category: '4. First year', priority: 'high' }),
+      I('Rebuild stronger: valves, vents, roof, drainage', 1, { category: '4. First year' }),
+      I('Review insurance: was the cover enough? Was flood or earthquake included?', 1, { category: '4. First year', priority: 'high' }),
+      I('Update the plan with what you learned and run a drill', 1, { category: '4. First year' }),
+    ],
+  },
+  digital: {
+    name: 'Digital hardening', icon: '🔐', kind: 'checklist', description: 'An hour that makes account takeover and identity theft much harder. All free.',
+    items: [
+      I('Unique password and two-step sign-in on your main email: it resets everything else', 1, { priority: 'critical' }),
+      I('Two-step sign-in on bank, phone company and social accounts; an app or key rather than SMS where offered', 1, { priority: 'high' }),
+      I('Use a password manager; write its main password on paper in a safe place', 1, { priority: 'high' }),
+      I('Print recovery codes and keep them with your documents', 1, { priority: 'high' }),
+      I('Set a SIM PIN, and a port-out / number-transfer lock with your phone company', 1, { priority: 'high' }),
+      I('Freeze your credit files, or set a fraud alert where a freeze does not exist', 1, { priority: 'high' }),
+      I('Turn on alerts for every card and bank transaction'),
+      I('Turn on automatic updates for phones, computers and the router'),
+      I('Turn on "find my device" and remote erase'),
+      I('Back up photos and documents to a drive you unplug, and test one restore', 1, { priority: 'high' }),
+      I('Choose who can reach your accounts if you cannot (legacy contact)'),
+      I('Agree on a family code word for calls or messages asking for money', 1, { priority: 'high' }),
+    ],
+  },
+  renter: {
+    name: 'Renter / apartment kit', icon: '🏢', kind: 'kit', description: 'For homes you do not own: little storage, no drilling, neighbors above and below.',
+    items: [
+      I('Stackable water containers that fit in a closet or under the bed', 2, { category: 'Water', priority: 'critical' }), I('Food that needs no cooking (3 days)', 1, { category: 'Food', priority: 'high' }), I('Headlamp for dark stairwells', 1, { category: 'Light', priority: 'high' }), I('Lanterns instead of candles', 2, { category: 'Light' }),
+      I('Battery smoke and CO alarms you can take with you', 1, { category: 'Safety', priority: 'critical' }), I('Small fire extinguisher (ABC)', 1, { category: 'Safety', priority: 'high' }), I('Two stairwell routes walked and known; never the elevator in a fire', 1, { category: 'Safety', priority: 'critical' }), I('Removable straps or putty for tall furniture', 1, { category: 'Safety' }),
+      I('Bucket toilet, bags and litter (no water means no flush)', 1, { category: 'Sanitation', priority: 'high' }), I('Doorstop alarm or door wedge', 1, { category: 'Security' }), I('Power bank instead of a generator', 1, { category: 'Power', priority: 'high' }),
+      I('Tenant insurance: the landlord\'s does not cover your things', 1, { category: 'Documents', priority: 'high' }), I('Copy of the lease, landlord and superintendent numbers', 1, { category: 'Documents' }), I('Move-in photos of every room', 1, { category: 'Documents' }), I('Names of two neighbors you can count on', 1, { category: 'People', priority: 'high' }),
+    ],
+  },
+  access: {
+    name: 'Disability & medical needs kit', icon: '♿', kind: 'kit', description: 'For anyone who depends on equipment, medication, power or another person. Delete what does not apply.',
+    items: [
+      I('Two weeks of medication and a printed list with doses', 1, { category: 'Medical', priority: 'critical' }), I('Spare supplies: catheters, dressings, test strips, tubing', 1, { category: 'Medical', priority: 'critical' }), I('Cool pouch for medication that must stay cold', 1, { category: 'Medical', priority: 'high' }), I('Medical alert bracelet or card', 1, { category: 'Medical', priority: 'high' }),
+      I('Backup battery for each powered device, tested for hours', 1, { category: 'Power', priority: 'critical' }), I('Registered as a medical-priority customer with the power company', 1, { category: 'Power', priority: 'high' }), I('Written plan of where to go if power is out longer than the battery', 1, { category: 'Power', priority: 'critical' }),
+      I('Manual wheelchair, cane or walker as a backup', 1, { category: 'Mobility', priority: 'high' }), I('Tire patch kit, gloves, tools for the chair', 1, { category: 'Mobility' }), I('Evacuation chair or carrying method practiced', 1, { category: 'Mobility', priority: 'high' }),
+      I('Spare hearing-aid batteries, glasses, magnifier', 1, { category: 'Communication', priority: 'high' }), I('Picture or text board, pen and paper', 1, { category: 'Communication' }), I('Alerts that flash or vibrate', 1, { category: 'Communication' }), I('Card explaining how to help me', 1, { category: 'Communication', priority: 'high' }),
+      I('Three helpers with a key who know the equipment', 1, { category: 'People', priority: 'critical' }), I('Registered with the local list for evacuation help, if there is one', 1, { category: 'People' }), I('Food, leash and papers for the service animal', 1, { category: 'People' }),
+    ],
+  },
+  senior_alone: {
+    name: 'Older adult living alone', icon: '👵', kind: 'checklist', description: 'Fill it in together during one visit.',
+    items: [
+      I('A daily check-in: who calls, at what time, and what happens with no answer', 1, { priority: 'critical' }), I('Two people nearby have a key', 1, { priority: 'critical' }), I('Large-print contact list by the phone and on the fridge', 1, { priority: 'high' }),
+      I('Medication list on the fridge, two weeks in reserve', 1, { priority: 'critical' }), I('Way to call for help from the floor: pendant, watch or phone in a pocket', 1, { priority: 'high' }), I('A phone that works in an outage', 1, { priority: 'high' }),
+      I('Lights that turn on by themselves in the hall, stairs and bathroom'), I('Loose rugs removed, grab bars in the bathroom', 1, { priority: 'high' }), I('Smoke and CO alarms tested, loud enough to wake them', 1, { priority: 'critical' }),
+      I('Safe heating, and somewhere cool to go in a heat wave', 1, { priority: 'high' }), I('Water in small bottles they can lift', 1, { priority: 'high' }), I('Food they can open and prepare without power'),
+      I('Go-bag by the door: glasses, hearing aids, medication, papers', 1, { priority: 'high' }), I('Scam rule: hang up, then call family on the usual number', 1, { priority: 'high' }), I('Who drives them if they must leave', 1, { priority: 'critical' }),
+    ],
+  },
 };
 
 export const DOCUMENT_TEMPLATES = [
@@ -282,6 +393,8 @@ export const TASK_TEMPLATES = [
   ['Recharge power banks', 'Power', 60, 'normal'],
   ['Test radios / comms check with family', 'Comms', 90, 'normal'],
   ['Review insurance coverage', 'Financial', 365, 'normal'],
+  ['Offline drill: internet off, find 3 answers in Ready, the binder and the library', 'Drills', 90, 'normal'],
+  ['Digital check-up: recovery codes, SIM PIN, credit freeze, backup restore', 'Security', 365, 'high'],
 ];
 
 export const SKILL_TEMPLATES = [

@@ -1,6 +1,8 @@
 // Crisis log: a timestamped record kept during an emergency (check-ins, decisions, radio traffic, damage…).
 import { useEffect, useState } from 'react';
 import { NotebookPen, Check } from 'lucide-react';
+import { Link } from 'react-router-dom';
+import { fmtNum } from '../lib/format';
 import { useRows, useSettings, createRow } from '../lib/store';
 import { toast, toastError } from './ui';
 import { RecordForm } from './RecordForm';
@@ -8,9 +10,11 @@ import { nextCheckin } from '../lib/radio';
 
 export const LOG_KINDS: [string, string, string][] = [
   ['note', '📝', 'Note'], ['checkin', '✅', 'Check-in'], ['radio', '📻', 'Radio'], ['decision', '🧭', 'Decision'],
-  ['supplies', '📦', 'Supplies'], ['medical', '🩹', 'Medical'], ['damage', '🏚️', 'Damage'], ['other', '•', 'Other'],
+  ['supplies', '📦', 'Supplies'], ['medical', '🩹', 'Medical'], ['damage', '🏚️', 'Damage'], ['claim', '🧾', 'Claim'], ['expense', '💵', 'Expense'], ['other', '•', 'Other'],
 ];
 export const KIND_ICON: Record<string, string> = Object.fromEntries(LOG_KINDS.map(([k, i]) => [k, i]));
+/** Entries the Recovery & claims page follows. */
+export const RECOVERY_KINDS = ['claim', 'expense', 'damage'];
 const PETS = ['dog', 'cat', 'other_pet'];
 
 export function logTime(at: string, now = new Date()) {
@@ -36,6 +40,7 @@ export function CrisisLog({ scenarioId, limit, title = 'Crisis log' }: { scenari
   const [who, setWho] = useState('');
   const [place, setPlace] = useState('');
   const [channel, setChannel] = useState('');
+  const [amount, setAmount] = useState('');
   const [edit, setEdit] = useState<any>(null);
   const [now, setNow] = useState(() => new Date());
   useEffect(() => { const t = setInterval(() => setNow(new Date()), 30000); return () => clearInterval(t); }, []);
@@ -53,8 +58,8 @@ export function CrisisLog({ scenarioId, limit, title = 'Crisis log' }: { scenari
   };
   const submit = async () => {
     if (!text.trim()) return;
-    await add({ kind, text: text.trim(), who: who.trim() || null, place: place.trim() || null, channel: channel.trim() || null });
-    setText(''); setWho(''); setPlace('');
+    await add({ kind, text: text.trim(), who: who.trim() || null, place: place.trim() || null, channel: channel.trim() || null, amount: RECOVERY_KINDS.includes(kind) && amount.trim() ? Number(amount.replace(',', '.')) || null : null });
+    setText(''); setWho(''); setPlace(''); setAmount('');
   };
   const checkIn = (name: string) => add({ kind: 'checkin', who: name, text: `${name} checked in`, channel: nx?.c.channel || null });
 
@@ -82,6 +87,7 @@ export function CrisisLog({ scenarioId, limit, title = 'Crisis log' }: { scenari
         <input className="input sm" list="log-who" value={who} onChange={(e) => setWho(e.target.value)} placeholder={kind === 'radio' ? 'station / call sign' : 'who'} style={{ width: 140 }} aria-label="Who" />
         <input className="input sm" list="log-place" value={place} onChange={(e) => setPlace(e.target.value)} placeholder="where" style={{ width: 140 }} aria-label="Where" />
         {(kind === 'radio' || kind === 'checkin') && <input className="input sm" list="log-ch" value={channel} onChange={(e) => setChannel(e.target.value)} placeholder="channel" style={{ width: 110 }} aria-label="Channel" />}
+        {RECOVERY_KINDS.includes(kind) && <input className="input sm" inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value)} placeholder={`amount (${s.currency})`} style={{ width: 120 }} aria-label="Amount" />}
         <span className="grow" />
         <button className="btn sm primary" disabled={!text.trim()} onClick={submit}>Log it</button>
       </div>
@@ -97,10 +103,11 @@ export function CrisisLog({ scenarioId, limit, title = 'Crisis log' }: { scenari
               <span style={{ width: 22 }}>{KIND_ICON[r.kind] || '•'}</span>
               <div className="grow small">
                 <span style={{ whiteSpace: 'pre-wrap' }}>{r.text}</span>
-                {(r.who || r.place || r.channel) && <div className="tiny muted">{[r.who, r.place, r.channel].filter(Boolean).join(' · ')}</div>}
+                {(r.who || r.place || r.channel || r.amount || r.reference) && <div className="tiny muted">{[r.who, r.place, r.channel, r.amount ? `${fmtNum(r.amount, 2)} ${s.currency}` : '', r.reference].filter(Boolean).join(' · ')}</div>}
               </div>
             </div>
           ))}
+          {rows.some((r: any) => RECOVERY_KINDS.includes(r.kind)) && <p className="tiny mt-8"><Link to="/recovery">Totals, claims and follow-ups →</Link></p>}
           {limit && rows.length > limit && <p className="tiny muted mt-8">{rows.length - limit} older entries on the scenario page.</p>}
         </div>
       )}

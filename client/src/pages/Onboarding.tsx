@@ -7,7 +7,9 @@ import { DeepSeekCard } from './Settings';
 import { KIND_EMOJI } from '../lib/format';
 
 const KINDS = ['adult', 'senior', 'teen', 'child', 'infant', 'dog', 'cat', 'other_pet'];
-const STEPS = ['Welcome', 'Household', 'Goals', 'Scenarios', 'Kits', 'Assistant'];
+const STEPS = ['Welcome', 'Household', 'Goals', 'Scenarios', 'Kits', 'Assistant', 'Tonight'];
+
+const TONIGHT = ['Fill clean bottles with tap water', 'Write key phone numbers on paper', 'Choose an out-of-area contact', 'Agree on two meeting places', 'Find the water, gas and power shut-offs', 'Test every smoke and CO alarm', 'Put shoes and a light by every bed', 'Photograph rooms, ID and insurance papers'];
 
 function Pick({ on, onClick, icon, title, sub }: { on: boolean; onClick: () => void; icon: string; title: string; sub?: string }) {
   return (
@@ -30,6 +32,7 @@ export default function Onboarding() {
   const [scen, setScen] = useState<Set<string>>(new Set(['power_outage', 'winter_storm', 'economic']));
   const [perPersonBag, setPerPersonBag] = useState(true);
   const [lists, setLists] = useState<Set<string>>(new Set(['car', 'first_aid', 'grab_and_go', 'power_kit']));
+  const [tonight, setTonight] = useState(true);
   const [bundles, setBundles] = useState<Set<string>>(new Set(['documents', 'tasks', 'skills', 'inventory', 'devices']));
   const S = (k: string, v: any) => setSettings((s: any) => ({ ...s, [k]: v }));
   const toggle = (set: Set<string>, setter: (s: Set<string>) => void, k: string) => { const n = new Set(set); n.has(k) ? n.delete(k) : n.add(k); setter(n); };
@@ -42,6 +45,7 @@ export default function Onboarding() {
     try {
       const l = [...lists].filter((k) => k !== 'bob72').map((key) => ({ key }));
       if (perPersonBag) for (const p of people) l.unshift({ key: 'bob72', owner: p.name } as any);
+      if (tonight && !lists.has('tonight')) l.unshift({ key: 'tonight' });
       if (hasPets && !lists.has('pet')) l.push({ key: 'pet' });
       if (hasInfant && !lists.has('baby')) l.push({ key: 'baby' });
       await api('/onboarding', { body: { settings, members, scenarios: [...scen], lists: l, bundles: [...bundles] } });
@@ -123,7 +127,7 @@ export default function Onboarding() {
               <div><h1>Kits & checklists</h1><p className="muted mt-8">Starter lists you can check off as you pack. Everything is editable.</p></div>
               <Pick on={perPersonBag} onClick={() => setPerPersonBag(!perPersonBag)} icon="🎒" title={`72-hour go-bag for each person (${people.length})`} sub="The single most important kit." />
               <div className="grid c2" style={{ gap: 8 }}>
-                {meta.templates.lists.filter((t: any) => !t.hidden && t.key !== 'bob72' && (t.key !== 'pet' || hasPets) && (t.key !== 'baby' || hasInfant)).map((t: any) => <Pick key={t.key} on={lists.has(t.key) || (t.key === 'pet' && hasPets) || (t.key === 'baby' && hasInfant)} onClick={() => toggle(lists, setLists, t.key)} icon={t.icon} title={t.name} sub={`${t.items} items`} />)}
+                {meta.templates.lists.filter((t: any) => !t.hidden && t.key !== 'bob72' && t.key !== 'tonight' && t.key !== 'recovery' && (t.key !== 'pet' || hasPets) && (t.key !== 'baby' || hasInfant)).map((t: any) => <Pick key={t.key} on={lists.has(t.key) || (t.key === 'pet' && hasPets) || (t.key === 'baby' && hasInfant)} onClick={() => toggle(lists, setLists, t.key)} icon={t.icon} title={t.name} sub={`${t.items} items`} />)}
               </div>
               <h3 className="mt-8">Also set up</h3>
               <div className="grid c2" style={{ gap: 8 }}>
@@ -135,6 +139,15 @@ export default function Onboarding() {
             <div className="col" style={{ gap: 16 }}>
               <div><h1>Your AI assistant <span className="badge">optional</span></h1><p className="muted mt-8">Connect DeepSeek and the assistant can read and change everything in Ready: “add 30 gallons of water”, “what documents am I missing?”, “check off Sam’s go-bag”. You can do this later in Settings.</p></div>
               <DeepSeekCard />
+            </div>
+          )}
+          {step === 6 && (
+            <div className="col" style={{ gap: 16 }}>
+              <div><h1>Start tonight</h1><p className="muted mt-8">Eight things that cost nothing and take one evening. They fix what goes wrong first in most emergencies.</p></div>
+              <ol className="small" style={{ margin: 0, paddingLeft: 22, display: 'grid', gap: 7 }}>
+                {TONIGHT.map((x) => <li key={x}>{x}</li>)}
+              </ol>
+              <Pick on={tonight} onClick={() => setTonight(!tonight)} icon="🌙" title="Add this as a checklist" sub="You will find it under Lists & kits, ready to check off." />
             </div>
           )}
         </div>

@@ -445,6 +445,12 @@ export function alerts() {
     if (!r.isDue) continue;
     out.push({ level: r.late ? 'warn' : 'info', type: 'generator-run', collection: 'generators', id: g.id, to: '/power', text: r.last ? `Test-run ${g.name} (last run ${r.last})` : `Test-run ${g.name} (no run recorded)` });
   }
+  // Recovery: claims, expenses and damage with a date to follow up on (Scenarios → Recovery & claims).
+  for (const r of list('crisis_log')) {
+    if (r.resolved || !r.follow_up || r.follow_up > addDays(now, 3)) continue;
+    const what = String(r.text || '').replace(/\s+/g, ' ').trim();
+    out.push({ level: r.follow_up <= now ? 'warn' : 'info', type: 'claim-follow-up', collection: 'crisis_log', id: r.id, to: '/recovery', text: `Follow up ${r.follow_up}: ${what.length > 80 ? `${what.slice(0, 79)}…` : what}` });
+  }
   out.push(...officialAlerts());
   out.push(...haAlerts());
   const active = list('scenarios').filter((s) => s.active);
