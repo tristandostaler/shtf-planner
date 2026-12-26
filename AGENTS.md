@@ -102,6 +102,7 @@ Use a throwaway `DATA_DIR` for manual testing; the default `./data/ready.db` is 
 - **New setting:** add it to `SETTINGS` in `server/schema.mjs` (with type and default). Then expose it on the
   Settings page (`client/src/pages/Settings.tsx`; `SettingField` from `pages/Household.tsx` handles text, number and
   select) so users can find it. Settings that belong to one page can also be edited there.
+- **Never use `<datalist>`:** Android's WebView (the Home Assistant app) draws it see-through and in the wrong place. Use `components/SuggestInput.tsx`.
 - **Dropdown values can change at runtime.** Supply categories, battery types and the other groups in `CHOICE_GROUPS` (`server/choices.mjs`) are edited by the household. Never compare against a hard-coded category: use `countsAs()` / `effective()` (server) or `countsAs()` / `choiceIcon()` (`client/src/lib/choices.ts`). Built-in starter content goes through `fitChoices()` in `templates.mjs`.
 - **New collection field:** add it to `collections` in `server/schema.mjs`. The column is added on next start, and the
   assistant learns it automatically through `schemaSummary()`.

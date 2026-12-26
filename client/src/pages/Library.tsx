@@ -9,6 +9,7 @@ import { Bar, Empty, Modal, PageHead, Seg, confirmDialog, toast, toastError } fr
 import { PdfViewer } from '../components/PdfViewer';
 import { LIBRARY_CATEGORIES, SUGGESTIONS } from '../../../shared/library-catalog.mjs';
 import { setAiOpen, usePageContext } from '../App';
+import { SuggestInput } from '../components/SuggestInput';
 
 const KIND: Record<string, { label: string; icon: string }> = {
   zim: { label: 'Kiwix archive', icon: '🌐' }, pdf: { label: 'PDF', icon: '📄' }, epub: { label: 'Book', icon: '📖' }, text: { label: 'Text', icon: '📝' },
@@ -351,8 +352,7 @@ function KiwixSearch({ items, free }: { items: any[]; free: number | null }) {
 
 const CategoryField = ({ value, onChange }: { value: string; onChange: (v: string) => void }) => (
   <label className="field"><span className="label">Category</span>
-    <input className="input" list="library-categories" value={value} onChange={(e) => onChange(e.target.value)} placeholder="e.g. Medical" />
-    <datalist id="library-categories">{LIBRARY_CATEGORIES.map((c: string) => <option key={c} value={c} />)}</datalist>
+    <SuggestInput options={LIBRARY_CATEGORIES.map((c: string) => ({ value: c }))} value={value} onValue={onChange} placeholder="e.g. Medical" />
   </label>
 );
 

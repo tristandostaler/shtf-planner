@@ -7,6 +7,7 @@ import type { ChoiceGroup } from '../lib/choices';
 import { PageHead, Modal, Seg, InlineEdit, toast, toastError, confirmDialog, Masonry } from '../components/ui';
 import { humanize } from '../components/RecordForm';
 import { askAssistant, usePageContext } from '../App';
+import { SuggestInput } from '../components/SuggestInput';
 
 const COUNTS_LABEL: Record<string, string> = { '': 'No total', water: 'Water total', food: 'Food total', fuel: 'Fuel total', batteries: 'Battery total' };
 // Built-in machine values (out-of-area, shelter-in-place) read better spaced out; the household's own values are shown as typed.
@@ -254,6 +255,7 @@ export function TemplateEditor({ type, tkey, initial, onClose }: { type: 'list' 
   const data = t.data;
   const setData = (patch: any) => setT({ ...t, data: { ...data, ...patch } });
   const items: Item[] = data.items || [];
+  const groups = [...new Set(items.map((i) => i.category).filter(Boolean))].map((c) => ({ value: c as string }));
   const setItem = (i: number, patch: Partial<Item>) => setData({ items: items.map((x, j) => (j === i ? { ...x, ...patch } : x)) });
   const steps: Record<string, Step[]> = data.steps || {};
   const setSteps = (ph: string, arr: Step[]) => setData({ steps: { ...steps, [ph]: arr } });
@@ -316,12 +318,11 @@ export function TemplateEditor({ type, tkey, initial, onClose }: { type: 'list' 
                 <input className="input grow tpl-name" style={{ minWidth: 140 }} value={it.name} onChange={(e) => setItem(i, { name: e.target.value })} placeholder="Item" aria-label="Item name" />
                 <input className="input" style={{ width: 64 }} type="number" step="any" value={it.qty ?? 1} onChange={(e) => setItem(i, { qty: e.target.value === '' ? undefined : Number(e.target.value) })} aria-label="Quantity" />
                 <input className="input" style={{ width: 70 }} value={it.unit || ''} onChange={(e) => setItem(i, { unit: e.target.value })} placeholder="unit" aria-label="Unit" />
-                <input className="input" style={{ width: 110 }} value={it.category || ''} onChange={(e) => setItem(i, { category: e.target.value })} placeholder="group" aria-label="Group" list="tpl-groups" />
+                <SuggestInput style={{ width: 130 }} value={it.category || ''} onValue={(category) => setItem(i, { category })} placeholder="group" aria-label="Group" options={groups} />
                 <select className="select" style={{ width: 96 }} value={it.priority || 'normal'} onChange={(e) => setItem(i, { priority: e.target.value })} aria-label="Priority">{PRIORITIES.map((p) => <option key={p} value={p}>{p}</option>)}</select>
                 <button className="icon-btn danger" aria-label={`Remove ${it.name || 'item'}`} onClick={() => setData({ items: items.filter((_, j) => j !== i) })}><Trash2 size={15} /></button>
               </div>
             ))}
-            <datalist id="tpl-groups">{[...new Set(items.map((i) => i.category).filter(Boolean))].map((c) => <option key={c} value={c} />)}</datalist>
           </div>
           <button className="btn sm" onClick={() => setData({ items: [...items, { name: '', qty: 1 }] })}><Plus size={14} /> Add item</button>
         </>

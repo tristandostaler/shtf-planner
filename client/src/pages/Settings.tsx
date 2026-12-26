@@ -9,6 +9,7 @@ import { usePageContext } from '../App';
 import { Link } from 'react-router-dom';
 import { SettingField } from './Household';
 import { BinderFields } from './Binder';
+import { SuggestInput } from '../components/SuggestInput';
 
 const isLoopback = ['localhost', '127.0.0.1', '[::1]'].includes(location.hostname);
 
@@ -578,6 +579,7 @@ function HomeAssistantCard() {
   if (!st) return null;
   const run = async (f: () => Promise<any>) => { setBusy(true); try { await f(); } catch (e) { toastError(e); } finally { setBusy(false); } };
   const upd = (i: number, ch: Partial<HaLink>) => setDraft(list.map((l, j) => (j === i ? { ...l, ...ch } : l)));
+  const entOptions = (ents || []).map((e) => ({ value: e.entity_id, label: `${e.name || e.entity_id}${e.unit ? ` (${e.unit})` : ''}` }));
   const entName = (id: string) => ents?.find((e) => e.entity_id === id);
   const fmtReading = (r: any) => (!r ? 'not read yet' : r.ok === false ? r.error || r.state : `${r.value != null ? Math.round(r.value * 10) / 10 : r.state}${r.unit ? ` ${r.unit}` : ''}${r.trend ? ` (${r.trend.change > 0 ? '+' : ''}${r.trend.change} hPa in ${r.trend.hours} h)` : ''}`);
 
@@ -607,14 +609,13 @@ function HomeAssistantCard() {
           {st.mode === 'direct' && <button className="btn sm ghost" disabled={busy} onClick={() => run(async () => { if (!(await confirmDialog('Disconnect Home Assistant?', { detail: 'The token is deleted from this server. Your sensor links are kept.', ok: 'Disconnect' }))) return; await api('/ha/connection', { method: 'DELETE' }); setEnts(null); await loadHa(); })}>Disconnect</button>}
         </div>
 
-        <datalist id="ha-ents">{(ents || []).map((e) => <option key={e.entity_id} value={e.entity_id}>{e.name}{e.unit ? ` (${e.unit})` : ''}</option>)}</datalist>
         {list.length === 0 && <p className="small muted">No sensors linked yet.</p>}
         {list.map((l, i) => {
           const e = entName(l.entity_id);
           return (
             <div key={l.id || i} className="card tight col" style={{ gap: 8, background: 'var(--surface-2)', boxShadow: 'none' }}>
               <div className="row wrap" style={{ gap: 8, alignItems: 'flex-end' }}>
-                <div className="field grow" style={{ minWidth: 200 }}><label>Entity</label><input className="input" list="ha-ents" value={l.entity_id} onChange={(ev) => { const id = ev.target.value.trim(); upd(i, { entity_id: id, ...(l.kind === 'temperature' && ALARM_CLASSES.has(entName(id)?.device_class) ? { kind: 'alarm' } : {}) }); }} placeholder="sensor.freezer_temperature" /></div>
+                <div className="field grow" style={{ minWidth: 200 }}><label>Entity</label><SuggestInput options={entOptions} value={l.entity_id} onValue={(v) => { const id = v.trim(); upd(i, { entity_id: id, ...(l.kind === 'temperature' && ALARM_CLASSES.has(entName(id)?.device_class) ? { kind: 'alarm' } : {}) }); }} placeholder="sensor.freezer_temperature" /></div>
                 <div className="field"><label>Use as</label><select className="select" value={l.kind} onChange={(ev) => upd(i, { kind: ev.target.value })}>{Object.entries(kinds).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select></div>
                 <div className="field"><label>Label</label><input className="input" value={l.label || ''} onChange={(ev) => upd(i, { label: ev.target.value })} placeholder={e?.name || 'optional'} style={{ width: 160 }} /></div>
                 <button className="icon-btn" aria-label="Remove link" onClick={() => setDraft(list.filter((_, j) => j !== i))}><Trash2 size={15} /></button>

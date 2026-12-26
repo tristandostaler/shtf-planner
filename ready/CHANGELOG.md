@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.53.1
+
+- **Suggestion lists are readable on phones.** In the Home Assistant app on Android, the list under some fields was see-through and appeared over other text. It now opens right under its field with a solid background. This covers the crisis log (who, where, channel), check-in channels, Home Assistant sensors, library categories and the groups of kit templates.
+- These lists now show every choice when you open them, even if the field is already filled in. You can still type anything else.
+
 ## 1.53.0
 
 - **Advisories now notify too.** Weather advisories, such as blowing snow or frost, are shown in yellow and sent to phones with the Ready Android app, like watches and warnings. Before, Canadian advisories and minor US ones only showed on the dashboard. Statements still only show.

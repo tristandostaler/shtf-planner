@@ -7,6 +7,7 @@ import { useRows, useSettings, createRow } from '../lib/store';
 import { toast, toastError } from './ui';
 import { RecordForm } from './RecordForm';
 import { nextCheckin } from '../lib/radio';
+import { SuggestInput } from './SuggestInput';
 
 export const LOG_KINDS: [string, string, string][] = [
   ['note', '📝', 'Note'], ['checkin', '✅', 'Check-in'], ['radio', '📻', 'Radio'], ['decision', '🧭', 'Decision'],
@@ -84,16 +85,13 @@ export function CrisisLog({ scenarioId, limit, title = 'Crisis log' }: { scenari
       <textarea className="input" rows={2} value={text} onChange={(e) => setText(e.target.value)} placeholder="What happened? (Enter to log, Shift+Enter for a new line)"
         onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); submit(); } }} aria-label="Log entry" />
       <div className="row wrap" style={{ gap: 6 }}>
-        <input className="input sm" list="log-who" value={who} onChange={(e) => setWho(e.target.value)} placeholder={kind === 'radio' ? 'station / call sign' : 'who'} style={{ width: 140 }} aria-label="Who" />
-        <input className="input sm" list="log-place" value={place} onChange={(e) => setPlace(e.target.value)} placeholder="where" style={{ width: 140 }} aria-label="Where" />
-        {(kind === 'radio' || kind === 'checkin') && <input className="input sm" list="log-ch" value={channel} onChange={(e) => setChannel(e.target.value)} placeholder="channel" style={{ width: 110 }} aria-label="Channel" />}
+        <SuggestInput className="input sm" options={members.map((x: any) => ({ value: x.name }))} value={who} onValue={setWho} placeholder={kind === 'radio' ? 'station / call sign' : 'who'} style={{ width: 140 }} aria-label="Who" />
+        <SuggestInput className="input sm" options={points.map((x: any) => ({ value: x.name }))} value={place} onValue={setPlace} placeholder="where" style={{ width: 140 }} aria-label="Where" />
+        {(kind === 'radio' || kind === 'checkin') && <SuggestInput className="input sm" options={channels.map((x: any) => ({ value: x.name }))} value={channel} onValue={setChannel} placeholder="channel" style={{ width: 110 }} aria-label="Channel" />}
         {RECOVERY_KINDS.includes(kind) && <input className="input sm" inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value)} placeholder={`amount (${s.currency})`} style={{ width: 120 }} aria-label="Amount" />}
         <span className="grow" />
         <button className="btn sm primary" disabled={!text.trim()} onClick={submit}>Log it</button>
       </div>
-      <datalist id="log-who">{members.map((m: any) => <option key={m.id} value={m.name} />)}</datalist>
-      <datalist id="log-place">{points.map((p: any) => <option key={p.id} value={p.name} />)}</datalist>
-      <datalist id="log-ch">{channels.map((c: any) => <option key={c.id} value={c.name} />)}</datalist>
 
       {shown.length === 0 ? <p className="small muted">Nothing logged yet. Note times, decisions and who checked in: it helps you keep track, and it's useful for insurance claims later.</p> : (
         <div className="col" style={{ gap: 0 }}>

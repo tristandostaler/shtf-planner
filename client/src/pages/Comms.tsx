@@ -11,6 +11,7 @@ import { PageHead, Empty, toast, toastError } from '../components/ui';
 import { RecordForm } from '../components/RecordForm';
 import { MeetingPointForm, placeMeetingPoint } from '../components/MeetingPointForm';
 import { askAssistant, usePageContext } from '../App';
+import { SuggestInput } from '../components/SuggestInput';
 
 const PACE = [
   { k: 'pace_primary', l: 'P', name: 'Primary', tone: 'green', hint: 'How you normally reach each other' },
@@ -318,14 +319,13 @@ function CheckinSchedule({ channels }: { channels: any[] }) {
           <span className="small muted">for</span>
           <input className="input sm" type="number" min={1} max={60} value={c.duration_min ?? 5} onChange={(e) => upd(i, { duration_min: Math.max(1, Number(e.target.value)) })} style={{ width: 60 }} aria-label="Minutes" />
           <span className="small muted">min on</span>
-          <input className="input sm" list="ch-names" value={c.channel || ''} onChange={(e) => upd(i, { channel: e.target.value })} placeholder="channel" style={{ flex: '1 1 160px', minWidth: 120 }} aria-label="Channel" title={c.channel || ''} />
+          <SuggestInput className="input sm" options={channels.map((x: any) => ({ value: x.name }))} value={c.channel || ''} onValue={(channel) => upd(i, { channel })} placeholder="channel" style={{ flex: '1 1 160px', minWidth: 120 }} aria-label="Channel" title={c.channel || ''} />
           <button className="icon-btn" aria-label="Remove" onClick={() => save(draft.filter((_, j) => j !== i))}><Trash2 size={15} /></button>
           <textarea className="textarea" value={c.notes || ''} onChange={(e) => upd(i, { notes: e.target.value })} placeholder="notes (what to report, who listens…)"
             rows={Math.min(8, Math.max(3, Math.ceil((c.notes || '').length / 45) + (c.notes || '').split('\n').length - 1))}
             style={{ flex: '1 1 100%', minHeight: 0, fieldSizing: 'content', maxHeight: 240 } as any} aria-label="Notes" />
         </div>
       ))}
-      <datalist id="ch-names">{channels.map((c: any) => <option key={c.id} value={c.name} />)}</datalist>
       <div className="row wrap">
         <button className="btn sm" onClick={() => setDraft([...draft, { every: 'hour', minute: 0, duration_min: 5, channel: channels[0]?.name || '' }])}><Plus size={14} /> Add a time</button>
         {dirty && <button className="btn sm primary" onClick={() => save(draft)}>Save</button>}
