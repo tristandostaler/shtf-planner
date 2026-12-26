@@ -21,6 +21,7 @@ import * as library from './library.mjs';
 import * as preview from './library-preview.mjs';
 import * as ha from './ha.mjs';
 import * as officialAlerts from './official-alerts.mjs';
+import { alertKey } from '../shared/alertread.mjs';
 import { exportChirp, importChirp } from './chirp.mjs';
 import { geocode } from './geocode.mjs';
 import * as search from './search.mjs';
@@ -618,7 +619,7 @@ app.get('/api/events', (req, res) => {
  * connected all day. `rev` stays the same while only the figures change.
  */
 const alertsRev = () => createHash('sha256').update([...officialAlerts.officialAlerts(), ...ha.haAlerts()].filter((a) => a.level !== 'info')
-  .map((a) => `${a.type}:${a.level}:${a.text.replace(/[-−\d.,:]+/g, '#')}`).sort().join('\n')).digest('hex').slice(0, 16);
+  .map(alertKey).sort().join('\n')).digest('hex').slice(0, 16);
 app.get('/api/alerts/stream', (req, res) => {
   res.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-cache, no-transform', Connection: 'keep-alive', 'X-Accel-Buffering': 'no' });
   let sent = '';

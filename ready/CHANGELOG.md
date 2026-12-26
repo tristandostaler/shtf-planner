@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.54.0
+
+- **Mark alerts as read.** Tap ✓ next to a weather, emergency or home sensor alert on the dashboard, or **Mark as read** in **Field tools → Weather & alerts**. It then shrinks to one quiet line on the dashboard; tap that line to see it again or to mark it as unread.
+- A read alert stands out again if it gets worse (a watch becomes a warning), if its area changes, or if it ends and comes back.
+- Each browser remembers its own, so marking a water leak as read does not hide it from the rest of the household. The Android app has the same from version 1.42.
+
 ## 1.53.1
 
 - **Suggestion lists are readable on phones.** In the Home Assistant app on Android, the list under some fields was see-through and appeared over other text. It now opens right under its field with a solid background. This covers the crisis log (who, where, channel), check-in channels, Home Assistant sensors, library categories and the groups of kit templates.

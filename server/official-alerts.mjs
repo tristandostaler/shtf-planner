@@ -3,6 +3,7 @@
 // Only rounded home coordinates are sent, to fixed government hosts, through safeFetch.
 import * as crud from './crud.mjs';
 import { safeFetch } from './web.mjs';
+import { officialText } from '../shared/alertread.mjs';
 
 const POLL_MS = Math.max(2, Number(process.env.ALERTS_POLL_MINUTES) || 10) * 60000;
 const UA = 'Ready-preparedness-planner/1 (self-hosted)';
@@ -127,7 +128,7 @@ export function officialAlerts() {
   const now = Date.now();
   const out = state.items.filter((a) => !a.ends || Date.parse(a.ends) > now).map((a) => ({
     level: a.level, type: 'official', to: '/tools?t=weather',
-    text: `${a.event}${a.area ? ` · ${a.area}` : ''}`,
+    text: officialText(a),
     detail: a.ends ? `Official alert until ${new Date(a.ends).toLocaleString([], { weekday: 'short', hour: '2-digit', minute: '2-digit' })}` : 'Official alert',
   }));
   if (state.error && state.source) out.push({ level: 'info', type: 'official-error', to: '/settings#alerts', text: state.error });
