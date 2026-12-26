@@ -4,7 +4,7 @@
 
 - **Search receipts and warranties too.** The search box on **Manuals & warranties** now looks inside receipts, warranties and saved emails as well as manuals, and opens the page it found. A photo is found by what is written on its page in Ready: the store, serial or order number, coverage, details and notes.
 - The assistant's search covers them too, so you can ask "where is the receipt for the water filter?".
-- The Android app (version 35 or later) shows these results as well, including for files that are not saved on the phone.
+- The Android app (version 1.36 or later) shows these results as well, including for files that are not saved on the phone.
 
 ## 1.49.1
 
