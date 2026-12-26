@@ -1,14 +1,16 @@
 import { lazy, Suspense, useEffect, useState, useSyncExternalStore } from 'react';
 import { BrowserRouter, NavLink, Route, Routes, useLocation, useNavigate, Link } from 'react-router-dom';
 import {
-  LayoutDashboard, Users, Siren, Package, ListChecks, FileText, BatteryCharging, Banknote, Radio, CalendarCheck,
+  LayoutDashboard, BellRing, Users, Siren, Package, ListChecks, FileText, BatteryCharging, Banknote, Radio, CalendarCheck,
   GraduationCap, ShoppingCart, Printer, History, Settings as SettingsIcon, Sparkles, Menu, WifiOff, Lock, Vault as VaultIcon, SlidersHorizontal, Map as MapIcon, Calculator, BookOpen, Library as LibraryIcon,
 } from 'lucide-react';
 import { bootstrap, connectLive, useStore, useDashboard } from './lib/store';
+import { canRead, useLiveAlerts } from './lib/liveAlerts';
 import { api, setUnauthorizedHandler, BASE } from './lib/api';
 import { Toasts, ConfirmHost } from './components/ui';
 import { Assistant } from './components/Assistant';
 import Dashboard from './pages/Dashboard';
+import Alerts from './pages/Alerts';
 import Household from './pages/Household';
 import Scenarios, { ScenarioDetail } from './pages/Scenarios';
 import Supplies from './pages/Supplies';
@@ -36,7 +38,7 @@ import { EquipmentDocDetail } from './pages/EquipmentDocs';
 const MapsPage = lazy(() => import('./pages/Maps'));
 
 export const NAV = [
-  { group: 'Overview', items: [{ to: '/', label: 'Dashboard', icon: LayoutDashboard, end: true }] },
+  { group: 'Overview', items: [{ to: '/', label: 'Dashboard', icon: LayoutDashboard, end: true }, { to: '/alerts', label: 'Alerts', icon: BellRing }] },
   { group: 'Plan', items: [
     { to: '/scenarios', label: 'Scenarios', icon: Siren },
     { to: '/household', label: 'Household', icon: Users },
@@ -90,7 +92,7 @@ export const usePendingPrompt = () => useSyncExternalStore((l) => { pL.add(l); r
 export const takePendingPrompt = () => { const p = pendingPrompt; pendingPrompt = null; return p; };
 
 export const ROUTE_FOR: Record<string, (id?: number | null, extra?: { pdf_page?: number }) => string> = {
-  dashboard: () => '/', household: () => '/household', scenarios: () => '/scenarios', scenario: (id) => (id ? `/scenarios/${id}` : '/scenarios'), recovery: () => '/recovery',
+  dashboard: () => '/', alerts: () => '/alerts', household: () => '/household', scenarios: () => '/scenarios', scenario: (id) => (id ? `/scenarios/${id}` : '/scenarios'), recovery: () => '/recovery',
   supplies: () => '/supplies', lists: () => '/lists', list: (id) => (id ? `/lists/${id}` : '/lists'), documents: () => '/documents', vault: () => '/vault', power: () => '/power',
   cash: () => '/cash', comms: () => '/comms', tasks: () => '/tasks', skills: () => '/skills', shopping: () => '/shopping', binder: () => '/binder',
   settings: () => '/settings', history: () => '/history', customize: () => '/customize', tools: () => '/tools', maps: () => '/maps',
@@ -115,12 +117,17 @@ function useTheme() {
   }, [theme]);
 }
 
-function Sidebar() {
+/** What needs attention on each page of the menu, shown as red badges. */
+export function useNavCounts(): Record<string, number> {
   const dash = useDashboard();
+  const { unread } = useLiveAlerts();
+  const count = (type: string) => (dash?.alerts || []).filter((a: any) => a.type === type).length;
+  return { '/alerts': unread.filter(canRead).length, '/tasks': count('overdue'), '/supplies': count('expired') };
+}
+
+function Sidebar() {
+  const counts = useNavCounts();
   const name = useStore((s) => s.settings.household_name);
-  const overdue = (dash?.alerts || []).filter((a: any) => a.type === 'overdue').length;
-  const expired = (dash?.alerts || []).filter((a: any) => a.type === 'expired').length;
-  const counts: Record<string, number> = { '/tasks': overdue, '/supplies': expired };
   return (
     <aside className="sidebar">
       <Link to="/" className="brand">
@@ -157,6 +164,7 @@ function Shell() {
   const loc = useLocation();
   const nav = useNavigate();
   const offline = useStore((s) => s.offline);
+  const alertCount = useNavCounts()['/alerts'];
   useTheme();
   useEffect(() => { window.scrollTo(0, 0); }, [loc.pathname]);
   useEffect(() => {
@@ -181,6 +189,7 @@ function Shell() {
         {offline && <div className="card tight hide-mobile" style={{ marginBottom: 16, borderColor: 'var(--yellow)' }}><WifiOff size={15} /> Can’t reach the Ready server — showing the last saved data. Changes won’t save until it’s back.</div>}
         <Routes>
           <Route path="/" element={<Dashboard />} />
+          <Route path="/alerts" element={<Alerts />} />
           <Route path="/household" element={<Household />} />
           <Route path="/scenarios" element={<Scenarios />} />
           <Route path="/scenarios/:id" element={<ScenarioDetail />} />
@@ -218,7 +227,7 @@ function Shell() {
         <Link to="/supplies" className={tab('/supplies') ? 'active' : ''}><Package size={21} />Supplies</Link>
         <button className="ai-tab" onClick={() => setAiOpen(true)}><span className="bubble"><Sparkles size={18} /></span>Assistant</button>
         <Link to="/lists" className={tab('/lists') ? 'active' : ''}><ListChecks size={21} />Lists</Link>
-        <Link to="/more" className={moreActive ? 'active' : ''}><Menu size={21} />More</Link>
+        <Link to="/more" className={moreActive ? 'active' : ''}><span className="tab-icon"><Menu size={21} />{alertCount > 0 && <span className="dot" role="img" aria-label={`${alertCount} ${alertCount === 1 ? 'alert' : 'alerts'}`} />}</span>More</Link>
       </nav>
     </div>
   );

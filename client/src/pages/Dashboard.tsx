@@ -1,5 +1,5 @@
 import { Link, useNavigate } from 'react-router-dom';
-import { AlertTriangle, Check, ChevronDown, Clock, Info, Sparkles, ShoppingCart, Printer, Plus, ChevronRight, Droplets, Wheat, BatteryCharging, Banknote, ShieldAlert, Siren } from 'lucide-react';
+import { AlertTriangle, Check, ChevronDown, Clock, Info, Sparkles, ShoppingCart, Printer, Plus, ChevronRight, Droplets, Wheat, BatteryCharging, Banknote, ShieldAlert, BellRing } from 'lucide-react';
 import { useDashboard, useSettings, useRows, refresh } from '../lib/store';
 import { api, uid } from '../lib/api';
 import { Ring, Bar, toast, toastError } from '../components/ui';
@@ -8,6 +8,7 @@ import { fmtVolume, fmtNum, fmtMoney, pct, scoreColor, scoreBar } from '../lib/f
 import { askAssistant, usePageContext } from '../App';
 import { useEffect, useState } from 'react';
 import { markRead } from '../lib/readAlerts';
+import { byLevel, canRead, isLive, useLiveAlerts, useOfficialAlerts } from '../lib/liveAlerts';
 import * as C from '../../../shared/calculators.mjs';
 import { NextCheckin } from './Comms';
 import { CrisisLog } from '../components/CrisisLog';
@@ -52,46 +53,31 @@ function verdict(x: number) {
   return ['Just starting', 'Start with water, a 72-hour kit and printed contacts.'];
 }
 
-const LEVELS = ['danger', 'warn', 'info'];
-const byLevel = (a: any, b: any) => LEVELS.indexOf(a.level) - LEVELS.indexOf(b.level);
-/** Official alerts, and those of Home Assistant sensors (server/ha.mjs). */
-const isLive = (a: any) => LIVE_TYPES.includes(a.type) || String(a.type).startsWith('ha-');
-const LIVE_TYPES = ['official', 'official-error', 'ha', 'grid-out', 'grid-back', 'pressure-drop'];
-
 /** What is happening now: official weather and emergency alerts, and home sensors. Says so when there is nothing.
  *  Those marked as read shrink to one quiet line. */
-function LiveAlerts({ alerts }: { alerts: any[] }) {
-  const s = useSettings();
-  const on = s.official_alerts && s.official_alerts !== 'off';
-  const [showRead, setShowRead] = useState(false);
-  const all = [...alerts].sort(byLevel);
-  const list = all.filter((a) => !a.read), read = all.filter((a) => a.read);
+function LiveAlerts() {
+  const { unread: list, read } = useLiveAlerts();
+  const { on, status } = useOfficialAlerts();
   // When the service last answered: "no alerts" is only said once it has.
-  const [checked, setChecked] = useState<string | null>(null);
-  useEffect(() => {
-    if (!on) return;
-    const ask = () => api('/official-alerts').then((x: any) => setChecked(x.at)).catch(() => {});
-    ask();
-    const t = setInterval(ask, 60000);
-    return () => clearInterval(t);
-  }, [on, alerts.length]);
+  const checked = status?.at;
+  const [showRead, setShowRead] = useState(false);
   const worst = list[0]?.level;
   const readLine = read.length > 0 && (
     <button type="button" className="read-alerts row small muted" aria-expanded={showRead} onClick={() => setShowRead(!showRead)}>
-      {!list.length && <Siren size={16} />}
+      {!list.length && <BellRing size={16} />}
       <span className="grow first-cap">{read.length === 1 ? `Read, still on: ${read[0].text}` : `${read.length} read alerts are still on`}</span>
       <ChevronDown size={16} style={{ transform: showRead ? 'rotate(180deg)' : undefined }} />
     </button>
   );
   const row = (a: any, wasRead: boolean) => (
     <div key={a.key || a.text} className="row" style={{ gap: 4 }}>
-      <Link className="alert-row grow" to={a.to || '/tools?t=weather'} style={wasRead ? { opacity: 0.65 } : undefined}>
+      <Link className="alert-row grow" to={a.to || '/alerts'} style={wasRead ? { opacity: 0.65 } : undefined}>
         <LevelIcon level={a.level} />
         <div className="grow"><div className="strong small first-cap">{a.text}</div>{a.detail && <div className="tiny muted">{a.detail}</div>}</div>
         <ChevronRight size={16} />
       </Link>
       {wasRead ? <button type="button" className="btn ghost sm" onClick={() => markRead(a.key, false)}>Mark as unread</button>
-        : a.key && <button type="button" className="icon-btn" title="Mark as read" aria-label={`Mark as read: ${a.text}`} onClick={() => markRead(a.key, true)}><Check size={18} /></button>}
+        : canRead(a) && <button type="button" className="icon-btn" title="Mark as read" aria-label={`Mark as read: ${a.text}`} onClick={() => markRead(a.key, true)}><Check size={18} /></button>}
     </div>
   );
   if (!list.length && read.length) return (
@@ -101,15 +87,15 @@ function LiveAlerts({ alerts }: { alerts: any[] }) {
     </div>
   );
   if (!list.length) return (
-    <Link to={on ? '/tools?t=weather' : '/settings#alerts'} className="card tight row small live-alerts" style={{ marginBottom: 16 }}>
-      <Siren size={16} color={on && checked ? 'var(--green)' : 'var(--muted)'} />
+    <Link to="/alerts" className="card tight row small live-alerts" style={{ marginBottom: 16 }}>
+      <BellRing size={16} color={on && checked ? 'var(--green)' : 'var(--muted)'} />
       <span className="grow muted">{on ? (checked ? `No weather or emergency alerts for your home (checked ${new Date(checked).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}).` : 'Weather and emergency alerts for your home: not checked yet.') : 'Weather and emergency alerts for your home are off. Turn them on.'}</span>
       <ChevronRight size={16} />
     </Link>
   );
   return (
     <div className="card live-alerts" role="region" aria-label="Alerts" style={{ marginBottom: 16, borderColor: worst === 'danger' ? 'var(--red)' : worst === 'warn' ? 'var(--yellow)' : undefined }}>
-      <div className="card-head"><h2 className="row" style={{ gap: 8 }}><Siren size={18} color={worst === 'danger' ? 'var(--red)' : worst === 'warn' ? 'var(--yellow)' : 'var(--blue)'} /> Alerts</h2><span className="badge">{list.length}</span></div>
+      <div className="card-head"><h2 className="row" style={{ gap: 8 }}><BellRing size={18} color={worst === 'danger' ? 'var(--red)' : worst === 'warn' ? 'var(--yellow)' : 'var(--blue)'} /> Alerts</h2><span className="row" style={{ gap: 6 }}><span className="badge">{list.length}</span><Link className="btn ghost sm" to="/alerts">See all</Link></span></div>
       <div className="col" style={{ gap: 2 }}>
         {list.map((a) => row(a, false))}
         {readLine}
@@ -133,8 +119,7 @@ export default function Dashboard() {
 
   if (!dash) return <div className="page"><div className="card" style={{ height: 220, opacity: .5 }} /></div>;
   const { readiness: r, alerts, shortfalls } = dash;
-  // Weather, emergency and home sensor alerts have a card of their own at the top; the rest is about the plan.
-  const live = alerts.filter(isLive);
+  // Weather, emergency and home sensor alerts have a page of their own and a card at the top; the rest is about the plan.
   const planAlerts = alerts.filter((a: any) => !isLive(a)).sort(byLevel);
   const n = r.needs;
   const [title, sub] = verdict(r.overall);
@@ -168,7 +153,7 @@ export default function Dashboard() {
       ))}
       {active.length > 0 && <div style={{ marginBottom: 16 }}><CrisisLog scenarioId={active[0].id} limit={5} /></div>}
 
-      <LiveAlerts alerts={live} />
+      <LiveAlerts />
 
       <div className="card hero">
         <Ring value={r.overall} size={148} stroke={12} color={scoreColor(r.overall)}>

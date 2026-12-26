@@ -1,9 +1,16 @@
 # Changelog
 
+## 1.56.0
+
+- **Read alerts are shared.** An alert marked as read, on the dashboard, on the **Alerts** page or in the Ready Android app (version 1.43 or later), is now read everywhere: in every browser and on every phone connected to this Ready. Before, each browser and phone kept its own list. Alerts you had already marked show as unread once more.
+- A phone no longer notifies of an alert that someone already marked as read. It is news again for everyone if it gets worse, or ends and comes back.
+
 ## 1.55.0
 
-- **Read alerts are shared.** An alert marked as read, on the dashboard, in **Field tools → Weather & alerts** or in the Ready Android app (version 1.43 or later), is now read everywhere: in every browser and on every phone connected to this Ready. Before, each browser and phone kept its own list. Alerts you marked in 1.54.0 show as unread once more.
-- A phone no longer notifies of an alert that someone already marked as read. It is news again for everyone if it gets worse, or ends and comes back.
+- **Alerts have their own page.** Open **Alerts** in the menu, right under Dashboard, as in the Android app (on a phone: **More → Alerts**). It shows official weather and emergency alerts in full, your home sensor alerts, and the current reading of each linked sensor, barometer trend included.
+- The menu shows how many alerts you have not read yet. On a phone, a red dot on **More** tells you there are some, and the **More** page now also shows how many tasks are overdue and supplies expired.
+- **Check now** asks the weather service and your sensors right away, and you can choose the weather service on the page itself.
+- Alerts stay at the top of the dashboard; tapping one opens the new page. In **Field tools**, the **Weather & alerts** tab is now **Heat & cold** and keeps the heat index and wind chill calculators.
 
 ## 1.54.0
 
