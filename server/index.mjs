@@ -21,6 +21,7 @@ import * as library from './library.mjs';
 import * as preview from './library-preview.mjs';
 import * as ha from './ha.mjs';
 import * as officialAlerts from './official-alerts.mjs';
+import * as alertReads from './alertreads.mjs';
 import { alertKey } from '../shared/alertread.mjs';
 import { exportChirp, importChirp } from './chirp.mjs';
 import { geocode } from './geocode.mjs';
@@ -140,7 +141,7 @@ app.post('/api/c/:collection/bulk', wrap((req) => {
 app.get('/api/settings', (req, res) => res.json(crud.getSettings()));
 app.patch('/api/settings', wrap((req) => crud.setSettings(req.body, userCtx(req))));
 
-app.get('/api/dashboard', wrap(() => ({ readiness: readiness(), alerts: alerts(), scenarios: scenarioReadiness(), shortfalls: shortfalls() })));
+app.get('/api/dashboard', wrap(() => ({ readiness: readiness(), alerts: alertReads.withReads(alerts()), scenarios: scenarioReadiness(), shortfalls: shortfalls() })));
 app.get('/api/needs', wrap((req) => computeNeeds(req.query.days, { extraSolarW: Number(req.query.extra_solar_w) || 0 })));
 app.get('/api/shortfalls', wrap(() => shortfalls()));
 app.post('/api/shopping/from-shortfalls', wrap((req) => { const ctx = userCtx(req); return { ...addShortfallsToShopping(ctx, req.body?.names), batch: ctx.batch }; }));
@@ -597,8 +598,9 @@ app.get('/api/ha/location', wrap((req, res) => {
 app.put('/api/ha/connection', wrap((req) => ha.connect(req.body || {})));
 app.delete('/api/ha/connection', wrap(() => ha.disconnect()));
 app.put('/api/ha/links', wrap((req) => { const ctx = userCtx(req); return { links: ha.saveLinks(req.body?.links, ctx), batch: ctx.batch }; }));
-app.get('/api/official-alerts', wrap(() => officialAlerts.status()));
-app.post('/api/official-alerts/refresh', wrap(async () => { await officialAlerts.refresh(); return officialAlerts.status(); }));
+app.get('/api/official-alerts', wrap(() => alertReads.officialStatus()));
+app.post('/api/official-alerts/refresh', wrap(async () => { await officialAlerts.refresh(); return alertReads.officialStatus(); }));
+app.post('/api/alerts/read', wrap((req) => { alertReads.mark(req.body?.key, req.body?.read); return { read: alertReads.readKeys() }; }));
 app.post('/api/ha/poll', wrap(async () => { await ha.poll(); return ha.status(); }));
 
 // ---------------- live sync (SSE) ----------------
@@ -615,17 +617,17 @@ app.get('/api/events', (req, res) => {
 });
 
 /**
- * For the Android app: says when an official or sensor alert starts or ends, and little else, so that a phone can stay
+ * For the Android app: says when an official or sensor alert starts, ends or is marked as read, and little else, so that a phone can stay
  * connected all day. `rev` stays the same while only the figures change.
  */
 const alertsRev = () => createHash('sha256').update([...officialAlerts.officialAlerts(), ...ha.haAlerts()].filter((a) => a.level !== 'info')
-  .map(alertKey).sort().join('\n')).digest('hex').slice(0, 16);
+  .map(alertKey).concat(alertReads.readKeys().map((k) => `read ${k}`)).sort().join('\n')).digest('hex').slice(0, 16);
 app.get('/api/alerts/stream', (req, res) => {
   res.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-cache, no-transform', Connection: 'keep-alive', 'X-Accel-Buffering': 'no' });
   let sent = '';
   const tell = () => { const rev = alertsRev(); if (rev !== sent) { sent = rev; res.write(`event: alerts\ndata: ${JSON.stringify({ rev })}\n\n`); } };
   tell();
-  const onChange = (e) => { if (e.collections?.some((c) => c === 'ha' || c === 'official_alerts' || c === 'settings')) tell(); };
+  const onChange = (e) => { if (e.collections?.some((c) => c === 'ha' || c === 'official_alerts' || c === 'alert_reads' || c === 'settings')) tell(); };
   crud.bus.on('change', onChange);
   // Also catches alerts that end with time.
   const ping = setInterval(() => { tell(); res.write(': alive\n\n'); }, 55000);
@@ -790,6 +792,7 @@ if (process.env.DIRECT_ACCESS === '0') {
   if (!loop && !PASSCODE) console.warn('  ⚠  Listening on the network without APP_PASSCODE. Anyone on your network can read your plan and use your DeepSeek credits.\n');
 }));
 if (process.env.GDRIVE_SYNC !== '0') gdrive.startScheduler();
+alertReads.watch();
 if (process.env.HA_SYNC !== '0') ha.startPolling();
 if (process.env.ALERTS_SYNC !== '0') officialAlerts.startPolling();
 if (process.env.DEEPSEEK_PLATFORM_ORIGIN) console.log(`  DeepSeek platform: ${ds.config.platformOrigin} · API: ${ds.config.apiOrigin}\n`);

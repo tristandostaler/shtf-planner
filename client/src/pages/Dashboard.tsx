@@ -7,8 +7,7 @@ import { AREAS } from '../lib/areas';
 import { fmtVolume, fmtNum, fmtMoney, pct, scoreColor, scoreBar } from '../lib/format';
 import { askAssistant, usePageContext } from '../App';
 import { useEffect, useState } from 'react';
-import { forgetEnded, markRead, useReadAlerts } from '../lib/readAlerts';
-import { alertKey, officialKey } from '../../../shared/alertread.mjs';
+import { markRead } from '../lib/readAlerts';
 import * as C from '../../../shared/calculators.mjs';
 import { NextCheckin } from './Comms';
 import { CrisisLog } from '../components/CrisisLog';
@@ -57,8 +56,6 @@ const LEVELS = ['danger', 'warn', 'info'];
 const byLevel = (a: any, b: any) => LEVELS.indexOf(a.level) - LEVELS.indexOf(b.level);
 /** Official alerts, and those of Home Assistant sensors (server/ha.mjs). */
 const isLive = (a: any) => LIVE_TYPES.includes(a.type) || String(a.type).startsWith('ha-');
-/** Trouble getting the alerts is not an alert: it stays visible until it is solved. */
-const canRead = (a: any) => a.type !== 'official-error' && a.type !== 'ha';
 const LIVE_TYPES = ['official', 'official-error', 'ha', 'grid-out', 'grid-back', 'pressure-drop'];
 
 /** What is happening now: official weather and emergency alerts, and home sensors. Says so when there is nothing.
@@ -66,22 +63,14 @@ const LIVE_TYPES = ['official', 'official-error', 'ha', 'grid-out', 'grid-back',
 function LiveAlerts({ alerts }: { alerts: any[] }) {
   const s = useSettings();
   const on = s.official_alerts && s.official_alerts !== 'off';
-  const readKeys = useReadAlerts();
   const [showRead, setShowRead] = useState(false);
-  const isRead = (a: any) => canRead(a) && readKeys.includes(alertKey(a));
   const all = [...alerts].sort(byLevel);
-  const list = all.filter((a) => !isRead(a)), read = all.filter(isRead);
-  const sensorKeys = alerts.filter((a) => a.type !== 'official').map(alertKey).join('\n');
-  useEffect(() => { forgetEnded(sensorKeys.split('\n'), false); }, [sensorKeys]);
+  const list = all.filter((a) => !a.read), read = all.filter((a) => a.read);
   // When the service last answered: "no alerts" is only said once it has.
   const [checked, setChecked] = useState<string | null>(null);
   useEffect(() => {
     if (!on) return;
-    const ask = () => api('/official-alerts').then((x: any) => {
-      setChecked(x.at);
-      // A server that has just started has not asked the weather service yet.
-      if (x.at) forgetEnded(x.items.map(officialKey), true);
-    }).catch(() => {});
+    const ask = () => api('/official-alerts').then((x: any) => setChecked(x.at)).catch(() => {});
     ask();
     const t = setInterval(ask, 60000);
     return () => clearInterval(t);
@@ -95,14 +84,14 @@ function LiveAlerts({ alerts }: { alerts: any[] }) {
     </button>
   );
   const row = (a: any, wasRead: boolean) => (
-    <div key={alertKey(a)} className="row" style={{ gap: 4 }}>
+    <div key={a.key || a.text} className="row" style={{ gap: 4 }}>
       <Link className="alert-row grow" to={a.to || '/tools?t=weather'} style={wasRead ? { opacity: 0.65 } : undefined}>
         <LevelIcon level={a.level} />
         <div className="grow"><div className="strong small first-cap">{a.text}</div>{a.detail && <div className="tiny muted">{a.detail}</div>}</div>
         <ChevronRight size={16} />
       </Link>
-      {wasRead ? <button type="button" className="btn ghost sm" onClick={() => markRead(alertKey(a), false)}>Mark as unread</button>
-        : canRead(a) && <button type="button" className="icon-btn" title="Mark as read" aria-label={`Mark as read: ${a.text}`} onClick={() => markRead(alertKey(a), true)}><Check size={18} /></button>}
+      {wasRead ? <button type="button" className="btn ghost sm" onClick={() => markRead(a.key, false)}>Mark as unread</button>
+        : a.key && <button type="button" className="icon-btn" title="Mark as read" aria-label={`Mark as read: ${a.text}`} onClick={() => markRead(a.key, true)}><Check size={18} /></button>}
     </div>
   );
   if (!list.length && read.length) return (

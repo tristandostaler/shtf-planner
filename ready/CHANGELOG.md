@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.55.0
+
+- **Read alerts are shared.** An alert marked as read, on the dashboard, in **Field tools → Weather & alerts** or in the Ready Android app (version 1.43 or later), is now read everywhere: in every browser and on every phone connected to this Ready. Before, each browser and phone kept its own list. Alerts you marked in 1.54.0 show as unread once more.
+- A phone no longer notifies of an alert that someone already marked as read. It is news again for everyone if it gets worse, or ends and comes back.
+
 ## 1.54.0
 
 - **Mark alerts as read.** Tap ✓ next to a weather, emergency or home sensor alert on the dashboard, or **Mark as read** in **Field tools → Weather & alerts**. It then shrinks to one quiet line on the dashboard; tap that line to see it again or to mark it as unread.

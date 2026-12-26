@@ -6,8 +6,7 @@ import { useSettings, useDashboard, useRows, saveSettings, useHa } from '../lib/
 import { api, BASE } from '../lib/api';
 import { PageHead, Seg, Switch, toast, toastError, Empty, Masonry } from '../components/ui';
 import { RecordForm } from '../components/RecordForm';
-import { markRead, useReadAlerts } from '../lib/readAlerts';
-import { officialKey } from '../../../shared/alertread.mjs';
+import { markRead } from '../lib/readAlerts';
 import { fmtNum } from '../lib/format';
 import { REFERENCE, refHtml } from '../lib/reference';
 import { askAssistant, usePageContext } from '../App';
@@ -523,7 +522,6 @@ function OfficialAlerts() {
   const dash = useDashboard();
   const [st, setSt] = useState<any>(null);
   const [open, setOpen] = useState<string | null>(null);
-  const readKeys = useReadAlerts();
   useEffect(() => { api('/official-alerts').then(setSt).catch(() => {}); }, [dash]);
   const baros = (ha?.links || []).filter((l: any) => l.kind === 'pressure');
   const on = s.official_alerts && s.official_alerts !== 'off';
@@ -535,12 +533,12 @@ function OfficialAlerts() {
       {!on && <p className="small muted">Turn on alerts from the National Weather Service (US) or Environment Canada for your home location in <Link to="/settings#alerts" style={{ color: 'var(--accent)' }}>Settings</Link>. They then show here and on the dashboard.</p>}
       {on && st?.error && <p className="small" style={{ color: 'var(--yellow)' }}>{st.error}</p>}
       {on && st && !st.error && st.items.length === 0 && <p className="small muted">No alerts for your home location right now.</p>}
-      {on && [...(st?.items || [])].map((a: any) => ({ ...a, read: readKeys.includes(officialKey(a)) })).sort((a, b) => Number(a.read) - Number(b.read)).map((a: any) => (
+      {on && [...(st?.items || [])].sort((a: any, b: any) => Number(a.read) - Number(b.read)).map((a: any) => (
         <div key={a.id} className="card tight col" style={{ gap: 6, boxShadow: 'none', background: 'var(--surface-2)', opacity: a.read ? 0.7 : undefined, borderColor: a.read ? undefined : a.level === 'danger' ? 'var(--red)' : a.level === 'warn' ? 'var(--yellow)' : undefined, cursor: 'pointer' }} onClick={() => setOpen(open === a.id ? null : a.id)}>
           <div className="row wrap"><b className="grow" style={{ textTransform: 'capitalize' }}>{a.event}</b>{a.ends && <span className="tiny muted">until {when(a.ends)}</span>}</div>
           {a.area && <div className="tiny muted">{a.area}</div>}
           {open === a.id ? <div className="small" style={{ whiteSpace: 'pre-wrap' }}>{a.text || a.headline}<div className="tiny muted mt-8">Source: {a.url}</div></div> : <div className="tiny muted">Tap for details</div>}
-          <div><button type="button" className="btn ghost sm" onClick={(e) => { e.stopPropagation(); markRead(officialKey(a), !a.read); }}>{a.read ? 'Mark as unread' : 'Mark as read'}</button></div>
+          <div><button type="button" className="btn ghost sm" onClick={(e) => { e.stopPropagation(); markRead(a.key, !a.read); }}>{a.read ? 'Mark as unread' : 'Mark as read'}</button></div>
         </div>
       ))}
       {baros.length > 0 && <div className="col" style={{ gap: 4 }}>
