@@ -522,7 +522,7 @@ function HomeLocationCard() {
         <select id="s-official" className="select" value={s.official_alerts || 'off'} onChange={(e) => save({ official_alerts: e.target.value }, 'Official alerts')}>
           <option value="off">Off</option><option value="us">United States: National Weather Service</option><option value="ca">Canada: Environment Canada</option>
         </select>
-        <span className="hint">Checked every 10 minutes while the server is online, and shown on the dashboard and in Field tools → Weather & alerts. Your home location, rounded to about 1 km, is sent to that service.{s.official_alerts && s.official_alerts !== 'off' && s.home_lat == null ? ' Set your home location above first.' : ''}</span>
+        <span className="hint">Checked every 10 minutes while the server is online, and shown on the dashboard and on the Alerts page. Your home location, rounded to about 1 km, is sent to that service.{s.official_alerts && s.official_alerts !== 'off' && s.home_lat == null ? ' Set your home location above first.' : ''}</span>
       </div>
     </div>
   );

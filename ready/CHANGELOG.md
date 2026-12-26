@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.55.0
+
+- **Alerts have their own page.** Open **Alerts** in the menu, right under Dashboard, as in the Android app (on a phone: **More → Alerts**). It shows official weather and emergency alerts in full, your home sensor alerts, and the current reading of each linked sensor, barometer trend included.
+- The menu shows how many alerts you have not read yet. On a phone, a red dot on **More** tells you there are some, and the **More** page now also shows how many tasks are overdue and supplies expired.
+- **Check now** asks the weather service and your sensors right away, and you can choose the weather service on the page itself.
+- Alerts stay at the top of the dashboard; tapping one opens the new page. In **Field tools**, the **Weather & alerts** tab is now **Heat & cold** and keeps the heat index and wind chill calculators.
+
 ## 1.54.0
 
 - **Mark alerts as read.** Tap ✓ next to a weather, emergency or home sensor alert on the dashboard, or **Mark as read** in **Field tools → Weather & alerts**. It then shrinks to one quiet line on the dashboard; tap that line to see it again or to mark it as unread.

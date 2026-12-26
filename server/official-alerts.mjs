@@ -127,7 +127,7 @@ export function status() {
 export function officialAlerts() {
   const now = Date.now();
   const out = state.items.filter((a) => !a.ends || Date.parse(a.ends) > now).map((a) => ({
-    level: a.level, type: 'official', to: '/tools?t=weather',
+    level: a.level, type: 'official', to: '/alerts',
     text: officialText(a),
     detail: a.ends ? `Official alert until ${new Date(a.ends).toLocaleString([], { weekday: 'short', hour: '2-digit', minute: '2-digit' })}` : 'Official alert',
   }));

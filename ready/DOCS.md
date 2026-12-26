@@ -69,7 +69,7 @@ Add MBTiles or PMTiles files, or a map PDF, on **Offline maps** (menu → Plan).
 On **Settings → Home Assistant sensors**, link sensors to the plan. Ready reads them through Home Assistant's API (the app asks for API access, so there is nothing to set up) about once a minute:
 
 - **Power station charge** (a battery % sensor) keeps that station's charge up to date.
-- **Temperature** or **level** sensors (freezer, fridge, water tank, propane) raise an alert on the dashboard when they go outside the range you set.
+- **Temperature** or **level** sensors (freezer, fridge, water tank, propane) raise an alert on the dashboard and the **Alerts** page when they go outside the range you set.
 - **Alarm** (an on/off sensor: water leak, smoke, CO, gas, a door) raises an urgent alert when it turns on. It is read every 10 seconds.
 - **Air pressure** (a barometer) warns when the pressure falls fast, a sign that a storm is coming. Ready reads the last 3 hours from Home Assistant's history, so the trend is there right after a restart.
 - **Grid power** (an on/off or voltage sensor) alerts you to an outage and can turn on crisis mode for a scenario after the number of minutes you choose. Pick a sensor that keeps working during an outage (on a UPS or battery). It is read every 10 seconds.
@@ -90,7 +90,7 @@ Ready runs on your Home Assistant, so it is unreachable when Home Assistant is o
 
 ## Official alerts
 
-In **Settings → Home location**, choose the US National Weather Service or Environment Canada to get official weather and emergency alerts for your home every 10 minutes. They show at the top of the dashboard, with those of your Home Assistant sensors, and in full in **Field tools → Weather & alerts**. **Mark as read** makes one step back, in that browser, until it changes or comes back. Ready sends only your home location, rounded to about 1 km, to that service. The Ready Android app (version 1.38 or later) can also follow the alerts for where the phone is.
+On the **Alerts** page (menu → Overview) or in **Settings → Home location**, choose the US National Weather Service or Environment Canada to get official weather and emergency alerts for your home every 10 minutes. They show at the top of the dashboard, with those of your Home Assistant sensors, and in full on the **Alerts** page, next to the current reading of each sensor. **Mark as read** makes one step back, in that browser, until it changes or comes back. Ready sends only your home location, rounded to about 1 km, to that service. The Ready Android app (version 1.38 or later) can also follow the alerts for where the phone is.
 
 ## Document vault and Google Drive
 

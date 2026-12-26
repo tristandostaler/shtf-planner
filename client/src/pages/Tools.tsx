@@ -2,12 +2,10 @@ import { ReactNode, useEffect, useMemo, useState } from 'react';
 import { useSearchParams, Link } from 'react-router-dom';
 import { Calculator, Droplets, ArrowLeftRight, Zap, Wheat, Radio, Compass, Sun, Thermometer, CloudRain, Car, BookOpen, LocateFixed, Plus, Sparkles, Printer, AlertTriangle, Pencil } from 'lucide-react';
 import * as C from '../../../shared/calculators.mjs';
-import { useSettings, useDashboard, useRows, saveSettings, useHa } from '../lib/store';
+import { useSettings, useDashboard, useRows, saveSettings } from '../lib/store';
 import { api, BASE } from '../lib/api';
 import { PageHead, Seg, Switch, toast, toastError, Empty, Masonry } from '../components/ui';
 import { RecordForm } from '../components/RecordForm';
-import { markRead, useReadAlerts } from '../lib/readAlerts';
-import { officialKey } from '../../../shared/alertread.mjs';
 import { fmtNum } from '../lib/format';
 import { REFERENCE, refHtml } from '../lib/reference';
 import { askAssistant, usePageContext } from '../App';
@@ -20,7 +18,7 @@ const TABS = [
   { k: 'antenna', label: 'Antenna', icon: Radio },
   { k: 'coords', label: 'Coordinates', icon: Compass },
   { k: 'sun', label: 'Sun & moon', icon: Sun },
-  { k: 'weather', label: 'Weather & alerts', icon: Thermometer },
+  { k: 'weather', label: 'Heat & cold', icon: Thermometer },
   { k: 'rain', label: 'Rainwater', icon: CloudRain },
   { k: 'range', label: 'Bug-out range', icon: Car },
   { k: 'reference', label: 'Reference', icon: BookOpen },
@@ -497,7 +495,7 @@ function WeatherTool() {
   const tone: Record<string, string> = { low: 'var(--green)', caution: 'var(--yellow)', 'extreme caution': 'var(--accent)', danger: 'var(--red)', 'extreme danger': 'var(--red)' };
   return (
     <div className="col" style={{ gap: 16 }}>
-    <OfficialAlerts />
+    <p className="small muted">Weather and emergency alerts, and the barometer, are now on the <Link to="/alerts" style={{ color: 'var(--accent)' }}>Alerts</Link> page.</p>
     <Masonry className="c2">
       <div className="card col" style={{ gap: 12 }}>
         <h2>Heat index (feels like)</h2>
@@ -513,43 +511,6 @@ function WeatherTool() {
           <div className="small">{wc.advice}</div></>}
       </div>
     </Masonry>
-    </div>
-  );
-}
-
-function OfficialAlerts() {
-  const s = useSettings();
-  const ha = useHa();
-  const dash = useDashboard();
-  const [st, setSt] = useState<any>(null);
-  const [open, setOpen] = useState<string | null>(null);
-  const readKeys = useReadAlerts();
-  useEffect(() => { api('/official-alerts').then(setSt).catch(() => {}); }, [dash]);
-  const baros = (ha?.links || []).filter((l: any) => l.kind === 'pressure');
-  const on = s.official_alerts && s.official_alerts !== 'off';
-  const when = (iso?: string) => (iso ? new Date(iso).toLocaleString([], { weekday: 'short', month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' }) : '');
-  return (
-    <div className="card col" style={{ gap: 12 }}>
-      <div className="row wrap"><h2 className="grow"><AlertTriangle size={18} style={{ verticalAlign: -3 }} /> Official alerts</h2>
-        {on && st?.at && <span className="tiny muted">{st.sources?.[st.source]} · checked {new Date(st.at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</span>}</div>
-      {!on && <p className="small muted">Turn on alerts from the National Weather Service (US) or Environment Canada for your home location in <Link to="/settings#alerts" style={{ color: 'var(--accent)' }}>Settings</Link>. They then show here and on the dashboard.</p>}
-      {on && st?.error && <p className="small" style={{ color: 'var(--yellow)' }}>{st.error}</p>}
-      {on && st && !st.error && st.items.length === 0 && <p className="small muted">No alerts for your home location right now.</p>}
-      {on && [...(st?.items || [])].map((a: any) => ({ ...a, read: readKeys.includes(officialKey(a)) })).sort((a, b) => Number(a.read) - Number(b.read)).map((a: any) => (
-        <div key={a.id} className="card tight col" style={{ gap: 6, boxShadow: 'none', background: 'var(--surface-2)', opacity: a.read ? 0.7 : undefined, borderColor: a.read ? undefined : a.level === 'danger' ? 'var(--red)' : a.level === 'warn' ? 'var(--yellow)' : undefined, cursor: 'pointer' }} onClick={() => setOpen(open === a.id ? null : a.id)}>
-          <div className="row wrap"><b className="grow" style={{ textTransform: 'capitalize' }}>{a.event}</b>{a.ends && <span className="tiny muted">until {when(a.ends)}</span>}</div>
-          {a.area && <div className="tiny muted">{a.area}</div>}
-          {open === a.id ? <div className="small" style={{ whiteSpace: 'pre-wrap' }}>{a.text || a.headline}<div className="tiny muted mt-8">Source: {a.url}</div></div> : <div className="tiny muted">Tap for details</div>}
-          <div><button type="button" className="btn ghost sm" onClick={(e) => { e.stopPropagation(); markRead(officialKey(a), !a.read); }}>{a.read ? 'Mark as unread' : 'Mark as read'}</button></div>
-        </div>
-      ))}
-      {baros.length > 0 && <div className="col" style={{ gap: 4 }}>
-        <h3>Barometer</h3>
-        {baros.map((l: any) => { const tr = l.reading?.trend; return (
-          <div key={l.id} className="small">{l.label || l.reading?.name || l.entity_id}: <b>{l.reading?.value != null ? `${Math.round(l.reading.value * 10) / 10} ${l.reading.unit || ''}` : '—'}</b>
-            {tr ? <> · {tr.change > 0 ? 'rising' : tr.change < 0 ? 'falling' : 'steady'} {Math.abs(tr.change)} hPa in {tr.hours} h{tr.change <= -(l.drop ?? 4) ? <b style={{ color: 'var(--red)' }}> · storm likely</b> : ''}</> : <span className="muted"> · trend after 1.5 h of readings</span>}</div>); })}
-        <p className="tiny muted">A fall of 3–4 hPa in 3 hours often means wind and rain within a day; 6 hPa or more, a strong storm.</p>
-      </div>}
     </div>
   );
 }

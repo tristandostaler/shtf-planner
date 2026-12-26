@@ -268,23 +268,23 @@ export function haAlerts() {
     if (!r) continue;
     if (l.kind === 'grid') {
       const g = grid[l.id];
-      if (g?.since) out.push({ level: 'danger', type: 'grid-out', to: '/settings#home-assistant', text: `Grid power is out (since ${hm(g.since)})` });
-      else if (g?.restoredAt && Date.now() - g.restoredAt < 6 * 3600000) out.push({ level: 'info', type: 'grid-back', to: '/settings#home-assistant', text: `Grid power came back at ${hm(g.restoredAt)}` });
+      if (g?.since) out.push({ level: 'danger', type: 'grid-out', to: '/alerts', text: `Grid power is out (since ${hm(g.since)})` });
+      else if (g?.restoredAt && Date.now() - g.restoredAt < 6 * 3600000) out.push({ level: 'info', type: 'grid-back', to: '/alerts', text: `Grid power came back at ${hm(g.restoredAt)}` });
       continue;
     }
     if (l.kind === 'pressure') {
       const tr = r.trend;
-      if (tr && tr.change <= -(l.drop ?? 4)) out.push({ level: tr.change <= -2 * (l.drop ?? 4) ? 'danger' : 'warn', type: 'pressure-drop', to: '/tools?t=weather', text: `${name} fell ${Math.abs(tr.change)} hPa in ${tr.hours} h: stormy weather or strong wind is likely soon. Check the forecast, charge radios and phones, and secure loose items` });
+      if (tr && tr.change <= -(l.drop ?? 4)) out.push({ level: tr.change <= -2 * (l.drop ?? 4) ? 'danger' : 'warn', type: 'pressure-drop', to: '/alerts', text: `${name} fell ${Math.abs(tr.change)} hPa in ${tr.hours} h: stormy weather or strong wind is likely soon. Check the forecast, charge radios and phones, and secure loose items` });
       continue;
     }
     if (!r.ok) { out.push({ level: 'info', type: 'ha-sensor', to: '/settings#home-assistant', text: `${name}: sensor ${r.error ? r.error.toLowerCase() : 'unavailable'}` }); continue; }
     if (l.kind === 'alarm') {
-      if (inStates(l.alarm_states || 'on', r.state)) out.push({ level: 'danger', type: 'ha-alarm', to: '/settings#home-assistant', text: `${DETECTED[r.device_class] || 'Alarm'}: ${name}` });
+      if (inStates(l.alarm_states || 'on', r.state)) out.push({ level: 'danger', type: 'ha-alarm', to: '/alerts', text: `${DETECTED[r.device_class] || 'Alarm'}: ${name}` });
       continue;
     }
     if (r.value == null) continue;
-    if (l.max != null && r.value > l.max) out.push({ level: l.kind === 'temperature' ? 'danger' : 'warn', type: 'ha-high', to: '/settings#home-assistant', text: `${name} is at ${fmt(r)} (above ${l.max})${l.kind === 'temperature' ? ': check it and eat or cook what is thawing first' : ''}` });
-    if (l.min != null && r.value < l.min) out.push({ level: 'warn', type: 'ha-low', to: '/settings#home-assistant', text: `${name} is at ${fmt(r)} (below ${l.min})` });
+    if (l.max != null && r.value > l.max) out.push({ level: l.kind === 'temperature' ? 'danger' : 'warn', type: 'ha-high', to: '/alerts', text: `${name} is at ${fmt(r)} (above ${l.max})${l.kind === 'temperature' ? ': check it and eat or cook what is thawing first' : ''}` });
+    if (l.min != null && r.value < l.min) out.push({ level: 'warn', type: 'ha-low', to: '/alerts', text: `${name} is at ${fmt(r)} (below ${l.min})` });
   }
   return out;
 }

@@ -453,6 +453,8 @@ p { margin: 0; }
     padding: 6px 6px calc(6px + var(--safe-b));
   }
   .tabbar a, .tabbar button { display: flex; flex-direction: column; align-items: center; gap: 2px; font-size: 11px; font-weight: 600; color: var(--muted); padding: 6px 0; border: 0; background: none; border-radius: 10px; cursor: pointer; }
+  .tabbar .tab-icon { position: relative; display: flex; }
+  .tabbar .tab-icon .dot { position: absolute; top: -2px; right: -5px; width: 9px; height: 9px; border-radius: 99px; background: var(--red); }
   .tabbar .active { color: var(--accent); }
   .tabbar .ai-tab { color: var(--accent); }
   .tabbar .ai-tab .bubble { width: 42px; height: 30px; border-radius: 99px; display: grid; place-items: center; background: linear-gradient(135deg, var(--accent), #e0661a); color: #1a1203; }
