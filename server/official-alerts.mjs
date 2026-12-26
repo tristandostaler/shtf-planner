@@ -33,7 +33,10 @@ export function pointInGeometry(geom, lon, lat) {
   return true;
 }
 
+// 'info' alerts only show; the others also notify on phones. Advisories do, even those rated minor.
 const LEVEL = { Extreme: 'danger', Severe: 'danger', Moderate: 'warn', Minor: 'info', Unknown: 'info' };
+
+const nwsLevel = (p) => { const l = LEVEL[p.severity] || 'info'; return l === 'info' && /\badvisory$/i.test(p.event || '') ? 'warn' : l; };
 
 /** api.weather.gov /alerts/active?point= GeoJSON → alert items. */
 export function parseNws(json, now = Date.now()) {
@@ -43,7 +46,7 @@ export function parseNws(json, now = Date.now()) {
   }).map((p) => ({
     id: p.id || p['@id'] || `${p.event}-${p.sent}`,
     event: p.event || 'Alert', headline: p.headline || null, area: p.areaDesc || null,
-    severity: p.severity || 'Unknown', level: LEVEL[p.severity] || 'info',
+    severity: p.severity || 'Unknown', level: nwsLevel(p),
     starts: p.onset || p.effective || null, ends: p.ends || p.expires || null,
     text: [p.description, p.instruction].filter(Boolean).join('\n\n').slice(0, 4000) || null,
     url: SOURCES.us.page,
@@ -68,7 +71,7 @@ export function parseEccc(json, { lat, lon }, now = Date.now()) {
       id: `${p.alert_code}-${p.feature_id}-${p.publication_datetime}`,
       event: short ? `${short} ${type}`.trim() : (p.alert_name_en || 'Alert'),
       headline: p.alert_name_en || null, area: p.feature_name_en || null,
-      severity: type || 'alert', level: type === 'warning' ? 'danger' : type === 'watch' ? 'warn' : 'info',
+      severity: type || 'alert', level: type === 'warning' ? 'danger' : type === 'watch' || type === 'advisory' ? 'warn' : 'info',
       starts: p.validity_datetime || null, ends: p.event_end_datetime || p.expiration_datetime || null,
       text: String(p.alert_text_en || '').slice(0, 4000) || null,
       url: SOURCES.ca.page,

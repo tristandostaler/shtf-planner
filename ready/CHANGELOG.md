@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.53.0
+
+- **Advisories now notify too.** Weather advisories, such as blowing snow or frost, are shown in yellow and sent to phones with the Ready Android app, like watches and warnings. Before, Canadian advisories and minor US ones only showed on the dashboard. Statements still only show.
+
 ## 1.52.0
 
 - **Alerts are at the top of the dashboard.** Official weather and emergency alerts and Home Assistant sensor alerts now have their own card, the most serious first. Before, they were at the end of **Needs attention**, where a long list could hide them.
