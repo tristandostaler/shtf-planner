@@ -45,10 +45,11 @@ export function zstdFrameSize(read) {
 }
 
 export class Zim {
-  constructor(path) {
-    this.fd = openSync(path, 'r');
+  /** `from`: the path of a file, or { size, read(offset, length) } for one that is elsewhere (library-preview.mjs). */
+  constructor(from) {
+    if (typeof from === 'string') this.fd = openSync(from, 'r'); else this.source = from;
     try {
-      this.size = fstatSync(this.fd).size;
+      this.size = this.source ? this.source.size : fstatSync(this.fd).size;
       const h = this.read(0, 80);
       if (h.length < 80 || !isZim(h)) throw err('That is not a ZIM file');
       this.major = h.readUInt16LE(4);
@@ -71,7 +72,7 @@ export class Zim {
       this.cache = new Map(); // cluster -> Buffer (decompressed, offsets included)
       this.cached = 0;
       // Since 2021 pages live in C; before, in A.
-      const c = this.lowerBound('C', '');
+      const c = this.count && this.entry(0).ns === 'C' ? 0 : this.lowerBound('C', '');
       this.modern = c < this.count && this.entry(c).ns === 'C' && this.find('X', 'listing/titleOrdered/v1') !== null;
       if (!this.modern) this.modern = c < this.count && this.entry(c).ns === 'C' && this.find('M', 'Title') !== null && this.lowerBound('A', '') === this.lowerBound('B', '');
       this.ns = this.modern ? 'C' : 'A';
@@ -82,6 +83,7 @@ export class Zim {
 
   read(offset, length) {
     const n = Math.max(0, Math.min(length, this.size - offset));
+    if (this.source) return this.source.read(offset, n);
     const b = Buffer.allocUnsafe(n);
     let got = 0;
     while (got < n) {
@@ -111,12 +113,20 @@ export class Zim {
   /** First entry at or after namespace + path. */
   lowerBound(ns, path) {
     const key = Buffer.from(path);
+    const before = (i) => { const e = this.entry(i); return (e.ns < ns ? -1 : e.ns > ns ? 1 : Buffer.compare(e.rawPath, key)) < 0; };
     let lo = 0, hi = this.count;
+    // Details and lists are a handful of entries at the very end: looking from there reads one place instead of twenty,
+    // which matters when the archive is on a web site.
+    if (ns === 'M' || ns === 'W' || ns === 'X') {
+      for (let step = 1; hi > 0; step *= 2) {
+        const i = Math.max(0, hi - step);
+        if (before(i)) { lo = i + 1; break; }
+        hi = i;
+      }
+    }
     while (lo < hi) {
       const mid = (lo + hi) >>> 1;
-      const e = this.entry(mid);
-      const cmp = e.ns < ns ? -1 : e.ns > ns ? 1 : Buffer.compare(e.rawPath, key);
-      if (cmp < 0) lo = mid + 1; else hi = mid;
+      if (before(mid)) lo = mid + 1; else hi = mid;
     }
     return lo;
   }
@@ -166,7 +176,7 @@ export class Zim {
       out = zlib.zstdDecompressSync(this.read(c.at, len), { maxOutputLength: MAX_CLUSTER });
     } else if (c.comp === 2) {
       // Old zlib clusters: zlib stops by itself at the end of its stream.
-      out = zlib.inflateSync(this.read(c.at, CHUNK), { maxOutputLength: MAX_CLUSTER });
+      out = zlib.inflateSync(this.read(c.at, this.source ? CHUNK / 16 : CHUNK), { maxOutputLength: MAX_CLUSTER });
     } else throw err(unsupported(c.comp));
     this.cache.set(n, out);
     this.cached += out.length;
@@ -203,7 +213,7 @@ export class Zim {
   meta(name) {
     const e = this.find('M', name);
     if (!e) return null;
-    try { return this.content(this.resolve(e), 1024 * 1024).toString('utf8').trim() || null; } catch { return null; }
+    try { return this.content(this.resolve(e), 1024 * 1024).toString('utf8').trim() || null; } catch (x) { if (x.pending) throw x; return null; }
   }
 
   /** The page an archive opens on. */
@@ -295,8 +305,7 @@ export class Zim {
    */
   documents() {
     if (this._docs !== undefined) return this._docs;
-    this._docs = null;
-    if (!this.modern || this.titles().n > 10) return null;
+    if (!this.modern || this.titles().n > 10) return (this._docs = null);
     const list = [];
     const add = (e, title, about = '', author = '') => { const r = e && this.resolve(e); if (r) list.push({ title, about, author, path: `${r.ns}/${r.path}`, mime: r.mime }); };
     // Collections made with Kiwix's nautilus keep their list in database.js.
@@ -324,12 +333,12 @@ export class Zim {
   }
 
   /** Throws when the archive's pages use a compression Ready does not read. */
-  checkReadable() {
+  checkReadable(samples = 8) {
     const seen = new Set();
     const look = (e) => { const r = e && this.resolve(e); if (r && !seen.has(r.cluster)) { seen.add(r.cluster); const c = this.clusterInfo(r.cluster); if (![0, 1, 2, 5].includes(c.comp)) throw err(unsupported(c.comp)); } };
     look(this.main());
     const t = this.titles();
-    for (let k = 0; k < 8 && t.n; k++) look(t.at(Math.floor((k * (t.n - 1)) / 7)));
+    for (let k = 0; k < samples && t.n; k++) look(t.at(Math.floor((k * (t.n - 1)) / 7)));
     if (!seen.size) throw err('This ZIM file has no pages');
   }
 }

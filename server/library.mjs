@@ -25,7 +25,7 @@ export const LIBRARY_DIR = join(DATA_DIR, 'library');
 export const MAX_BYTES = Math.max(1, Number(process.env.LIBRARY_MAX_FILE_MB) || 200 * 1024) * 1024 * 1024;
 const CATALOG = (process.env.LIBRARY_CATALOG_URL || 'https://opds.library.kiwix.org').replace(/\/+$/, '');
 /** An address on the home network the owner lets downloads come from (their own mirror), set only in the environment. */
-const LOCAL_SOURCE = process.env.LIBRARY_LOCAL_SOURCE || undefined;
+export const LOCAL_SOURCE = process.env.LIBRARY_LOCAL_SOURCE || undefined;
 const AUTO_INDEX_PAGES = Number(process.env.LIBRARY_AUTO_INDEX_PAGES) || 500_000;
 const AUTO_INDEX_BYTES = 4 * 1024 ** 3;
 const MAX_PDF_INDEX = 300 * 1024 * 1024;
@@ -153,45 +153,50 @@ export function sniff(head, name = '') {
   return { kind: 'other', mime: 'application/octet-stream' };
 }
 
-const titleOf = (name) => cleanName(name, 'Untitled').replace(/\.(epub\.images|epub3?\.images|epub\.noimages|[a-z0-9]{2,5})$/i, '').replace(/_+/g, ' ').replace(/\s+/g, ' ').trim() || 'Untitled';
+export const titleOf = (name) => cleanName(name, 'Untitled').replace(/\.(epub\.images|epub3?\.images|epub\.noimages|[a-z0-9]{2,5})$/i, '').replace(/_+/g, ' ').replace(/\s+/g, ' ').trim() || 'Untitled';
 
 function readHead(path) {
   const fd = openSync(path, 'r');
   try { const b = Buffer.alloc(4096); return b.subarray(0, readSync(fd, b, 0, 4096, 0)); } finally { closeSync(fd); }
 }
 
-/** Opens a complete file to check it and read its own details. Throws a clear message when it cannot be read. */
-function inspect(path, kind) {
+/** An archive's or book's own details. Throws a clear message when it cannot be read. `quick`: without what takes many reads. */
+export function describe(kind, doc, { quick = false } = {}) {
   if (kind === 'zim') {
-    const z = new Zim(path);
-    try {
-      z.checkReadable();
-      const main = z.main();
-      const docs = z.documents();
-      return {
-        title: z.meta('Title'), author: [z.meta('Creator'), z.meta('Publisher')].find((x) => /\p{L}/u.test(x || '')) || null, language: z.meta('Language'), description: z.meta('LongDescription') || z.meta('Description'), pages: docs ? docs.length : z.titles().n,
-        meta: { ...(docs ? { docs: docs.length } : {}), main: main ? `${main.ns}/${main.path}` : null, cover: !!z.icon(), date: z.meta('Date') },
-      };
-    } finally { z.close(); }
+    doc.checkReadable(quick ? 1 : 8);
+    const main = doc.main();
+    const docs = doc.documents();
+    return {
+      title: doc.meta('Title'), author: [doc.meta('Creator'), doc.meta('Publisher')].find((x) => /\p{L}/u.test(x || '')) || null, language: doc.meta('Language'), description: doc.meta('LongDescription') || doc.meta('Description'), pages: docs ? docs.length : doc.titles().n,
+      meta: { ...(docs ? { docs: docs.length } : {}), main: main ? `${main.ns}/${main.path}` : null, cover: !quick && !!doc.icon(), date: doc.meta('Date') },
+    };
   }
-  if (kind === 'epub') {
-    const b = new Epub(path);
-    try {
-      return { title: b.title, author: b.author, language: b.language, description: b.description, pages: b.spine.length, meta: { main: b.spine[0], cover: !!b.coverPath, toc: b.toc, spine: b.spine } };
-    } finally { b.close(); }
-  }
-  return { meta: {} };
+  return { title: doc.title, author: doc.author, language: doc.language, description: doc.description, pages: doc.spine.length, meta: { main: doc.spine[0], cover: !!doc.coverPath, toc: doc.toc, spine: doc.spine } };
 }
 
-/** Puts a complete file in place for a row and starts reading its text. The row is left untouched when it throws. */
-function settle(id, tmp, name, { expected } = {}) {
-  const r = row(id);
-  const { kind, mime } = sniff(readHead(tmp), name);
+/** Opens a complete file to check it and read its own details. */
+function inspect(path, kind) {
+  if (kind !== 'zim' && kind !== 'epub') return { meta: {} };
+  const doc = kind === 'zim' ? new Zim(path) : new Epub(path);
+  try { return describe(kind, doc); } finally { doc.close(); }
+}
+
+/** Refuses a file that is not what its address or name says. */
+export function checkKind(kind, name, expected) {
   if (expected && kind === 'html' && expected !== 'html') throw err('The site answered with a web page instead of the file. The link may have moved: open it in a browser to find the new one.');
   // A file named .zim or .epub that is not one is broken or something else: better said now than when it is needed.
   const claims = ['zim', 'epub', 'pdf'].includes(expected) ? expected : /\.(zim|epub)$/i.exec(name)?.[1].toLowerCase();
   if (/\.zim[a-z]{2}$/i.test(name)) throw err('This is one part of a split ZIM file. Join the parts into one .zim file first, or download it in one piece.');
   if (claims && kind !== claims) throw err(`That is not a valid ${claims.toUpperCase()} file: it may be damaged`);
+}
+/** What the address of a file says it is: "pdf", "zim"… */
+export const expectedKind = (url) => WANT.exec(new URL(url).pathname)?.[1]?.toLowerCase();
+
+/** Puts a complete file in place for a row and starts reading its text. The row is left untouched when it throws. */
+function settle(id, tmp, name, { expected } = {}) {
+  const r = row(id);
+  const { kind, mime } = sniff(readHead(tmp), name);
+  checkKind(kind, name, expected);
   const about = inspect(tmp, kind);
   const target = fileOf({ id, kind });
   renameSync(tmp, target);
@@ -227,7 +232,7 @@ export const { startUpload, uploadStatus, writeChunk, finishUpload, abortUpload 
 // ---------------------------------------------------------------- downloads
 
 const WANT = /\.(pdf|epub|zim|mp3|mp4|webm|ogg|jpe?g|png|zip|txt)(?:$|[.?#])/i;
-const local = (e) => String(e?.message || e).replace('which the assistant is not allowed to reach', 'and Ready only downloads from the internet').slice(0, 300);
+export const local = (e) => String(e?.message || e).replace('which the assistant is not allowed to reach', 'and Ready only downloads from the internet').slice(0, 300);
 
 /** Adds a download: { url, title, category, … }. */
 export function startDownload({ url, title, category, description, language, author, size } = {}) {
@@ -308,7 +313,7 @@ async function fetchItem(id, run) {
   }
   if (signal.aborted) return;
   const url = row(id).source_url;
-  try { settle(id, part, name, { expected: WANT.exec(new URL(url).pathname)?.[1]?.toLowerCase() }); } catch (e) {
+  try { settle(id, part, name, { expected: expectedKind(url) }); } catch (e) {
     rmSync(part, { force: true }); // the file itself is wrong: resuming would not help
     run.received = 0;
     throw e;
@@ -384,17 +389,18 @@ export async function kiwixCatalog({ q = '', lang = '', start = 0, count = 30, n
   return parseKiwixFeed(r.buf.toString('utf8'));
 }
 
-/** Starts one of the suggested downloads. Kiwix ones are looked up first, to get the newest edition. */
-export async function downloadSuggestion(key) {
+/** What to download for a suggestion. Kiwix ones are looked up, to get the newest edition. */
+export async function suggested(key) {
   const s = SUGGESTIONS.find((x) => x.key === key);
   if (!s) throw err('Unknown suggestion', 404);
   const about = { title: s.title, category: s.category, description: s.about, language: s.lang };
-  if (s.url) return startDownload({ ...about, url: s.url });
+  if (s.url) return { ...about, url: s.url };
   const found = (await kiwixCatalog({ name: s.kiwix, count: 20 })).items.filter((i) => i.name === s.kiwix);
   const best = (s.flavour ? found.filter((i) => i.flavour === s.flavour) : found).sort((a, b) => b.updated.localeCompare(a.updated))[0];
   if (!best) throw err('The Kiwix catalog no longer lists this one. Search the catalog for it instead.', 404);
-  return startDownload({ ...about, url: best.url, size: best.size, language: s.lang || best.lang });
+  return { ...about, url: best.url, size: best.size, language: s.lang || best.lang };
 }
+export const downloadSuggestion = async (key) => startDownload(await suggested(key));
 
 // ---------------------------------------------------------------- text of PDFs, EPUBs and text files
 
@@ -600,8 +606,13 @@ function listPage(z) {
 export function content(id, path, { raw = false } = {}) {
   const r = openItem(id, 'zim', 'epub', 'html');
   if (r.kind === 'html') return { mime: 'text/html; charset=utf-8', data: Buffer.from(preparePage(readFileSync(fileOf(r), 'utf8'))) };
-  const { doc } = handle(r);
-  if (r.kind === 'epub') {
+  const c = contentOf(r.kind, handle(r).doc, path, { raw });
+  return c.at == null ? c : { ...c, path: fileOf(r) };
+}
+
+/** The same for an open archive or book, wherever it is: { at, size } is a part of its file. */
+export function contentOf(kind, doc, path, { raw = false } = {}) {
+  if (kind === 'epub') {
     const f = doc.file(path);
     if (!f) throw err('That page is not in this book', 404);
     if (/xhtml|html/.test(f.mime)) return { mime: 'text/html; charset=utf-8', data: Buffer.from(preparePage(f.data.toString('utf8'), { book: true })) };
@@ -617,7 +628,7 @@ export function content(id, path, { raw = false } = {}) {
   if (!raw && !SHOWN.test(e.mime)) return { mime: 'text/html; charset=utf-8', data: Buffer.from(filePage(e, doc.documents?.()?.find((d) => d.path === `${e.ns}/${e.path}`)?.title)) };
   const mime = /^text\//.test(e.mime) && !/charset/.test(e.mime) ? `${e.mime}; charset=utf-8` : e.mime;
   const b = doc.blob(e.cluster, e.blob);
-  return { mime, attachment: !SHOWN.test(e.mime) && e.mime !== 'application/pdf', ...(b.file ? { path: fileOf(r), at: b.at, size: b.size } : { data: b.data }) };
+  return { mime, attachment: !SHOWN.test(e.mime) && e.mime !== 'application/pdf', ...(b.file ? { at: b.at, size: b.size } : { data: b.data }) };
 }
 export const openRange = (c, from, to) => createReadStream(c.path, { start: c.at + from, end: c.at + to });
 
@@ -631,9 +642,12 @@ export function text(id, from = 1, to = null) {
 /** Alphabetical list of the pages of an archive. */
 export function titles(id, { from = '', offset = null, limit = 100 } = {}) {
   const r = openItem(id, 'zim');
-  const docs = handle(r).doc.documents();
+  return titlesOf(handle(r).doc, { from, offset, limit });
+}
+export function titlesOf(doc, { from = '', offset = null, limit = 100 } = {}) {
+  const docs = doc.documents();
   if (docs) return { total: docs.length, offset: 0, next: null, items: docs.map((d) => ({ path: d.path, title: d.title })).sort((a, b) => a.title.localeCompare(b.title)).filter((d) => !from || d.title.toLowerCase() >= String(from).toLowerCase()) };
-  return handle(r).doc.browse({ from: String(from || ''), offset: offset == null || offset === '' ? null : Number(offset) || 0, limit: Math.min(500, Math.max(1, Number(limit) || 100)) });
+  return doc.browse({ from: String(from || ''), offset: offset == null || offset === '' ? null : Number(offset) || 0, limit: Math.min(500, Math.max(1, Number(limit) || 100)) });
 }
 
 // ---------------------------------------------------------------- search

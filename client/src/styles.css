@@ -681,6 +681,9 @@ mark { background: color-mix(in srgb, var(--accent) 35%, transparent); color: in
 .lib-bar { display: flex; align-items: center; gap: 4px; padding: 6px 8px; border-bottom: 1px solid var(--border); }
 .lib-reader iframe { flex: 1; width: 100%; border: 0; background: #fff; }
 .lib-reader .lib-pdf { flex: 1; min-height: 0; overflow: auto; }
+.lib-actions { display: flex; align-items: center; gap: 6px; flex-shrink: 0; }
+@media (max-width: 640px) { .lib-actions { flex-direction: column; align-items: stretch; } .lib-actions .btn { justify-content: center; } }
+.lib-preview .lib-reader:not(.full) { height: 60vh; }
 .lib-letters { display: flex; flex-wrap: wrap; gap: 2px; padding: 8px 10px; }
 .lib-letters button { border: 0; background: none; color: var(--accent); font: inherit; font-size: 13px; min-width: 24px; padding: 4px; border-radius: 6px; cursor: pointer; }
 .lib-letters button:hover { background: var(--surface-2); }

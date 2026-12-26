@@ -48,6 +48,8 @@ The same page keeps **receipts and warranties**: **Add receipt or warranty** tak
 
 **Library** (menu → Stock) keeps books, guides and offline encyclopedias on your server: PDF, EPUB and Kiwix (ZIM) files, pictures, audio, video and text. Tap **Add** to pick from the suggestions, browse the Kiwix catalog, give a web address or upload a file. Downloads need internet; everything already in the library works without it. The search box looks through all of it; open an item to search or browse inside it.
 
+Not sure about an item? Tap **Preview** beside it to look inside before you download it. It opens in the same reader, straight from its web site, and nothing is saved until you tap **Download**. A preview needs internet, and the first page of a large archive can take several seconds.
+
 Kiwix archives range from a few megabytes to over 100 GB, so check the size and the free space shown before you download. They are stored in the app's config folder under `library/`, and **Home Assistant backups leave them out**: after a restore, tap **Resume** beside each to download it again, or upload it again if it came from your device. PDFs and EPUBs are included in backups. Very old archives (before about 2021) use a compression Ready cannot read; download a newer edition.
 
 ## Stay or go, recovery and claims

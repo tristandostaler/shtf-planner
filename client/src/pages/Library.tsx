@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import DOMPurify from 'dompurify';
-import { AlertTriangle, ArrowLeft, ChevronLeft, ChevronRight, Contrast, Download, Home, Library as LibraryIcon, Link2, Loader2, Maximize2, Minimize2, Pause, Pencil, Play, Plus, Search, Sparkles, Star, Trash2, Upload, ZoomIn, ZoomOut } from 'lucide-react';
+import { AlertTriangle, ArrowLeft, ChevronLeft, ChevronRight, Contrast, Download, Eye, Home, Library as LibraryIcon, Link2, Loader2, Maximize2, Minimize2, Pause, Pencil, Play, Plus, Search, Sparkles, Star, Trash2, Upload, ZoomIn, ZoomOut } from 'lucide-react';
 import { loadLibrary, useLibrary } from '../lib/store';
 import { api, BASE } from '../lib/api';
 import { sizeLabel, uploadInPieces } from '../lib/upload';
@@ -19,7 +19,6 @@ const busy = (i: any) => i.status === 'queued' || i.status === 'downloading';
 const working = (i: any) => busy(i) || i.status === 'indexing' || i.fulltext === 'queued' || i.fulltext === 'building';
 const fileUrl = (id: number, download = false) => `${BASE}/api/library/${id}/file${download ? '?download=1' : ''}`;
 const encodePath = (p: string) => p.split('/').map(encodeURIComponent).join('/');
-const contentUrl = (id: number, path: string) => `${BASE}/api/library/${id}/content/${encodePath(path)}`;
 const mark = (s: string) => ({ __html: DOMPurify.sanitize(String(s || '').replace(/[<>&]/g, (c) => ({ '<': '&lt;', '>': '&gt;', '&': '&amp;' }[c]!)).replace(/\*\*(.+?)\*\*/g, '<mark>$1</mark>')) });
 const hitUrl = (h: any) => (h.whole ? `/library/${h.item_id}` : `/library/${h.item_id}?${h.path ? `path=${encodeURIComponent(h.path)}${h.kind === 'zim' && h.page ? `&page=${h.page}` : ''}` : `page=${h.page}`}`);
 
@@ -208,10 +207,64 @@ function GetButton({ have, onGet, label }: { have: boolean; onGet: () => Promise
   return <button className="btn sm" disabled={wait} aria-label={`Download ${label}`} onClick={async () => { setWait(true); try { await onGet(); } finally { setWait(false); } }}>{wait ? <Loader2 size={14} className="spin" /> : <Download size={14} />} Download</button>;
 }
 
+/** What to look at before downloading it: the body of POST /library/preview, and how to download it from there. */
+type Look = { body: { suggestion: string } | { url: string; title?: string }; title: string; have: boolean; onGet: (title: string) => Promise<boolean> };
+
+const PreviewButton = ({ label, onClick }: { label: string; onClick: () => void }) => (
+  <button type="button" className="btn sm" aria-label={`Preview ${label}`} title="Look inside before downloading" onClick={onClick}><Eye size={14} /> Preview</button>
+);
+
+/** An item of the web in Ready's own reader, before it is downloaded: the server fetches only the pieces a page needs. */
+function Preview({ look, onClose }: { look: Look; onClose: () => void }) {
+  const [p, setP] = useState<any>(null);
+  const [err, setErr] = useState('');
+  const [at, setAt] = useState({ path: '', hash: '', page: 1 });
+  useEffect(() => {
+    let dead = false, id = '';
+    const close = () => { if (id) api(`/library/preview/${id}`, { method: 'DELETE' }).catch(() => {}); };
+    api('/library/preview', { body: look.body }).then((r) => {
+      id = r.id;
+      if (dead) return close();
+      setAt({ path: r.main || 'page', hash: '', page: 1 });
+      setP({ ...r, preview: true });
+    }).catch((e) => { if (!dead) setErr(e.message); });
+    return () => { dead = true; close(); };
+  }, []);
+  const go = useCallback((path: string, hash = '', page = 1) => setAt({ path, hash, page: page || 1 }), []);
+  const file = p && `${BASE}/api/library/preview/${p.id}/file`;
+  return (
+    <Modal title={look.title || p?.title || 'Preview'} onClose={onClose} size="wide" footer={<>
+      <button className="btn ghost" onClick={onClose}>Close</button>
+      <GetButton have={look.have} label={look.title || 'this file'} onGet={async () => { if (await look.onGet(p?.title || '')) onClose(); }} />
+    </>}>
+      <div className="col lib-preview" style={{ gap: 10 }}>
+        {err && <div className="card small" style={{ borderColor: 'var(--red)' }}><AlertTriangle size={14} /> {err}</div>}
+        {!p && !err && <div className="card small"><Loader2 size={14} className="spin" /> Opening it on its site. A large archive can take a few seconds.</div>}
+        {p && <>
+          <p className="tiny muted" style={{ margin: 0 }}>Preview, read from the internet: nothing is saved yet. {[kindOf(p).label, p.pages ? `${p.pages.toLocaleString()} ${p.docs ? 'files' : p.kind === 'epub' ? 'chapters' : 'pages'}` : '', sizeLabel(p.size), p.date].filter(Boolean).join(' · ')}</p>
+          {p.kind === 'pdf' && <PdfViewer url={file} page={at.page} onPage={(page) => setAt({ ...at, page })} />}
+          {p.kind === 'image' && <img src={file} alt={p.title} style={{ maxWidth: '100%', alignSelf: 'center' }} />}
+          {p.kind === 'media' && (/^audio/.test(p.mime) ? <audio controls src={file} style={{ width: '100%' }} /> : <video controls src={file} style={{ width: '100%', maxHeight: '60vh', background: '#000' }} />)}
+          {['zim', 'epub', 'html', 'text'].includes(p.kind) && <Reader item={p} spine={p.spine || undefined} path={at.path} hash={at.hash} pdfPage={at.page} onPath={go} />}
+          {p.kind === 'zim' && <Browse base={`/library/preview/${p.id}`} onPick={go} />}
+        </>}
+      </div>
+    </Modal>
+  );
+}
+
 function Ideas({ items }: { items: any[] }) {
   const [cat, setCat] = useState('');
   const all = SUGGESTIONS as any[];
   const cats = LIBRARY_CATEGORIES.filter((c: string) => all.some((s) => s.category === c));
+  const [look, setLook] = useState<any>(null);
+  const have = (s: any) => items.some((i) => i.title === s.title || (s.url && i.source_url === s.url));
+  const get = async (s: any) => {
+    if (s.mb > 10_000 && !(await confirmDialog(`Download “${s.title}”?`, { ok: 'Download', detail: `It takes about ${sizeLabel(s.mb * 1e6)}, and the download can last many hours.` }))) return false;
+    const ok = await act('/library/download', { suggestion: s.key });
+    if (ok) toast(`Downloading ${s.title}`);
+    return ok;
+  };
   return (
     <div className="col" style={{ gap: 10 }}>
       <div className="chips">
@@ -226,13 +279,14 @@ function Ideas({ items }: { items: any[] }) {
               <div className="small strong">{s.title}</div>
               <div className="tiny muted">{s.about}{s.mb ? ` About ${sizeLabel(s.mb * 1e6)}.` : ''}</div>
             </div>
-            <GetButton label={s.title} have={items.some((i) => i.title === s.title || (s.url && i.source_url === s.url))} onGet={async () => {
-              if (s.mb > 10_000 && !(await confirmDialog(`Download “${s.title}”?`, { ok: 'Download', detail: `It takes about ${sizeLabel(s.mb * 1e6)}, and the download can last many hours.` }))) return;
-              if (await act('/library/download', { suggestion: s.key })) toast(`Downloading ${s.title}`);
-            }} />
+            <div className="lib-actions">
+              {!have(s) && <PreviewButton label={s.title} onClick={() => setLook(s)} />}
+              <GetButton label={s.title} have={have(s)} onGet={() => get(s)} />
+            </div>
           </div>
         ))}
       </div>
+      {look && <Preview look={{ body: { suggestion: look.key }, title: look.title, have: have(look), onGet: () => get(look) }} onClose={() => setLook(null)} />}
     </div>
   );
 }
@@ -243,6 +297,13 @@ function KiwixSearch({ items, free }: { items: any[]; free: number | null }) {
   const [r, setR] = useState<{ total: number; items: any[] } | null>(null);
   const [err, setErr] = useState('');
   const [wait, setWait] = useState(false);
+  const [look, setLook] = useState<any>(null);
+  const have = (b: any) => items.some((i) => i.source_url === b.url);
+  const get = async (b: any) => {
+    const ok = await act('/library/download', { url: b.url, title: b.title, description: b.about, language: b.lang, size: b.size, category: 'Reference' });
+    if (ok) toast(`Downloading ${b.title}`);
+    return ok;
+  };
   const run = useRef(0);
   const load = async (start: number) => {
     const me = ++run.current;
@@ -274,13 +335,16 @@ function KiwixSearch({ items, free }: { items: any[]; free: number | null }) {
                 <div className="tiny muted">{b.about}</div>
                 <div className="tiny muted">{[b.size ? sizeLabel(b.size) : '', b.articles ? `${b.articles.toLocaleString()} pages` : '', b.lang, ({ mini: 'introductions only', nopic: 'without pictures', maxi: 'complete' } as Record<string, string>)[b.flavour] || b.flavour, b.updated].filter(Boolean).join(' · ')}</div>
               </div>
-              {free != null && b.size > free ? <span className="badge yellow">Too large for the disk</span>
-                : <GetButton label={b.title} have={items.some((i) => i.source_url === b.url)} onGet={async () => { if (await act('/library/download', { url: b.url, title: b.title, description: b.about, language: b.lang, size: b.size, category: 'Reference' })) toast(`Downloading ${b.title}`); }} />}
+              <div className="lib-actions">
+                {!have(b) && <PreviewButton label={b.title} onClick={() => setLook(b)} />}
+                {free != null && b.size > free ? <span className="badge yellow">Too large for the disk</span> : <GetButton label={b.title} have={have(b)} onGet={() => get(b)} />}
+              </div>
             </div>
           ))}
         </div>
       )}
       {r && r.items.length < r.total && r.items.length > 0 && <button className="btn" onClick={() => load(r.items.length)} disabled={wait}>Show more</button>}
+      {look && <Preview look={{ body: { url: look.url, title: look.title }, title: look.title, have: have(look), onGet: () => get(look) }} onClose={() => setLook(null)} />}
     </div>
   );
 }
@@ -296,15 +360,21 @@ function FromLink({ onDone }: { onDone: () => void }) {
   const [url, setUrl] = useState('');
   const [title, setTitle] = useState('');
   const [category, setCategory] = useState('');
-  return (
-    <form className="col" style={{ gap: 12 }} onSubmit={async (e) => { e.preventDefault(); if (await act('/library/download', { url, title, category })) { toast('Download started'); onDone(); } }}>
+  const [look, setLook] = useState(false);
+  const get = async (found = '') => { const ok = await act('/library/download', { url, title: title.trim() || found, category }); if (ok) toast('Download started'); return ok; };
+  return (<>
+    <form className="col" style={{ gap: 12 }} onSubmit={async (e) => { e.preventDefault(); if (await get()) onDone(); }}>
       <label className="field"><span className="label">Address of the file</span><input className="input" type="url" required autoFocus value={url} onChange={(e) => setUrl(e.target.value)} placeholder="https://…/guide.pdf" /></label>
       <p className="tiny muted" style={{ margin: 0 }}>The link to the file itself (PDF, EPUB, ZIM, text…), not to the page that shows it.</p>
       <label className="field"><span className="label">Title (optional)</span><input className="input" value={title} onChange={(e) => setTitle(e.target.value)} /></label>
       <CategoryField value={category} onChange={setCategory} />
-      <button className="btn primary" disabled={!url.trim()} style={{ alignSelf: 'flex-start' }}><Link2 size={16} /> Download</button>
+      <div className="row" style={{ gap: 8 }}>
+        <button className="btn primary" disabled={!url.trim()}><Link2 size={16} /> Download</button>
+        <button type="button" className="btn" disabled={!url.trim()} onClick={() => setLook(true)}><Eye size={16} /> Preview</button>
+      </div>
     </form>
-  );
+    {look && <Preview look={{ body: { url, title }, title, have: false, onGet: async (found) => { const ok = await get(found); if (ok) onDone(); return ok; } }} onClose={() => setLook(false)} />}
+  </>);
 }
 
 function UploadFiles({ onDone }: { onDone: () => void }) {
@@ -424,7 +494,7 @@ export function LibraryDetail() {
                 ))}
               </div>
             )}
-            {row.kind === 'zim' && <Browse id={id} onPick={goPath} />}
+            {row.kind === 'zim' && <Browse base={`/library/${id}`} onPick={goPath} />}
             {(row.description || row.notes || row.source_url) && (
               <div className="card small col" style={{ gap: 8 }}>
                 {row.description && <div className="muted">{row.description}</div>}
@@ -466,10 +536,10 @@ function FullText({ i }: { i: any }) {
   );
 }
 
-function Browse({ id, onPick }: { id: number; onPick: (p: string) => void }) {
+function Browse({ base, onPick }: { base: string; onPick: (p: string) => void }) {
   const [r, setR] = useState<any>(null);
   const [open, setOpen] = useState(false);
-  const load = async (qs: string, more = false) => { try { const x = await api(`/library/${id}/titles?limit=60&${qs}`); setR((o: any) => (more && o ? { ...x, items: [...o.items, ...x.items] } : x)); } catch (e) { toastError(e); } };
+  const load = async (qs: string, more = false) => { try { const x = await api(`${base}/titles?limit=60&${qs}`); setR((o: any) => (more && o ? { ...x, items: [...o.items, ...x.items] } : x)); } catch (e) { toastError(e); } };
   return (
     <div className="card flush manual-toc">
       <button className="toc-row" style={{ borderTop: 0 }} aria-expanded={open} onClick={() => { setOpen(!open); if (!r) load(''); }}><span className="grow strong">All pages, A to Z</span><ChevronRight size={15} style={{ transform: open ? 'rotate(90deg)' : undefined }} /></button>
@@ -510,7 +580,7 @@ function Reader({ item, spine, path, hash, pdfPage = 1, onPath }: { item: any; s
   const [zoom, setZoom] = useState(() => Number(localStorage.getItem(ZOOM)) || 1);
   const [dark, setDark] = useState(() => localStorage.getItem(DARK) === '1');
   const first = useRef(true);
-  const prefix = `${BASE}/api/library/${item.id}/content/`;
+  const prefix = `${BASE}/api/library/${item.preview ? 'preview/' : ''}${item.id}/content/`;
   const book = item.kind === 'epub';
 
   const look = useCallback(() => {
@@ -527,7 +597,7 @@ function Reader({ item, spine, path, hash, pdfPage = 1, onPath }: { item: any; s
   useEffect(() => {
     if (path + hash === at.current) return;
     const w = frame.current?.contentWindow;
-    const url = `${location.origin}${contentUrl(item.id, path)}${hash}`;
+    const url = `${location.origin}${prefix}${encodePath(path)}${hash}`;
     try { w!.location.replace(url); } catch { frame.current!.src = url; }
   }, [path, hash]);
 
@@ -541,7 +611,7 @@ function Reader({ item, spine, path, hash, pdfPage = 1, onPath }: { item: any; s
     } catch { return; }
     const before = at.current;
     const kind = d.querySelector('meta[name="ready-file"]')?.getAttribute('content');
-    setPdf(kind === 'application/pdf' ? `${contentUrl(item.id, p)}?raw=1` : '');
+    setPdf(kind === 'application/pdf' ? `${prefix}${encodePath(p)}?raw=1` : '');
     setTitle(d.title || '');
     look();
     if (first.current) { first.current = false; const s = readPos(item.id); if (s?.path === p && s.y && !h) w.scrollTo(0, s.y); }
@@ -556,7 +626,7 @@ function Reader({ item, spine, path, hash, pdfPage = 1, onPath }: { item: any; s
     const t = setInterval(() => { try { const y = Math.round(frame.current!.contentWindow!.scrollY); const s = readPos(item.id); if (s?.path && at.current.startsWith(s.path) && s.y !== y) savePos(item.id, { ...s, y }); } catch {} }, 1500);
     return () => clearInterval(t);
   }, [item.id]);
-  useEffect(() => { if (!full) return; const k = (e: KeyboardEvent) => e.key === 'Escape' && setFull(false); window.addEventListener('keydown', k); return () => window.removeEventListener('keydown', k); }, [full]);
+  useEffect(() => { if (!full) return; const k = (e: KeyboardEvent) => { if (e.key === 'Escape') { e.stopImmediatePropagation(); setFull(false); } }; window.addEventListener('keydown', k, true); return () => window.removeEventListener('keydown', k, true); }, [full]);
 
   const go = (p: string) => { const i = p.indexOf('#'); onPath(i < 0 ? p : p.slice(0, i), i < 0 ? '' : p.slice(i)); };
   const goBack = () => { const p = back.current.pop(); if (p) { goingBack.current = true; go(p); } };
