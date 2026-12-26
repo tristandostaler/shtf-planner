@@ -3,6 +3,8 @@
 // tile can't belong to a different map, and viewed areas keep working with the server unreachable.
 const CACHE = 'ready-shell-v2';
 const TILES = 'ready-tiles-v1';
+// Library files and pages can be huge, and the reader shows them in a frame: they never go through the caches here.
+const LIBRARY_RE = /\/api\/library\/(\d+\/(file|content|cover|titles|text)|search|kiwix)(\/|$)/;
 const MAP_RE = /\/api\/maps\/\d+\/(tiles|file)(\/|$)/;
 self.addEventListener('install', (e) => {
   e.waitUntil(caches.open(CACHE).then((c) => c.addAll(['/', '/icon.svg', '/manifest.webmanifest'])).then(() => self.skipWaiting()));
@@ -14,6 +16,7 @@ self.addEventListener('fetch', (e) => {
   const url = new URL(e.request.url);
   if (e.request.method !== 'GET' || url.origin !== location.origin) return;
   if (/\/api\/(events|changes)$/.test(url.pathname) || url.pathname.startsWith('/oauth')) return;
+  if (LIBRARY_RE.test(url.pathname)) return;
   if (MAP_RE.test(url.pathname) && !e.request.headers.has('range')) {
     e.respondWith(caches.open(TILES).then((c) => c.match(e.request).then((hit) => hit || fetch(e.request).then((r) => {
       if (r.status === 200) c.put(e.request, r.clone()).catch(() => {});

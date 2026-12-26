@@ -666,6 +666,23 @@ mark { background: color-mix(in srgb, var(--accent) 35%, transparent); color: in
 .hit-row { align-items: flex-start; padding: 8px 14px; }
 .hit-row:first-child { border-top: 0; }
 
+/* ---------- library ---------- */
+.lib-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 12px; }
+.lib-card { display: flex; gap: 12px; align-items: flex-start; color: inherit; text-decoration: none; }
+.lib-cover { width: 52px; height: 68px; flex-shrink: 0; border-radius: 8px; display: grid; place-items: center; font-size: 26px; background: var(--surface-2); border: 1px solid var(--border); overflow: hidden; }
+.lib-cover img { width: 100%; height: 100%; object-fit: cover; }
+.lib-cover.square { height: 52px; }
+.lib-cover.square img { object-fit: contain; }
+.lib-about { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.lib-reader { display: flex; flex-direction: column; border: 1px solid var(--border); border-radius: var(--r-lg); overflow: hidden; background: var(--surface); height: min(82vh, 1100px); }
+.lib-reader.full { position: fixed; inset: 0; z-index: 90; height: auto; border: 0; border-radius: 0; padding-top: env(safe-area-inset-top); }
+.lib-bar { display: flex; align-items: center; gap: 4px; padding: 6px 8px; border-bottom: 1px solid var(--border); }
+.lib-reader iframe { flex: 1; width: 100%; border: 0; background: #fff; }
+.lib-reader .lib-pdf { flex: 1; min-height: 0; overflow: auto; }
+.lib-letters { display: flex; flex-wrap: wrap; gap: 2px; padding: 8px 10px; }
+.lib-letters button { border: 0; background: none; color: var(--accent); font: inherit; font-size: 13px; min-width: 24px; padding: 4px; border-radius: 6px; cursor: pointer; }
+.lib-letters button:hover { background: var(--surface-2); }
+
 /* Manuals & warranties: one folded row per piece of equipment */
 .equip-group { border-top: 1px solid var(--border); scroll-margin-top: 12px; }
 .equip-group:first-child { border-top: 0; }

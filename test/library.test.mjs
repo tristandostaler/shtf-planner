@@ -1,0 +1,304 @@
+// The library: the ZIM and EPUB readers, uploads, resumable downloads, search, and how stored pages are served.
+import { test, before, after } from 'node:test';
+import assert from 'node:assert/strict';
+import http from 'node:http';
+import { mkdtempSync, writeFileSync, existsSync, readdirSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { spawn } from 'node:child_process';
+import { buildZim, buildEpub, sampleZim, png } from './lib/archives.mjs';
+
+const dir = mkdtempSync(join(tmpdir(), 'ready-library-'));
+process.env.DATA_DIR = dir;
+process.env.DB_PATH = join(dir, 'ready.db');
+process.env.LIBRARY_RETRY_MS = '20,20,20';
+
+// A web site with files, on the local network: allowed only through LIBRARY_LOCAL_SOURCE.
+let site, origin, hits = [];
+const big = Buffer.concat([sampleZim(), Buffer.alloc(0)]);
+const state = { cut: 0, etag: '"v1"', body: big };
+before(async () => {
+  site = http.createServer((req, res) => {
+    hits.push({ url: req.url, range: req.headers.range, ifRange: req.headers['if-range'] });
+    const url = new URL(req.url, 'http://x');
+    if (url.pathname === '/wiki.zim') {
+      const range = /bytes=(\d+)-/.exec(req.headers.range || '');
+      const from = range && req.headers['if-range'] === state.etag ? Number(range[1]) : 0;
+      const body = state.body.subarray(from);
+      res.writeHead(from ? 206 : 200, { etag: state.etag, 'content-length': body.length, ...(from ? { 'content-range': `bytes ${from}-${state.body.length - 1}/${state.body.length}` } : {}) });
+      if (state.cut > 0) { state.cut--; res.write(body.subarray(0, 200), () => setTimeout(() => res.destroy(), 20)); return; }
+      return res.end(body);
+    }
+    if (url.pathname === '/slow.pdf') { res.writeHead(200, { 'content-length': 1e6 }); res.write('%PDF-1.4'); return; }
+    if (url.pathname === '/moved.pdf') { res.writeHead(200, { 'content-type': 'text/html' }); return res.end('<html><body>Gone fishing</body></html>'); }
+    if (url.pathname === '/away') { res.writeHead(302, { location: 'http://127.0.0.1:1/x.pdf' }); return res.end(); }
+    if (url.pathname === '/catalog/v2/entries') {
+      res.writeHead(200, { 'content-type': 'application/atom+xml' });
+      const entry = (flavour, date, file) => `<entry><id>urn:uuid:1</id><title>WikiMed &amp; more</title><updated>${date}T00:00:00Z</updated><summary>Medicine</summary><language>eng</language><name>wikipedia_en_medicine</name><flavour>${flavour}</flavour><category>wikipedia</category><articleCount>4</articleCount><link rel="http://opds-spec.org/image/thumbnail" href="/i" type="image/png"/><link rel="http://opds-spec.org/acquisition/open-access" type="application/x-zim" href="${origin}/${file}.zim.meta4" length="${state.body.length}" /></entry>`;
+      return res.end(`<feed xmlns="http://www.w3.org/2005/Atom"><totalResults>3</totalResults>${entry('mini', '2025-01-01', 'mini')}${entry('maxi', '2024-01-01', 'old')}${entry('maxi', '2025-01-01', 'wiki')}</feed>`);
+    }
+    res.writeHead(404); res.end();
+  });
+  await new Promise((r) => site.listen(0, '127.0.0.1', r));
+  origin = `http://127.0.0.1:${site.address().port}`;
+  process.env.LIBRARY_LOCAL_SOURCE = origin;
+  process.env.LIBRARY_CATALOG_URL = origin;
+});
+let child;
+after(() => { site.closeAllConnections(); site.close(); child?.kill(); });
+
+const lib = () => import('../server/library.mjs');
+const start = async () => { const { openDb } = await import('../server/db.mjs'); openDb(); return lib(); };
+const until = async (fn, ms = 5000) => { const t = Date.now(); for (;;) { const v = await fn(); if (v) return v; if (Date.now() - t > ms) throw new Error('timed out'); await new Promise((r) => setTimeout(r, 15)); } };
+const put = async (L, name, buf) => {
+  const u = L.startUpload({ name, size: buf.length });
+  const half = Math.ceil(buf.length / 2);
+  await L.writeChunk(u.id, 0, [buf.subarray(0, half)]);
+  if (half < buf.length) await L.writeChunk(u.id, half, [buf.subarray(half)]);
+  const item = L.finishUpload(u.id);
+  await L.idle();
+  return L.get(item.id);
+};
+
+test('the ZIM reader finds pages, follows redirects, and reads every kind of cluster', async () => {
+  const { Zim } = await import('../server/zim.mjs');
+  const f = join(dir, 'a.zim');
+  for (const comp of ['zstd', 'zlib', 'none']) {
+    writeFileSync(f, sampleZim({ clusters: { main: { comp }, raw: { comp: 'none', wide: true } } }));
+    const z = new Zim(f);
+    z.checkReadable();
+    assert.equal(z.modern, true);
+    assert.equal(z.meta('Title'), 'Survival wiki');
+    assert.equal(z.main().path, 'Water');
+    assert.match(z.content(z.lookup('C/H2O')).toString(), /Boiling/);
+    assert.deepEqual(z.content(z.lookup('C/img/a.png')), png);
+    assert.deepEqual(z.icon().data, png);
+    assert.equal(z.lookup('C/Nope'), null);
+    assert.equal(z.titles().n, 4);
+    assert.deepEqual(z.suggest('water').map((x) => x.path), ['C/Water']);
+    assert.deepEqual(z.browse({ from: 'S' }).items.map((x) => x.title), ['Salt', 'Water purification', 'Éclair']);
+    z.close();
+  }
+  const old = buildZim([{ ns: '-', path: 'favicon', mime: 'image/png', data: png }, { ns: 'A', path: 'Fire.html', title: 'Fire', data: '<p>Tinder</p>' }, { ns: 'I', path: 'm/x.png', mime: 'image/png', data: png }, { ns: 'M', path: 'Title', mime: 'text/plain', data: 'Old' }], { main: 'A/Fire.html', old: true, clusters: { main: { comp: 'zlib' } } });
+  writeFileSync(f, old);
+  const z = new Zim(f);
+  assert.equal(z.modern, false);
+  assert.deepEqual(z.suggest('fi'), [{ path: 'A/Fire.html', title: 'Fire' }]);
+  assert.equal(z.titles().n, 1);
+  z.close();
+});
+
+test('damaged, cut-off and unsupported archives are refused with a reason', async () => {
+  const L = await start();
+  const n = L.list().items.length;
+  await assert.rejects(put(L, 'cut.zim', sampleZim().subarray(0, 900)), /incomplete/);
+  await assert.rejects(put(L, 'xz.zim', sampleZim({ clusters: { main: { comp: 'xz' } } })), /xz compression/);
+  await assert.rejects(put(L, 'zeros.zim', Buffer.alloc(5000)), /not a valid ZIM/);
+  await assert.rejects(put(L, 'wiki.zimaa', sampleZim()), /split ZIM/);
+  await assert.rejects(put(L, 'bad.epub', Buffer.concat([Buffer.from('PK\x03\x04'), Buffer.alloc(200)])), /zip/);
+  assert.equal(L.list().items.length, n);
+  assert.deepEqual(readdirSync(L.LIBRARY_DIR), []);
+});
+
+test('an uploaded archive is searchable by title and text, and deleting it leaves nothing behind', async () => {
+  const L = await start();
+  const it = await put(L, 'wiki.zim', sampleZim());
+  assert.equal(it.title, 'Survival wiki');
+  assert.equal(it.fulltext, 'ready');
+  assert.equal(it.pages, 4);
+  assert.equal(it.main, 'C/Water');
+  const hits = L.search('preserve');
+  assert.deepEqual(hits.map((h) => h.path), ['C/Salt']);
+  assert.match(hits[0].snippet, /\*\*Preserving\*\* meat/);
+  assert.equal(L.search('boiling germs', { id: it.id })[0].path, 'C/Water');
+  assert.equal(L.search('survival')[0].whole, true);
+  L.setFullText(it.id, false);
+  assert.deepEqual(L.search('preserve'), []);
+  L.setFullText(it.id, true);
+  await L.idle();
+  assert.equal(L.search('preserve').length, 1);
+  L.remove(it.id);
+  assert.deepEqual(readdirSync(L.LIBRARY_DIR), []);
+});
+
+test('EPUB books: details, contents, chapters and search', async () => {
+  const L = await start();
+  for (const ncx of [false, true]) {
+    const it = await put(L, 'knots.epub', buildEpub({ ncx }));
+    assert.equal(it.title, 'Knots & Ropes');
+    assert.equal(it.author, 'Ana Diaz');
+    assert.deepEqual(it.toc.map((t) => [t.title, t.path, t.hash, t.level]), [['Bowline', 'OEBPS/text/one.xhtml', '', 1], ['Clove hitch', 'OEBPS/text/two b.xhtml', '#x', 2]]);
+    assert.deepEqual(L.cover(it.id).data, png);
+    const page = L.content(it.id, 'OEBPS/text/two b.xhtml');
+    assert.match(page.mime, /^text\/html/);
+    const html = page.data.toString();
+    assert.match(html, /<title><\/title>/);
+    assert.match(html, /<a id="x"><\/a>/);
+    assert.match(html, /target="_blank" rel="noopener noreferrer"/);
+    const h = L.search('post quickly')[0];
+    assert.equal(h.path, 'OEBPS/text/two b.xhtml');
+    assert.equal(h.title, 'Clove hitch');
+    L.remove(it.id);
+  }
+});
+
+test('text files and unknown files can be kept; notes and favorites are saved', async () => {
+  const L = await start();
+  const t = await put(L, 'first_aid_notes.txt', Buffer.from(`Tourniquet\n\n${'Keep pressure on the wound.\n'.repeat(400)}`));
+  assert.equal(t.kind, 'text');
+  assert.equal(t.title, 'first aid notes');
+  assert.ok(t.pages > 1);
+  assert.equal((L.text(t.id).pages.map((p) => p.text).join('').match(/Keep pressure/g) || []).length, 400);
+  assert.equal(L.search('tourniquet')[0].item_id, t.id);
+  const u = L.update(t.id, { title: 'Wounds', favorite: true, category: 'Medical' });
+  assert.deepEqual([u.title, u.favorite, u.category], ['Wounds', true, 'Medical']);
+  assert.throws(() => L.update(t.id, { title: ' ' }), /title/);
+  const o = await put(L, 'tool.apk', Buffer.from([0x50, 0x4b, 3, 4, 0, 0, 0, 0, 1, 2, 3]));
+  assert.equal(o.kind, 'other');
+  assert.equal(L.filePath(o.id).inline, false);
+  L.remove(t.id); L.remove(o.id);
+});
+
+test('a download that is cut continues where it stopped, and starts over when the file changed', async () => {
+  const L = await start();
+  hits = []; state.cut = 2;
+  let it = L.startDownload({ url: `${origin}/wiki.zim`, title: 'My wiki', category: 'Reference' });
+  await until(() => ['ready', 'error'].includes(L.get(it.id).status));
+  await L.idle();
+  it = L.get(it.id);
+  assert.equal(it.error, null);
+  assert.deepEqual([it.title, it.kind, it.size], ['My wiki', 'zim', big.length]);
+  assert.deepEqual(hits.map((h) => h.range), [undefined, 'bytes=200-', 'bytes=400-']);
+  assert.equal(hits[1].ifRange, '"v1"');
+  assert.throws(() => L.startDownload({ url: `${origin}/wiki.zim` }), /already in the library/);
+  L.remove(it.id);
+  // The file changes on the site between two attempts.
+  const { getDb } = await import('../server/db.mjs');
+  state.cut = 1;
+  const b = L.startDownload({ url: `${origin}/wiki.zim` });
+  await until(() => state.cut === 0);
+  state.etag = '"v2"';
+  await until(() => ['ready', 'error'].includes(L.get(b.id).status));
+  assert.equal(L.get(b.id).size, big.length);
+  assert.equal(getDb().prepare('SELECT status FROM library_items WHERE id = ?').get(b.id).status, 'ready');
+  await L.idle();
+  L.remove(b.id);
+});
+
+test('downloads can be paused and removed; wrong files and local addresses are refused', async () => {
+  const L = await start();
+  const s = L.startDownload({ url: `${origin}/slow.pdf` });
+  await until(() => L.get(s.id).received > 0);
+  assert.equal(L.pause(s.id).status, 'paused');
+  await until(() => existsSync(join(L.LIBRARY_DIR, `download-${s.id}.part`)));
+  assert.equal(L.get(s.id).received, 8);
+  L.resume(s.id);
+  await until(() => L.get(s.id).status === 'downloading');
+  L.remove(s.id);
+  await new Promise((r) => setTimeout(r, 50));
+  assert.deepEqual(readdirSync(L.LIBRARY_DIR), []);
+  const fails = async (path, re) => { const d = L.startDownload({ url: path }); await until(() => L.get(d.id).status === 'error'); assert.match(L.get(d.id).error, re); L.remove(d.id); };
+  await fails(`${origin}/moved.pdf`, /web page instead/);
+  await fails(`${origin}/none.pdf`, /no longer has/);
+  await fails(`${origin}/away`, /not allowed|local network/);
+  await fails('http://192.168.1.10/a.pdf', /local network/);
+  assert.throws(() => L.startDownload({ url: 'file:///etc/passwd' }), /http/);
+});
+
+test('the Kiwix catalog is read and a suggestion gets its newest edition', async () => {
+  const L = await start();
+  state.etag = '"v1"';
+  const c = await L.kiwixCatalog({ q: 'med' });
+  assert.equal(c.total, 3);
+  assert.deepEqual([c.items[0].title, c.items[0].url, c.items[0].size], ['WikiMed & more', `${origin}/mini.zim`, big.length]);
+  const d = await L.downloadSuggestion('wikimed');
+  assert.equal(d.source_url, `${origin}/wiki.zim`);
+  await until(() => L.get(d.id).status === 'ready');
+  await L.idle();
+  L.remove(d.id);
+});
+
+test('collections of PDFs made for a script are listed and searched by page without running it', async () => {
+  const { jsPDF } = await import('jspdf');
+  const pdf = (...pages) => { const d = new jsPDF(); pages.forEach((t, i) => { if (i) d.addPage(); d.text(t, 20, 30); }); return Buffer.from(d.output('arraybuffer')); };
+  const L = await start();
+  const it = await put(L, 'water.zim', buildZim([
+    { ns: 'C', path: 'home', title: 'Home', front: true, data: '<ul id="doc-list"></ul><script src="nautilus.js"></script>' },
+    { ns: 'C', path: 'database.js', mime: 'text/javascript', data: "var DATABASE = [ {'_id': '0', 'ti': 'Filter\\'s <b>guide</b>', 'dsc': 'Sand filters', 'aut': 'Ana', 'fp': ['W (1).pdf']}, {'_id': '1', 'ti': \"Wells\", 'dsc': '', 'aut': '', 'fp': ['W 2.pdf', 'gone.pdf']}, ];" },
+    { ns: 'C', path: 'files/W (1).pdf', mime: 'application/pdf', data: pdf('Introduction to filters', 'Gravel goes under the sand layer') },
+    { ns: 'C', path: 'files/W 2.pdf', mime: 'application/pdf', data: pdf('Digging a well by hand') },
+    { ns: 'M', path: 'Title', mime: 'text/plain', data: 'Water library' }, { ns: 'W', path: 'mainPage', redirect: 'C/home' },
+  ], { main: 'W/mainPage' }));
+  assert.deepEqual([it.docs, it.pages, it.fulltext], [2, 2, 'ready']);
+  const front = L.content(it.id, 'C/home').data.toString();
+  assert.match(front, /<a href="files\/W%20\(1\)\.pdf">/);
+  assert.match(front, /Filter&#39;s|Filter's/);
+  assert.doesNotMatch(front, /<b>guide<\/b>|<script/);
+  const hit = L.search('gravel sand')[0];
+  assert.deepEqual([hit.path, hit.page], ['C/files/W (1).pdf', 2]);
+  assert.equal(L.search('wells')[0].path, 'C/files/W 2.pdf');
+  assert.deepEqual(L.titles(it.id).items.map((d) => d.path), ["C/files/W (1).pdf", 'C/files/W 2.pdf']);
+  assert.match(L.readForAssistant(it.id, { path: hit.path, page: 2 }).text, /Gravel/);
+  assert.equal(L.readForAssistant(it.id).documents.length, 2);
+  L.remove(it.id);
+  const { parseDatabase } = await import('../server/zim.mjs');
+  assert.deepEqual(parseDatabase('var DATABASE = [ {"ti": process.exit(1)} ]'), []);
+});
+
+test('a file missing after a restore is noticed, not shown as readable', async () => {
+  const L = await start();
+  const it = await put(L, 'gone.zim', sampleZim());
+  rmSync(L.filePath(it.id).path ?? L.filePath(it.id));
+  L.resumeWork();
+  const now = L.list().items.find((x) => x.id === it.id);
+  assert.equal(now.status, 'error');
+  assert.match(now.error, /not on this server any more/);
+  L.remove(it.id);
+});
+
+test('what the assistant reads is marked as untrusted and comes in parts', async () => {
+  const L = await start();
+  const it = await put(L, 'wiki.zim', sampleZim());
+  const r = L.readForAssistant(it.id, { path: 'C/Salt' });
+  assert.equal(r.untrusted_library_content, true);
+  assert.match(r.text, /Preserving/);
+  assert.equal(L.shelf()[0].search, 'titles and full text');
+  const { runTool } = await import('../server/ai/tools.mjs');
+  const found = await runTool('search_library', { query: 'preserving' }, { source: 'ai', batch: 'b' });
+  assert.match(JSON.stringify(found), /C\/Salt/);
+  L.remove(it.id);
+});
+
+test('stored pages are served without scripts, with ranges, and redirects stay inside the archive', async () => {
+  const data = mkdtempSync(join(tmpdir(), 'ready-library-http-'));
+  const port = 20000 + Math.floor(Math.random() * 20000);
+  child = spawn(process.execPath, ['server/index.mjs'], { env: { ...process.env, PORT: String(port), DATA_DIR: data, DB_PATH: join(data, 'r.db'), APP_PASSCODE: '', INGRESS_PORT: '' }, stdio: 'ignore' });
+  const base = `http://127.0.0.1:${port}/api/library`;
+  await until(async () => { try { return (await fetch(base)).ok; } catch { return false; } }, 15000);
+  const zim = sampleZim();
+  const j = async (m, p, body) => { const r = await fetch(base + p, { method: m, headers: { 'content-type': 'application/json' }, body: body && JSON.stringify(body) }); assert.ok(r.ok, `${m} ${p}: ${r.status}`); return r.json(); };
+  const u = await j('POST', '/uploads', { name: 'w.zim', size: zim.length });
+  assert.ok((await fetch(`${base}/uploads/${u.id}?offset=0`, { method: 'PUT', body: zim, headers: { 'content-type': 'application/octet-stream' } })).ok);
+  const it = await j('POST', `/uploads/${u.id}/finish`);
+  const page = await fetch(`${base}/${it.id}/content/C/Water`);
+  const csp = page.headers.get('content-security-policy');
+  assert.match(csp, /sandbox allow-same-origin/);
+  assert.match(csp, /script-src 'none'/);
+  assert.doesNotMatch(csp, /allow-scripts/);
+  assert.match(await page.text(), /href="https:\/\/example.org\/" target="_blank"/);
+  const red = await fetch(`${base}/${it.id}/content/C/H2O`, { redirect: 'manual' });
+  assert.equal(red.headers.get('location'), '../C/Water');
+  assert.match(await (await fetch(`${base}/${it.id}/content/C/Eau/%C3%A7%3Fa`)).text(), /Accents/);
+  assert.match(await (await fetch(`${base}/${it.id}/content/C/Eau/%C3%A7?a`)).text(), /Accents/);
+  const part = await fetch(`${base}/${it.id}/content/C/v.mp4`, { headers: { range: 'bytes=2-4' } });
+  assert.deepEqual([part.status, part.headers.get('content-range'), await part.text()], [206, 'bytes 2-4/10', '234']);
+  assert.equal((await fetch(`${base}/${it.id}/content/C/..%2F..%2Fready.db`)).status, 404);
+  const doc = await fetch(`${base}/${it.id}/content/C/doc.pdf`);
+  assert.match(await doc.text(), /name="ready-file" content="application\/pdf"/);
+  const rawPdf = await fetch(`${base}/${it.id}/content/C/doc.pdf?raw=1`);
+  assert.deepEqual([rawPdf.headers.get('content-type'), rawPdf.headers.get('content-security-policy'), await rawPdf.text()], ['application/pdf', null, '%PDF-1.4']);
+  const file = await fetch(`${base}/${it.id}/file`);
+  assert.match(file.headers.get('content-disposition'), /^attachment; filename\*=UTF-8''Survival%20wiki\.zim/);
+  assert.equal((await file.arrayBuffer()).byteLength, zim.length);
+  await j('DELETE', `/${it.id}`);
+});

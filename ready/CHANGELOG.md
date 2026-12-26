@@ -1,5 +1,20 @@
 # Changelog
 
+## 1.49.0
+
+- **New Library page** (menu → Stock). Keep books, guides and whole offline encyclopedias on your server and read them without internet: **PDF, EPUB and Kiwix (ZIM) files**, plus pictures, audio, video and text. Ready opens Kiwix archives itself; you don't need a Kiwix server.
+  - **Add** offers a list of free picks (first aid, water, food, repair, reference), the whole **Kiwix catalog**, any web address, or an upload from your device. Downloads continue where they stopped after a cut or a restart, and can be paused.
+  - **Search** looks through the text of everything at once, down to the page of a PDF. Archives over 500,000 pages or 4 GB are searched by title until you tap **Make the text searchable**.
+  - The assistant can search and read the library and links to the page it used.
+  - This is separate from **Manuals & warranties**, which stays for the equipment you own.
+  - Home Assistant backups leave Kiwix archives out, because they can be many gigabytes. After a restore, **Resume** downloads them again. PDFs and EPUBs are in the backup.
+- **Recovery & claims** (button on **Scenarios**): a recovery checklist by phase (first 24 hours, week, month, year) and a log of claims and expenses with amounts, reference numbers and follow-up dates. The dashboard reminds you when a follow-up is due.
+- **Stay or go** (on **Scenarios**): decide now what makes you leave, who decides, where you go and your backup, the room you stay in, and when you last drove the route. It prints with the binder.
+- **Two new scenarios:** cyberattack or payment outage, and stranded or lost.
+- **Start tonight:** the setup wizard now ends with eight free things to do in one evening. Already set up? Add it from **Lists & kits**.
+- **Seven new reference cards:** stroke, heart attack, seizure and severe allergy; when regular care is interrupted; helping someone in distress; radiation; chemical release; what not to do; lost or stranded.
+- **New lists:** digital hardening, renters, disability and access needs, and older people living alone. **New recurring tasks:** an offline look-up drill and a yearly digital check-up.
+
 ## 1.48.0
 
 - **Generator test runs follow your own schedule.** The reminder was always every 30 days. It now follows your recurring task for the generator (like "Run generator under load"), or **Test run every (days)** on the generator itself (**Power** → your generator). 0 turns it off. Each generator shows how often and when the next run is.

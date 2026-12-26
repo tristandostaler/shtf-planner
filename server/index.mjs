@@ -17,6 +17,7 @@ import * as photos from './photos.mjs';
 import * as gdrive from './gdrive.mjs';
 import * as maps from './maps.mjs';
 import * as manuals from './manuals.mjs';
+import * as library from './library.mjs';
 import * as ha from './ha.mjs';
 import * as officialAlerts from './official-alerts.mjs';
 import { exportChirp, importChirp } from './chirp.mjs';
@@ -45,12 +46,13 @@ openDb();
 applyCustomizations();
 try { photos.prunePhotos(); } catch (e) { console.error('[photos] prune failed:', e.message); }
 try { manuals.pruneFiles(); manuals.resumeIndexing(); } catch (e) { console.error('[manuals] startup failed:', e.message); }
+try { library.resumeWork(); } catch (e) { console.error('[library] startup failed:', e.message); }
 
 const app = express();
 app.disable('x-powered-by');
 // Vault uploads are streamed (below), so their bodies must not be parsed here, even when the file is JSON.
 const jsonBody = express.json({ limit: '20mb' });
-const rawBody = (req) => (req.method === 'POST' && (req.path === '/api/vault/files' || req.path === '/api/photos' || req.path === '/api/maps' || req.path === '/api/manuals' || req.path === '/api/manuals/docs' || req.path === '/api/chats/files' || req.path === '/api/snapshot/pdf')) || (req.method === 'PUT' && req.path.startsWith('/api/maps/uploads/'));
+const rawBody = (req) => (req.method === 'POST' && (req.path === '/api/vault/files' || req.path === '/api/photos' || req.path === '/api/maps' || req.path === '/api/manuals' || req.path === '/api/manuals/docs' || req.path === '/api/chats/files' || req.path === '/api/snapshot/pdf')) || (req.method === 'PUT' && /^\/api\/(maps|library)\/uploads\//.test(req.path));
 app.use((req, res, next) => (rawBody(req) ? next() : jsonBody(req, res, next)));
 app.use((req, res, next) => {
   if (viaIngress(req) && normIp(req.socket.remoteAddress) !== INGRESS_PROXY_IP) return res.status(403).type('text').send('Forbidden');
@@ -61,9 +63,9 @@ app.use((req, res, next) => {
   next();
 });
 
-const wrap = (fn) => async (req, res) => {
+const wrap = (fn) => async (req, res, next) => {
   try {
-    const out = await fn(req, res);
+    const out = await fn(req, res, next);
     if (out !== undefined && !res.headersSent) res.json(out);
   } catch (e) {
     const status = e.status || 500;
@@ -424,6 +426,77 @@ app.get('/api/manuals/docs/:id/file', wrap((req, res) => {
     'Cache-Control': 'private, max-age=3600',
     'Content-Disposition': `${inline ? 'inline' : 'attachment'}; filename*=UTF-8''${encodeURIComponent(fname)}`,
   } }, (e) => (e && !res.headersSent ? reject(e) : resolve())));
+}));
+
+// ---------------- library ----------------
+
+app.get('/api/library', wrap(() => library.list()));
+app.post('/api/library/uploads', wrap((req) => library.startUpload({ name: req.body?.name, size: req.body?.size })));
+app.get('/api/library/uploads/:id', wrap((req) => library.uploadStatus(req.params.id)));
+app.put('/api/library/uploads/:id', wrap(async (req) => {
+  try { return await library.writeChunk(req.params.id, req.query.offset, req, { declared: Number(req.get('content-length') || 0) }); } catch (e) { req.resume(); throw e; }
+}));
+app.post('/api/library/uploads/:id/finish', wrap((req) => library.finishUpload(req.params.id)));
+app.delete('/api/library/uploads/:id', wrap((req) => library.abortUpload(req.params.id)));
+app.get('/api/library/search', wrap((req) => library.search(req.query.q, { id: req.query.id || null, limit: req.query.limit })));
+app.get('/api/library/kiwix', wrap((req) => library.kiwixCatalog({ q: req.query.q, lang: req.query.lang, start: req.query.start })));
+app.post('/api/library/download', wrap((req) => (req.body?.suggestion ? library.downloadSuggestion(req.body.suggestion) : library.startDownload(req.body))));
+app.get('/api/library/:id', wrap((req) => library.get(req.params.id)));
+app.patch('/api/library/:id', wrap((req) => library.update(req.params.id, req.body)));
+app.delete('/api/library/:id', wrap((req) => library.remove(req.params.id)));
+app.post('/api/library/:id/pause', wrap((req) => library.pause(req.params.id)));
+app.post('/api/library/:id/resume', wrap((req) => library.resume(req.params.id)));
+app.post('/api/library/:id/fulltext', wrap((req) => library.setFullText(req.params.id, req.body?.on !== false)));
+app.get('/api/library/:id/titles', wrap((req) => library.titles(req.params.id, req.query)));
+app.get('/api/library/:id/text', wrap((req) => library.text(req.params.id, req.query.from, req.query.to)));
+app.get('/api/library/:id/cover', wrap((req, res) => {
+  const c = library.cover(req.params.id);
+  res.set({ 'Content-Type': c.mime, 'Cache-Control': 'private, max-age=86400', 'Content-Security-Policy': "default-src 'none'; sandbox" }).send(c.data);
+}));
+app.get('/api/library/:id/file', wrap((req, res) => {
+  const f = library.filePath(req.params.id);
+  const inline = f.inline && req.query.download !== '1';
+  return new Promise((resolve, reject) => res.sendFile(f.path, { headers: {
+    'Content-Type': inline ? f.mime : 'application/octet-stream',
+    'Content-Disposition': `${inline ? 'inline' : 'attachment'}; filename*=UTF-8''${encodeURIComponent(f.name).replace(/['()*]/g, (c) => `%${c.charCodeAt(0).toString(16).toUpperCase()}`)}`,
+    'Cache-Control': 'private, no-cache',
+  } }, (e) => (e && !res.headersSent ? reject(e) : resolve())));
+}));
+// Pages inside a book or archive. They come from the internet, so they are shown without scripts and cannot reach
+// anything but their own archive: the policy holds even when such a page is opened outside the reader's frame.
+const LIBRARY_CSP = "sandbox allow-same-origin allow-popups allow-popups-to-escape-sandbox; default-src 'self' data: blob:; script-src 'none'; style-src 'self' 'unsafe-inline' data:; img-src 'self' data: blob:; media-src 'self' data: blob:; font-src 'self' data:; connect-src 'none'; frame-src 'none'; form-action 'none'; base-uri 'self'; object-src 'none'";
+app.use('/api/library/:id/content', wrap((req, res, next) => {
+  if (req.method !== 'GET' && req.method !== 'HEAD') return next();
+  const parts = req.path.replace(/^\//, '').split('/');
+  let path;
+  try { path = parts.map(decodeURIComponent).join('/'); } catch { throw Object.assign(new Error('Bad address'), { status: 400 }); }
+  const raw = req.query.raw === '1';
+  const q = raw ? -1 : req.originalUrl.indexOf('?');
+  let c;
+  try { c = library.content(req.params.id, path, { raw }); } catch (e) {
+    // Some archives keep the question mark of the original address in the page's name.
+    if (e.status !== 404 || q < 0) throw e;
+    let tail = req.originalUrl.slice(q);
+    try { tail = decodeURIComponent(tail); } catch {}
+    c = library.content(req.params.id, path + tail);
+  }
+  if (c.redirect != null) return res.redirect(302, '../'.repeat(parts.length - 1) + c.redirect.split('/').map(encodeURIComponent).join('/').replace(/^(?=[^/]*:)/, './'));
+  res.set({ 'Content-Type': c.mime, 'Content-Security-Policy': LIBRARY_CSP, 'Cache-Control': 'private, max-age=3600' });
+  // The browser's own PDF viewer does not work in a sandbox. It runs nothing of the archive.
+  if (raw && c.mime === 'application/pdf') res.removeHeader('Content-Security-Policy');
+  if (c.attachment) res.set('Content-Disposition', 'attachment');
+  if (c.data) return void res.send(c.data);
+  res.set('Accept-Ranges', 'bytes');
+  const range = c.size ? req.range(c.size) : undefined;
+  if (range === -1) return void res.status(416).set('Content-Range', `bytes */${c.size}`).end();
+  const { start, end } = Array.isArray(range) && range.type === 'bytes' && range.length === 1 ? range[0] : { start: 0, end: c.size - 1 };
+  if (Array.isArray(range)) res.status(206).set('Content-Range', `bytes ${start}-${end}/${c.size}`);
+  res.set('Content-Length', String(Math.max(0, end - start + 1)));
+  if (req.method === 'HEAD' || !c.size) return void res.end();
+  const s = library.openRange(c, start, end);
+  s.on('error', () => res.destroy());
+  res.on('close', () => s.destroy());
+  s.pipe(res);
 }));
 
 // ---------------- user manuals ----------------

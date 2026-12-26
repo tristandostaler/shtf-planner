@@ -31,6 +31,9 @@ export function htmlToText(html) {
   return tidy(decodeEntities(s));
 }
 
+/** Text of a page for indexing: like htmlToText without the link addresses, and on one line per block. */
+export const quickText = (html) => htmlToText(String(html || '').replace(/<a\b[^>]*>/gi, '').replace(/<\/a\s*>/gi, ''));
+
 function decodeBytes(buf, charset) {
   try { return new TextDecoder(String(charset || 'utf-8').trim().toLowerCase()).decode(buf); } catch { return new TextDecoder('utf-8').decode(buf); }
 }

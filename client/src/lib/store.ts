@@ -14,9 +14,11 @@ type State = {
   ha: any;
   /** Stored manual PDFs by file id: pages, index status, bookmarks (server/manuals.mjs). */
   manualFiles: Record<number, any>;
+  /** The library's items and the free disk space (server/library.mjs). Null until loaded. */
+  library: { items: any[]; free: number | null } | null;
 };
 
-let state: State = { loaded: false, offline: false, meta: null, settings: {}, data: {}, dashboard: null, maps: [], ha: null, manualFiles: {} };
+let state: State = { loaded: false, offline: false, meta: null, settings: {}, data: {}, dashboard: null, maps: [], ha: null, manualFiles: {}, library: null };
 const listeners = new Set<() => void>();
 const set = (patch: Partial<State>) => { state = { ...state, ...patch }; listeners.forEach((l) => l()); };
 const subscribe = (l: () => void) => { listeners.add(l); return () => listeners.delete(l); };
@@ -32,6 +34,8 @@ export const useMeta = () => useStore((s) => s.meta);
 export const useMaps = () => useStore((s) => s.maps);
 export const useHa = () => useStore((s) => s.ha);
 export const useManualFiles = () => useStore((s) => s.manualFiles);
+export const useLibrary = () => useStore((s) => s.library);
+export async function loadLibrary() { try { set({ library: await api('/library') }); } catch {} }
 export async function loadManualFiles() { try { set({ manualFiles: await api('/manuals/files') }); } catch {} }
 export async function loadMaps() { try { set({ maps: await api('/maps') }); } catch {} }
 export async function loadHa() { try { set({ ha: await api('/ha') }); } catch {} }
@@ -74,6 +78,7 @@ export async function refresh(names: string[]) {
   await Promise.all(wanted.map(async (n) => {
     if (n === 'settings') { set({ settings: await api('/settings') }); return; }
     if (n === 'vault') { await loadVault(); return; }
+    if (n === 'library') { if (state.library) await loadLibrary(); return; }
     if (n === 'maps') { await loadMaps(); return; }
     if (n === 'ha') { await loadHa(); return; }
     if (!(n in state.data)) return;

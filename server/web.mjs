@@ -160,6 +160,33 @@ export async function safeFetch(url, opts = {}) {
   throw new Error('The site redirected too many times');
 }
 
+/**
+ * Opens a public file for streaming (large downloads to the library): same address checks as safeFetch on every hop, but
+ * the body is left to the caller. Resolves with { url, status, headers, res }. Without a deadline: a connection that stays
+ * silent for TIMEOUT_MS is dropped, and `signal` cancels.
+ */
+export async function safeStream(url, { headers = {}, signal, trustedOrigin } = {}) {
+  let u;
+  try { u = new URL(url); } catch { throw new BlockedError('That is not a valid web address'); }
+  for (let hop = 0; hop <= MAX_REDIRECTS; hop++) {
+    const trusted = !!trustedOrigin && u.origin === trustedOrigin;
+    if (trusted) checkTrustedUrl(u); else checkUrl(u);
+    let res;
+    try { res = await once(u, { headers: { accept: '*/*', ...headers }, signal, trusted }); } catch (e) {
+      const blocked = e instanceof BlockedError ? e : e.cause instanceof BlockedError ? e.cause : null;
+      if (blocked) throw blocked;
+      throw Object.assign(new Error(e.code === 'TIMEOUT' ? e.message : `Could not reach ${u.hostname}: ${e.code || e.message}`), { code: e.code || 'NETWORK' });
+    }
+    if (res.statusCode >= 300 && res.statusCode < 400 && res.headers.location) {
+      res.resume();
+      try { u = new URL(res.headers.location, u); } catch { throw new BlockedError('The site redirected to an invalid address'); }
+      continue;
+    }
+    return { url: u.href, status: res.statusCode, headers: res.headers, res };
+  }
+  throw new Error('The site redirected too many times');
+}
+
 const ENTITIES = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: ' ', ndash: '–', mdash: '—', hellip: '…', rsquo: '’', lsquo: '‘', rdquo: '”', ldquo: '“', copy: '©', deg: '°' };
 const decodeEntities = (s) => s.replace(/&(#x?[0-9a-f]+|[a-z]+);/gi, (m, e) => {
   if (e[0] === '#') { const n = e[1].toLowerCase() === 'x' ? parseInt(e.slice(2), 16) : Number(e.slice(1)); return n > 0 && n < 0x110000 ? String.fromCodePoint(n) : ''; }

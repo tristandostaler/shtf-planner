@@ -8,6 +8,7 @@ maplibregl.setWorkerUrl(workerUrl);
 import { Map as MapIcon, Star, Upload, Trash2, LocateFixed, Plus, Home, ZoomIn, ZoomOut, Globe, FileText, Layers, X, Crosshair, Maximize2, Minimize2, GripHorizontal, GripVertical, Download, Route as RouteIcon } from 'lucide-react';
 import * as C from '../../../shared/calculators.mjs';
 import { BASE } from '../lib/api';
+import { sizeLabel, uploadInPieces } from '../lib/upload';
 import { streetStyle, keepFilled, useStreetMap, loadStreetMapSize, savedTileKeys, clearStreetMap, saveTiles, cancelSaving } from '../lib/streetMap';
 import { AREA_TILE_LIMIT, OSM_MAX_ZOOM, countTiles, defaultRange, listTiles, zoomDetail } from '../../../shared/maptiles.mjs';
 import { useMaps, useRows, useSettings, saveSettings, loadMaps, updateRow, deleteRow } from '../lib/store';
@@ -32,7 +33,6 @@ const WIDTH_KEY = 'ready.map-width';
 
 type Place = { key: string; name: string; lat: number; lon: number; icon: string; collection?: string; row?: any };
 const tileUrl = (id: number) => `${location.origin}${BASE}/api/maps/${id}/tiles/{z}/{x}/{y}`;
-const sizeLabel = (b: number) => (b > 1024 ** 3 ? `${fmtNum(b / 1024 ** 3, 1)} GB` : `${fmtNum(b / 1024 ** 2, 1)} MB`);
 
 function classify(id: string) {
   const s = id.toLowerCase();
@@ -445,49 +445,6 @@ function PdfMap({ planner, page, m, places, me, onPick }: { planner: Planner; pa
   );
 }
 
-/** Sends one piece; resolves with the server's reply, rejects with { status } (0 when the connection failed). */
-function putPiece(id: string, offset: number, blob: Blob, onProgress: (n: number) => void) {
-  return new Promise<any>((resolve, reject) => {
-    const x = new XMLHttpRequest();
-    x.open('PUT', `${BASE}/api/maps/uploads/${id}?offset=${offset}`);
-    x.setRequestHeader('content-type', 'application/octet-stream');
-    x.upload.onprogress = (e) => onProgress(e.loaded);
-    x.onload = () => { let d: any = null; try { d = JSON.parse(x.responseText); } catch {} x.status < 300 ? resolve(d) : reject(Object.assign(new Error(d?.error || `Upload failed (${x.status})`), { status: x.status })); };
-    x.onerror = () => reject(Object.assign(new Error('Upload failed: connection lost'), { status: 0 }));
-    x.send(blob);
-  });
-}
-
-/**
- * Uploads a map in pieces, so proxies in front of Ready (Home Assistant ingress, nginx, Cloudflare…) that refuse
- * large requests with "413 Content Too Large" never see one. A refused piece is retried smaller; a dropped
- * connection resumes from what the server has.
- */
-async function uploadMap(file: File, onProgress: (p: number) => void) {
-  const { id } = await api('/maps/uploads', { method: 'POST', body: { name: file.name, size: file.size } });
-  let chunk = 8 * 1024 * 1024, offset = 0, failures = 0;
-  try {
-    while (offset < file.size) {
-      const piece = file.slice(offset, Math.min(file.size, offset + chunk));
-      try {
-        const r = await putPiece(id, offset, piece, (n) => onProgress((offset + n) / file.size));
-        offset = r.received; failures = 0;
-      } catch (e: any) {
-        if (e.status === 413 && chunk > 256 * 1024) { chunk = Math.floor(chunk / 4); continue; }
-        if (e.status && e.status !== 409 && e.status < 500) throw e;
-        if (++failures > 5) throw e;
-        await new Promise((r) => setTimeout(r, 1000 * failures));
-        offset = (await api(`/maps/uploads/${id}`)).received;
-      }
-    }
-    onProgress(1);
-    return await api(`/maps/uploads/${id}/finish`, { method: 'POST' });
-  } catch (e) {
-    api(`/maps/uploads/${id}`, { method: 'DELETE' }).catch(() => {});
-    throw e;
-  }
-}
-
 /**
  * Holds a map: fullscreen button, and handles to drag its height (below), its width (right) or both (corner).
  * Sizes are remembered on this device. The width is that of the map column; the side column takes the rest.
@@ -687,7 +644,7 @@ export default function MapsPage() {
     if (!f) return;
     setProgress(0);
     try {
-      const m = await uploadMap(f, setProgress);
+      const m = await uploadInPieces('/maps/uploads', f, setProgress);
       await loadMaps();
       setSel(m);
       toast(m.kind === 'pdf' ? (m.georef ? `Added "${m.name}" (georeferenced: your position shows on it)` : `Added "${m.name}" (not georeferenced: no GPS position on it)`) : `Added "${m.name}"`);

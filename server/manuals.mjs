@@ -161,7 +161,8 @@ export function filePath(id) {
 
 // ---------- indexing ----------
 
-function extract(path) {
+/** Text of every page of a PDF, its bookmarks and title, read in a worker thread: { pages, outline, title }. */
+export function extract(path) {
   return new Promise((resolve, reject) => {
     const w = new Worker(new URL('./manual-worker.mjs', import.meta.url), { workerData: { path }, resourceLimits: { maxOldGenerationSizeMb: 1024 } });
     const timer = setTimeout(() => { w.terminate(); reject(new Error('Reading the PDF took too long')); }, INDEX_TIMEOUT_MS);

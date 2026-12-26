@@ -22,7 +22,7 @@ function pageText(items) {
     if (it.hasEOL) { text += `${line}\n`; line = ''; } else if (it.str && !/\s$/.test(it.str)) line += ' ';
   }
   text += line;
-  return text.replace(/\u0000/g, '').replace(/[ \t]{2,}/g, ' ').replace(/[ \t]+\n/g, '\n').replace(/\n{3,}/g, '\n\n').trim().slice(0, MAX_PAGE_CHARS);
+  return text.replace(/\u0000/g, '').replace(/[\u0001-\u0008\u000b-\u001f\u007f\ufffd]+/g, ' ').replace(/[ \t]{2,}/g, ' ').replace(/[ \t]+\n/g, '\n').replace(/\n{3,}/g, '\n\n').trim().slice(0, MAX_PAGE_CHARS);
 }
 
 async function outlineOf(pdf) {
@@ -50,7 +50,7 @@ console.log = console.warn = () => {};
 
 try {
   const pdfjs = await import('pdfjs-dist/legacy/build/pdf.mjs');
-  const data = new Uint8Array(readFileSync(workerData.path));
+  const data = new Uint8Array(workerData.data || readFileSync(workerData.path));
   const task = pdfjs.getDocument({
     data,
     disableFontFace: true,

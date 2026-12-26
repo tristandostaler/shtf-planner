@@ -2,14 +2,13 @@
 // Files live in DATA_DIR/maps/<id>.<ext>; their details in the map_files table. Tiles are served from the
 // archive itself: an .mbtiles file is a SQLite database (node:sqlite), a .pmtiles file is read by byte range.
 import { DatabaseSync } from 'node:sqlite';
-import { mkdirSync, openSync, readSync, closeSync, fstatSync, createWriteStream, renameSync, rmSync, statfsSync, readFileSync, existsSync, writeFileSync, truncateSync, readdirSync, statSync } from 'node:fs';
-import { once } from 'node:events';
-import { randomBytes } from 'node:crypto';
+import { mkdirSync, openSync, readSync, closeSync, fstatSync, createWriteStream, renameSync, rmSync, statfsSync, readFileSync, existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { gunzipSync, inflateSync, brotliDecompressSync, constants as zc } from 'node:zlib';
 import * as zlib from 'node:zlib';
 import { getDb, DATA_DIR } from './db.mjs';
 import { bus } from './crud.mjs';
+import { chunkedUploads, MAX_CHUNK_BYTES } from './uploads.mjs';
 
 export const MAPS_DIR = join(DATA_DIR, 'maps');
 export const MAX_MAP_BYTES = Math.max(1, Number(process.env.MAPS_MAX_FILE_MB) || 16384) * 1024 * 1024;
@@ -124,99 +123,19 @@ export async function saveUpload(stream, { name, declared = 0 }) {
   return finalize(tmp, name, kind, size);
 }
 
-// ---------------------------------------------------------------- chunked uploads
-// Large maps are sent in pieces, so a proxy in front of Ready (Home Assistant ingress, nginx, Cloudflare…)
-// never sees one huge request body: those often refuse anything over ~100 MB with "413 Content Too Large".
+// ---------------------------------------------------------------- chunked uploads (server/uploads.mjs)
 
-export const MAX_CHUNK_BYTES = 64 * 1024 * 1024;
-const STALE_MS = 6 * 60 * 60 * 1000;
-const uploads = new Map(); // id -> { tmp, name, kind, size, received, touched, busy }
-
-function dropStale() {
-  const now = Date.now();
-  for (const [id, u] of uploads) if (!u.busy && now - u.touched > STALE_MS) { rmSync(u.tmp, { force: true }); uploads.delete(id); }
-  // Pieces left behind by a restart
-  try {
-    const live = new Set([...uploads.values()].map((u) => u.tmp));
-    for (const f of readdirSync(MAPS_DIR)) {
-      if (!f.endsWith('.part')) continue;
-      const p = join(MAPS_DIR, f);
-      try { if (!live.has(p) && now - statSync(p).mtimeMs > STALE_MS) rmSync(p, { force: true }); } catch {}
-    }
-  } catch {}
-}
-
-function upload(id) {
-  const u = uploads.get(String(id));
-  if (!u) throw err('That upload is no longer open. Start it again.', 404);
-  return u;
-}
-
-/** Opens a chunked upload of a file of `size` bytes. Returns { id, received, chunk }. */
-export function startUpload({ name, size }) {
-  table();
-  const kind = kindFor(name);
-  const declared = Number(size);
-  if (!Number.isInteger(declared) || declared <= 0) throw err('Give the file size in bytes');
-  checkDeclared(declared);
-  mkdirSync(MAPS_DIR, { recursive: true });
-  dropStale();
-  const id = randomBytes(12).toString('hex');
-  const tmp = join(MAPS_DIR, `upload-${id}.part`);
-  writeFileSync(tmp, '', { mode: 0o600 });
-  uploads.set(id, { tmp, name: String(name), kind, size: declared, received: 0, touched: Date.now(), busy: false });
-  return { id, received: 0, size: declared };
-}
-
-export function uploadStatus(id) {
-  const u = upload(id);
-  return { id: String(id), received: u.received, size: u.size };
-}
-
-/** Appends one piece. offset must equal the bytes received so far; a failed piece is rolled back. */
-export async function writeChunk(id, offset, stream, { declared = 0 } = {}) {
-  const u = upload(id);
-  if (u.busy) throw err('A piece of this upload is still arriving', 409);
-  if (Number(offset) !== u.received) throw err(`Expected the piece at byte ${u.received}`, 409);
-  if (declared > MAX_CHUNK_BYTES) throw err('That piece is too large', 413);
-  u.busy = true;
-  const w = createWriteStream(u.tmp, { flags: 'a' });
-  let n = 0;
-  try {
-    for await (const c of stream) {
-      n += c.length;
-      if (n > MAX_CHUNK_BYTES) throw err('That piece is too large', 413);
-      if (u.received + n > u.size) throw err('More data than the file size given', 400);
-      if (!w.write(c)) await once(w, 'drain');
-    }
-    if (declared && n !== declared) throw err('The piece was cut off. Try again.');
-    await new Promise((resolve, reject) => w.end((e) => (e ? reject(e) : resolve())));
-    u.received += n;
-    return { id: String(id), received: u.received, size: u.size };
-  } catch (e) {
-    await new Promise((r) => { if (w.closed) r(); else { w.once('close', r); w.destroy(); } });
-    try { truncateSync(u.tmp, u.received); } catch {}
-    throw e;
-  } finally {
-    u.busy = false;
-    u.touched = Date.now();
-  }
-}
-
-/** Checks the complete file and adds it as a map. */
-export function finishUpload(id) {
-  const u = upload(id);
-  if (u.busy) throw err('A piece of this upload is still arriving', 409);
-  if (u.received !== u.size) throw err(`The upload is incomplete (${u.received} of ${u.size} bytes)`);
-  uploads.delete(String(id));
-  return finalize(u.tmp, u.name, u.kind, u.size);
-}
-
-export function abortUpload(id) {
-  const u = uploads.get(String(id));
-  if (u) { uploads.delete(String(id)); if (!u.busy) rmSync(u.tmp, { force: true }); }
-  return { ok: true };
-}
+export { MAX_CHUNK_BYTES };
+export const { startUpload, uploadStatus, writeChunk, finishUpload, abortUpload } = chunkedUploads({
+  dir: MAPS_DIR,
+  open({ name, size }) {
+    table();
+    const kind = kindFor(name);
+    checkDeclared(size);
+    return kind;
+  },
+  done: ({ tmp, name, size, info }) => finalize(tmp, name, info, size),
+});
 
 function inspect(path, kind) {
   if (kind === 'mbtiles') return mbtilesMeta(path);

@@ -862,3 +862,28 @@ test('replacing a chat message keeps the chosen attachments, and changes nothing
   assert.deepEqual(r.documents.map((d) => d.name), ['two.txt']);
   assert.deepEqual([count('chat_messages'), count('chat_images'), count('chat_documents')], [0, 2, 1]);
 });
+
+test('claims to follow up are alerts until resolved', () => {
+  const day = (n) => new Date(Date.now() + n * 864e5).toLocaleDateString('en-CA');
+  const claim = crud.create('crisis_log', { text: 'Insurance claim for the roof', kind: 'claim', amount: 1200, reference: 'A-1', follow_up: day(1) }, ctx());
+  const far = crud.create('crisis_log', { text: 'Later', kind: 'claim', follow_up: day(20) }, ctx());
+  const mine = (id) => calc.alerts().find((a) => a.type === 'claim-follow-up' && a.id === id);
+  assert.equal(mine(claim.id).level, 'info');
+  assert.equal(mine(claim.id).to, '/recovery');
+  assert.equal(mine(far.id), undefined);
+  crud.update('crisis_log', claim.id, { follow_up: day(-2) }, ctx());
+  assert.equal(mine(claim.id).level, 'warn');
+  crud.update('crisis_log', claim.id, { resolved: true }, ctx());
+  assert.equal(mine(claim.id), undefined);
+});
+
+test('the scenarios, lists and tasks added in 1.49.0 can be applied', () => {
+  const cat = templates.templateCatalog();
+  const keys = JSON.stringify(cat);
+  for (const k of ['cyber', 'stranded', 'tonight', 'recovery', 'digital', 'renter', 'access', 'senior_alone']) assert.ok(keys.includes(`"${k}"`), k);
+  const s = templates.applyScenario('stranded', ctx());
+  assert.ok(crud.list('scenario_steps', { filter: { scenario_id: (s.scenario || s).id } }).length > 5);
+  const l = templates.applyList('recovery', ctx());
+  const items = crud.list('list_items', { filter: { list_id: (l.list || l).id } });
+  assert.deepEqual([...new Set(items.map((i) => i.category))].sort(), ['1. First 24 hours', '2. First week', '3. First month', '4. First year']);
+});

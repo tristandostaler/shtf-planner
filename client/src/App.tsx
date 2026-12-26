@@ -2,7 +2,7 @@ import { lazy, Suspense, useEffect, useState, useSyncExternalStore } from 'react
 import { BrowserRouter, NavLink, Route, Routes, useLocation, useNavigate, Link } from 'react-router-dom';
 import {
   LayoutDashboard, Users, Siren, Package, ListChecks, FileText, BatteryCharging, Banknote, Radio, CalendarCheck,
-  GraduationCap, ShoppingCart, Printer, History, Settings as SettingsIcon, Sparkles, Menu, WifiOff, Lock, Vault as VaultIcon, SlidersHorizontal, Map as MapIcon, Calculator, BookOpen,
+  GraduationCap, ShoppingCart, Printer, History, Settings as SettingsIcon, Sparkles, Menu, WifiOff, Lock, Vault as VaultIcon, SlidersHorizontal, Map as MapIcon, Calculator, BookOpen, Library as LibraryIcon,
 } from 'lucide-react';
 import { bootstrap, connectLive, useStore, useDashboard } from './lib/store';
 import { api, setUnauthorizedHandler, BASE } from './lib/api';
@@ -30,6 +30,7 @@ import Onboarding from './pages/Onboarding';
 import ToolsPage from './pages/Tools';
 import Manuals, { ManualDetail } from './pages/Manuals';
 import Recovery from './pages/Recovery';
+import Library, { LibraryDetail } from './pages/Library';
 import { EquipmentDocDetail } from './pages/EquipmentDocs';
 // The map viewer (MapLibre) is large: load it only when the Maps page opens.
 const MapsPage = lazy(() => import('./pages/Maps'));
@@ -48,6 +49,7 @@ export const NAV = [
     { to: '/documents', label: 'Documents', icon: FileText },
     { to: '/vault', label: 'Document vault', icon: VaultIcon },
     { to: '/manuals', label: 'Manuals & warranties', icon: BookOpen },
+    { to: '/library', label: 'Library', icon: LibraryIcon },
     { to: '/power', label: 'Power & batteries', icon: BatteryCharging },
     { to: '/cash', label: 'Cash', icon: Banknote },
     { to: '/shopping', label: 'Shopping', icon: ShoppingCart },
@@ -93,6 +95,7 @@ export const ROUTE_FOR: Record<string, (id?: number | null, extra?: { pdf_page?:
   cash: () => '/cash', comms: () => '/comms', tasks: () => '/tasks', skills: () => '/skills', shopping: () => '/shopping', binder: () => '/binder',
   settings: () => '/settings', history: () => '/history', customize: () => '/customize', tools: () => '/tools', maps: () => '/maps',
   manuals: () => '/manuals', manual: (id, extra) => (id ? `/manuals/${id}${extra?.pdf_page ? `?page=${extra.pdf_page}` : ''}` : '/manuals'),
+  library: () => '/library', library_item: (id) => (id ? `/library/${id}` : '/library'),
   equipment_doc: (id) => (id ? `/manuals/doc/${id}` : '/manuals'),
 };
 
@@ -201,6 +204,8 @@ function Shell() {
           <Route path="/manuals" element={<Manuals />} />
           <Route path="/manuals/:id" element={<ManualDetail />} />
           <Route path="/manuals/doc/:id" element={<EquipmentDocDetail />} />
+          <Route path="/library" element={<Library />} />
+          <Route path="/library/:id" element={<LibraryDetail />} />
           <Route path="/maps" element={<Suspense fallback={<div className="page"><div className="card muted">Loading maps…</div></div>}><MapsPage /></Suspense>} />
           <Route path="/more" element={<More />} />
           <Route path="*" element={<Dashboard />} />

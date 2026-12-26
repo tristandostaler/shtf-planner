@@ -44,6 +44,10 @@ Several changes in one session can share one version bump; bump once before the 
 | `server/ai/tools.mjs` | Tool definitions the model sees and their implementations |
 | `server/vault.mjs` | Document vault: sealed-box encryption (X25519 + AES-GCM, private key wrapped by the scrypt-derived vault password), unlock tokens, files table `vault_files`, many-to-many `vault_links` to checklist documents; content in `vault_chunks` (format 2, chunked AES-GCM) |
 | `server/manuals.mjs` | User manuals (and PDFs attached in the chat: `chat_documents.file_id`, uploaded by the browser to `POST /api/chats/files`), and the files of receipts & warranties (`equipment_docs`: PDFs, photos, emails, text; `sniffType`, `readDoc`): PDFs in `DATA_DIR/manuals` (table `manual_files`, deduplicated by SHA-256), page text in the FTS5 table `manual_text` (one row per page), search, page reading, downloads through `safeFetch`, pruning. `manuals` records point at a file via the app-only `file_id`. Text is extracted by `server/manual-worker.mjs` (pdf.js in a worker thread) |
+| `server/library.mjs` | The library: files in `DATA_DIR/library`, tables `library_items` and `library_text` (outside `crud`, so no undo), resumable downloads through `safeStream`, search, and `content()`, which serves stored pages with a strict sandbox CSP. `server/uploads.mjs`: chunked uploads shared with maps |
+| `server/zim.mjs`, `server/epub.mjs` | Readers of Kiwix archives and EPUBs, without dependencies. `Zim.documents()` lists archives that are only a script-driven list of files. Ported to the Android app as `ZimFile.kt` and `EpubBook.kt`: change both |
+| `server/library-worker.mjs` | Full-text index of one archive in a worker thread, in its own SQLite file `<id>.idx` |
+| `shared/library-catalog.mjs` | Library categories, suggestions (names and sizes checked against the live Kiwix catalog) and the catalog parser. Ported as `LibraryCatalog.kt` |
 | `server/textfiles.mjs` | Text of saved emails (.eml, MIME parts), HTML and text files, for indexing receipts and warranties |
 | `server/gdrive.mjs` | Google Drive folder sync into the vault (service-account JWT, read-only scope, scheduler) |
 | `server/web.mjs` | Internet access for the assistant, with the local network blocked (see below) |
@@ -114,4 +118,5 @@ Use a throwaway `DATA_DIR` for manual testing; the default `./data/ready.db` is 
 - **Vault:** never store vault file contents or names unsealed, and never let the assistant read vault files. Writes need only
   the public key; reads need `vault.requireKey(token)`. Google hosts are fixed (env overrides are for tests only); do not
   trust `token_uri` from a pasted key file. `test/vault.test.mjs` fakes Google locally.
+- **Library pages are untrusted:** never relax the sandbox or the CSP of `/api/library/:id/content`, or add `allow-scripts`; the pages come from the internet and are served from Ready's own origin.
 - **Docs:** user-visible changes usually need a line in `README.md` and/or `ready/DOCS.md`, besides the changelog.
