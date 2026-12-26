@@ -281,22 +281,52 @@ export function ftsQuery(q) {
   return words.map((w) => `"${w}"`).join(' OR ');
 }
 
-/** Pages that match a search, best first: [{ manual_id, manual, page, snippet }]. */
-export function search(query, { manualId, limit = 10 } = {}) {
+// What a receipt or warranty says besides its file. For a photo, or a pasted email, that is all there is to search.
+const DOC_TEXT = ['name', 'kind', 'store', 'order_number', 'serial_number', 'warranty_provider', 'coverage', 'claim_contact', 'details', 'notes'];
+const fold = (s) => String(s).normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
+
+/** Receipts and warranties whose record has every word of the search: [{ doc_id, doc, page: 0, snippet }]. */
+function searchRecords(docs, query) {
+  // "plugs" also finds "plug"; matches start at the beginning of a word, so "oil" does not find "foil".
+  const words = [...new Set(fold(query).match(/[\p{L}\p{N}]+/gu) || [])].filter((w) => w.length > 1 || /\d/.test(w)).slice(0, 16)
+    .map((w) => (w.length > 4 && !/\d/.test(w) ? w.replace(/(es|s)$/, '') : w));
+  if (!words.length) return [];
+  const out = [];
+  for (const d of docs) {
+    const parts = DOC_TEXT.map((k) => d[k]).filter(Boolean).join(' · ').normalize('NFC').split(/([\p{L}\p{N}\p{M}]+)/u); // odd positions are words
+    const hit = parts.map((p, i) => i % 2 === 1 && words.some((w) => fold(p).startsWith(w)));
+    if (!words.every((w) => parts.some((p, i) => hit[i] && fold(p).startsWith(w)))) continue;
+    const from = Math.max(0, hit.indexOf(true) - 16);
+    const snippet = parts.slice(from, from + 56).map((p, i) => (hit[from + i] ? `**${p}**` : p)).join('').replace(/\s+/g, ' ').trim();
+    out.push({ doc_id: d.id, doc: d.name, page: 0, snippet: `${from ? '…' : ''}${snippet}${from + 56 < parts.length ? '…' : ''}` });
+  }
+  return out;
+}
+
+/**
+ * Pages that match a search, best first: [{ manual_id, manual, page, snippet }]. With `docs`, receipts and warranties too, as
+ * { doc_id, doc, page, snippet, kind }: first those whose record matches (page 0), then pages of their files among the manuals'.
+ */
+export function search(query, { manualId, limit = 10, docs = false } = {}) {
   const fts = ftsQuery(query);
   if (!fts) return [];
+  const max = Math.min(Math.max(1, Number(limit) || 10), 40);
   let manuals = manualsFor();
   if (manualId) manuals = manuals.filter((m) => m.id === Number(manualId));
+  const papers = docs && !manualId ? crud.list('equipment_docs', { limit: 100000 }) : [];
   const byFile = new Map();
-  for (const m of manuals) { if (!byFile.has(m.file_id)) byFile.set(m.file_id, []); byFile.get(m.file_id).push(m); }
-  if (!byFile.size) return [];
+  const add = (fileId, make) => { if (!byFile.has(fileId)) byFile.set(fileId, []); byFile.get(fileId).push(make); };
+  for (const m of manuals) add(m.file_id, { manual_id: m.id, manual: m.name });
+  for (const d of papers) if (d.file_id) add(d.file_id, { doc_id: d.id, doc: d.name, kind: fileKind(fileRow(d.file_id)) });
+  const records = searchRecords(papers, query).slice(0, Math.ceil(max / 2));
+  if (!byFile.size) return records;
   const ids = [...byFile.keys()];
   const rows = getDb().prepare(`SELECT file_id, page, snippet(manual_text, 0, '**', '**', '…', 28) AS snippet, bm25(manual_text) AS score
     FROM manual_text WHERE manual_text MATCH ? AND file_id IN (${ids.map(() => '?').join(',')}) ORDER BY score LIMIT ?`)
-    .all(fts, ...ids, Math.min(Math.max(1, Number(limit) || 10), 40));
-  const out = [];
+    .all(fts, ...ids, max);
+  const out = records;
   for (const r of rows) {
-    for (const m of byFile.get(Number(r.file_id)) || []) out.push({ manual_id: m.id, manual: m.name, page: Number(r.page), snippet: String(r.snippet).replace(/\s+/g, ' ').trim() });
+    for (const of of byFile.get(Number(r.file_id)) || []) out.push({ ...of, page: Number(r.page), snippet: String(r.snippet).replace(/\s+/g, ' ').trim() });
   }
   return out;
 }

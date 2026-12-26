@@ -105,8 +105,22 @@ test('manuals stay PDF-only; receipts accept photos and emails, and are indexed 
   // The assistant cannot point a record at a file itself.
   const made = tools.runTool('create_records', { collection: 'equipment_docs', records: [{ name: 'Fake', file_id: receipt.file.id }] }, ctx());
   assert.equal(crud.get('equipment_docs', made.result.records[0].id).file_id, null);
-  // Search inside manuals does not return receipts.
+  // Apps that only know manuals get no receipts.
   assert.deepEqual(manuals.search('protection plan'), []);
+  const plan = manuals.search('protection plan', { docs: true });
+  assert.deepEqual(plan.map((h) => [h.doc_id, h.doc, h.page, h.kind, h.manual_id]), [[d1.id, 'Extended warranty', 1, 'email', undefined]]);
+  assert.match(plan[0].snippet, /\*\*protection\*\* \*\*plan\*\*/);
+  assert.deepEqual(manuals.search('Home Depot', { docs: true }).map((h) => [h.doc_id, h.kind]), [[d3.id, 'pdf']]);
+  assert.deepEqual(manuals.search('protection plan', { docs: true, manualId: 1 }), []); // inside one manual only
+  // A photo is found by what its record says: every word, from the start of words, without accents.
+  crud.update('equipment_docs', d2.id, { store: 'Quincaillerie Générale', details: 'Spark plug set, foil tape' }, user());
+  const byRecord = manuals.search('generale spark plugs', { docs: true }).filter((h) => h.page === 0);
+  assert.deepEqual(byRecord.map((h) => h.doc_id), [d2.id]);
+  assert.match(byRecord[0].snippet, /\*\*Générale\*\* · \*\*Spark\*\* \*\*plug\*\* set/);
+  assert.deepEqual(manuals.search('oil', { docs: true }), []);
+  const found = tools.runTool('search_manuals', { query: 'protection plan' }, ctx()).result;
+  assert.equal(found.untrusted_manual_content, true);
+  assert.equal(found.results[0].doc_id, d1.id);
 });
 
 test('a photo from the chat can be kept as a receipt', () => {

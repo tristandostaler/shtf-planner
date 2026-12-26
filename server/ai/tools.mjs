@@ -110,10 +110,10 @@ export const TOOL_DEFS = [
 - radio_channels {service}: US reference channels (FRS/GMRS, GMRS repeater, MURS, NOAA weather, CB, Marine VHF, Amateur calling)`, {
     properties: { name: { type: 'string', enum: Object.keys(CALCULATORS) }, params: { type: 'object' } }, required: ['name'],
   }),
-  fn('search_manuals', 'Full-text search inside the household\'s user manuals (the PDFs on the Manuals page). Returns the best matching pages with a snippet. Search with the words the manual itself would use (e.g. "oil capacity", "reset button", "error E3") and try synonyms when nothing matches; then read_manual those pages before answering.', {
+  fn('search_manuals', 'Full-text search inside the household\'s user manuals, receipts and warranties (the files on the Manuals page). Returns the best matching pages with a snippet: a result with manual_id is a manual (read_manual), one with doc_id a receipt or warranty (read_equipment_document; page 0 means its record matches). Search with the words the manual itself would use (e.g. "oil capacity", "reset button", "error E3") and try synonyms when nothing matches; then read those pages before answering.', {
     properties: {
       query: { type: 'string' },
-      manual_id: { type: 'integer', description: 'Only this manual (id from list_records manuals). Leave out to search all of them' },
+      manual_id: { type: 'integer', description: 'Only this manual (id from list_records manuals). Leave out to search all of them, and the receipts and warranties' },
       limit: { type: 'integer', description: 'Max pages (default 10)' },
     },
     required: ['query'],
@@ -241,9 +241,9 @@ export function runTool(name, args, ctx) {
     case 'save_manual_from_url':
       return saveManualFromUrl(args, ctx);
     case 'search_manuals': {
-      const hits = manuals.search(args.query, { manualId: args.manual_id, limit: args.limit });
-      const count = crud.list('manuals', { limit: 100000 }).length;
-      return { result: hits.length ? { untrusted_manual_content: true, results: hits } : { results: [], message: count ? 'No page matches. Try other words (synonyms, part names, error codes), or read_manual the outline.' : 'There are no manuals yet.' } };
+      const hits = manuals.search(args.query, { manualId: args.manual_id, limit: args.limit, docs: true });
+      const count = crud.list('manuals', { limit: 100000 }).length + crud.list('equipment_docs', { limit: 100000 }).length;
+      return { result: hits.length ? { untrusted_manual_content: true, results: hits } : { results: [], message: count ? 'No page matches. Try other words (synonyms, part names, error codes), or read_manual the outline.' : 'There are no manuals, receipts or warranties yet.' } };
     }
     case 'read_manual':
       return { result: manuals.readManual(args.id, args.from_page, args.to_page) };

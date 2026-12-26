@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { marked } from 'marked';
 import DOMPurify from 'dompurify';
-import { BookOpen, Upload, QrCode, Sparkles, Search, Pencil, ExternalLink, Download, Loader2, AlertTriangle, RefreshCw, FileText, ChevronRight, ArrowUpRight } from 'lucide-react';
+import { BookOpen, Upload, QrCode, Sparkles, Search, Pencil, ExternalLink, Download, Loader2, AlertTriangle, RefreshCw, FileText, ChevronRight, ArrowUpRight, Receipt } from 'lucide-react';
 import { useRows, useManualFiles, useStore, refresh } from '../lib/store';
 import { api, BASE } from '../lib/api';
 import { PageHead, Empty, toast, toastError } from '../components/ui';
@@ -100,18 +100,20 @@ function SearchResults({ q, manualId, onPick }: { q: string; manualId?: number; 
   useEffect(() => {
     if (q.trim().length < 2) { setHits(null); return; }
     const t = setTimeout(async () => {
-      try { setHits(await api(`/manuals/search?q=${encodeURIComponent(q)}${manualId ? `&manual_id=${manualId}` : ''}`)); } catch (e) { toastError(e); }
+      try { setHits((await api(`/manuals/search?docs=1&q=${encodeURIComponent(q)}${manualId ? `&manual_id=${manualId}` : ''}`)).hits); } catch (e) { toastError(e); }
     }, 250);
     return () => clearTimeout(t);
   }, [q, manualId]);
   if (!hits) return null;
-  if (!hits.length) return <div className="small muted" style={{ padding: '8px 2px' }}>No page mentions that. Try other words, or ask the assistant.</div>;
+  if (!hits.length) return <div className="small muted" style={{ padding: '8px 2px' }}>Nothing mentions that. Try other words, or ask the assistant.</div>;
   return (
     <div className="card flush">
       {hits.map((h, i) => (
         <button key={i} className="toc-row hit-row" onClick={() => onPick(h)}>
           <div className="grow" style={{ minWidth: 0 }}>
-            <div className="small strong">{manualId ? '' : `${h.manual} · `}page {h.page}</div>
+            <div className="small strong">{h.doc_id
+              ? <><Receipt size={13} style={{ verticalAlign: -2 }} /> {h.doc}{h.kind === 'pdf' && ` · page ${h.page}`}</>
+              : <>{manualId ? '' : `${h.manual} · `}page {h.page}</>}</div>
             <div className="tiny muted" dangerouslySetInnerHTML={{ __html: DOMPurify.sanitize(h.snippet.replace(/[<>&]/g, (c: string) => ({ '<': '&lt;', '>': '&gt;', '&': '&amp;' }[c]!)).replace(/\*\*(.+?)\*\*/g, '<mark>$1</mark>')) }} />
           </div>
         </button>
@@ -152,13 +154,13 @@ export default function Manuals() {
           <button className="btn" onClick={() => askAssistant('Find the user manuals for the equipment in my plan (generators, power stations, battery devices, vehicles and gear in my supplies) that have none yet, and save them to my manuals. Ask me when you are not sure which model I have.')}><Sparkles size={16} /> Find manuals</button>
         </>} />
 
-      {rows.length > 0 && (
+      {rows.length + docs.length > 0 && (
         <div className="col" style={{ gap: 8, marginBottom: 16 }}>
           <div className="search" style={{ maxWidth: 520 }}>
             <Search size={16} />
-            <input className="input" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search inside all manuals (e.g. oil capacity, error E3)" aria-label="Search inside all manuals" />
+            <input className="input" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search manuals, receipts and warranties (e.g. oil capacity)" aria-label="Search inside manuals, receipts and warranties" />
           </div>
-          <SearchResults q={q} onPick={(h) => nav(`/manuals/${h.manual_id}?page=${h.page}`)} />
+          <SearchResults q={q} onPick={(h) => nav(h.doc_id ? `/manuals/doc/${h.doc_id}${h.page > 1 ? `?page=${h.page}` : ''}` : `/manuals/${h.manual_id}?page=${h.page}`)} />
         </div>
       )}
 

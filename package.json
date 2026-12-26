@@ -1,6 +1,6 @@
 {
   "name": "shtf-planner",
-  "version": "1.49.1",
+  "version": "1.50.0",
   "private": true,
   "license": "MIT",
   "description": "Ready — a self-hosted SHTF / emergency preparedness planner with a DeepSeek-powered assistant",

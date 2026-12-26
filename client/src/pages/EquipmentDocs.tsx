@@ -1,6 +1,6 @@
 // Receipts & warranties (equipment_docs): kept with the manuals, grouped by the equipment they belong to.
 import { useEffect, useRef, useState } from 'react';
-import { Link, useParams } from 'react-router-dom';
+import { Link, useParams, useSearchParams } from 'react-router-dom';
 import { Receipt, ShieldCheck, Mail, Image as ImageIcon, FileText, Upload, Loader2, Pencil, Sparkles, ExternalLink, Download, Link2, AlertTriangle, RefreshCw, Paperclip, BookOpen } from 'lucide-react';
 import { useRows, useManualFiles, useStore, useSettings, refresh } from '../lib/store';
 import { api, BASE } from '../lib/api';
@@ -203,7 +203,8 @@ export function DocForm({ record, onClose, onSaved }: { record: any; onClose: ()
 
 /** Shows the file: PDF pages, the photo, or the text of an email. */
 function Preview({ d, f }: { d: any; f: any }) {
-  const [page, setPage] = useState(1);
+  const [params] = useSearchParams();
+  const [page, setPage] = useState(Math.max(1, Number(params.get('page')) || 1)); // ?page= from a search result
   const [text, setText] = useState<string | null>(null);
   const textual = f && f.status === 'ready' && f.mime !== 'application/pdf';
   useEffect(() => {
@@ -310,7 +311,7 @@ export function EquipmentDocDetail() {
           </div>
         </div>
         <div style={{ minWidth: 0 }}>
-          <Preview d={d} f={f} />
+          <Preview key={d.id} d={d} f={f} />
         </div>
       </div>
       {edit && <DocForm record={d} onClose={() => setEdit(false)} />}

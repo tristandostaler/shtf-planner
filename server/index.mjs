@@ -520,7 +520,13 @@ app.post('/api/manuals', wrap(async (req) => {
   const manual = crud.create('manuals', { name: manuals.titleFromName(name), file_id: saved.file.id }, ctx);
   return { manual, file: saved.file, batch: ctx.batch };
 }));
-app.get('/api/manuals/search', wrap((req) => manuals.search(String(req.query.q || ''), { manualId: req.query.manual_id, limit: Number(req.query.limit) || 25 })));
+// docs=1 adds receipts and warranties, and answers { hits } instead of a list: older apps only know manuals, and newer ones can
+// tell from the answer whether this server searched both.
+app.get('/api/manuals/search', wrap((req) => {
+  const docs = req.query.docs === '1';
+  const hits = manuals.search(String(req.query.q || ''), { manualId: req.query.manual_id, limit: Number(req.query.limit) || 25, docs });
+  return docs ? { hits } : hits;
+}));
 app.post('/api/manuals/:id/reindex', wrap(async (req) => {
   const { manual } = manuals.manualWithFile(req.params.id);
   if (!manual.file_id) throw Object.assign(new Error('This manual has no PDF'), { status: 400 });
