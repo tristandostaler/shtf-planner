@@ -4,7 +4,8 @@ import assert from 'node:assert/strict';
 import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { createServer } from 'node:http';
+import { createServer, get } from 'node:http';
+import { spawn } from 'node:child_process';
 import { generateKeyPairSync, createVerify, randomBytes } from 'node:crypto';
 
 process.env.DATA_DIR = mkdtempSync(join(tmpdir(), 'ready-vault-test-'));
@@ -303,4 +304,33 @@ test('vault: erasing removes files and keys', () => {
   assert.equal(vault.isConfigured(), false);
   assert.equal(vault.summary('').files, 0);
   assert.equal(vault.sessionKey(token), null);
+});
+
+test('vault: a slow download of a large file is complete and leaves no listeners behind', async (t) => {
+  const data = mkdtempSync(join(tmpdir(), 'ready-vault-http-'));
+  const port = 20000 + Math.floor(Math.random() * 20000);
+  const child = spawn(process.execPath, ['server/index.mjs'], {
+    env: { ...process.env, PORT: String(port), DATA_DIR: data, DB_PATH: join(data, 'r.db'), APP_PASSCODE: '', INGRESS_PORT: '', VAULT_CHUNK_BYTES: '65536', VAULT_MAX_FILE_MB: '64', GDRIVE_SYNC: '0', HA_SYNC: '0', ALERTS_SYNC: '0' },
+    stdio: ['ignore', 'ignore', 'pipe'],
+  });
+  t.after(() => child.kill());
+  let log = '';
+  child.stderr.on('data', (c) => (log += c));
+  const base = `http://127.0.0.1:${port}/api/vault`;
+  for (let i = 0; ; i++) {
+    try { if ((await fetch(base)).status) break; } catch { if (i > 150) throw new Error(`server did not start: ${log}`); }
+    await new Promise((r) => setTimeout(r, 100));
+  }
+  const setup = await fetch(`${base}/setup`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ password: PW }) });
+  const headers = { 'x-vault-token': (await setup.json()).token };
+  const body = randomBytes(24 * 1024 * 1024);
+  const up = await fetch(`${base}/files`, { method: 'POST', headers: { ...headers, 'content-type': 'application/octet-stream', 'x-file-name': 'big.bin' }, body });
+  assert.ok(up.ok, `upload: ${up.status}`);
+  const { id } = await up.json();
+  const res = await new Promise((ok, no) => get(`${base}/files/${id}`, { headers }, ok).on('error', no));
+  // Reading in small steps makes the server wait for the connection again and again.
+  const got = [];
+  for await (const c of res) { got.push(c); if (got.length % 16 === 0) await new Promise((r) => setTimeout(r, 1)); }
+  assert.ok(Buffer.concat(got).equals(body), 'the file arrives whole');
+  assert.doesNotMatch(log, /MaxListenersExceededWarning/);
 });

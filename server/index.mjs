@@ -321,7 +321,14 @@ async function sendVaultFile(res, f, { inline = false } = {}) {
   try {
     for (const piece of f.chunks()) {
       if (res.destroyed) return;
-      if (!res.write(piece)) await new Promise((r) => { res.once('drain', r); res.once('close', r); });
+      if (!res.write(piece)) {
+        await new Promise((r) => {
+          // Remove both listeners each time: a large file waits here many times on the same response.
+          const done = () => { res.off('drain', done); res.off('close', done); r(); };
+          res.on('drain', done);
+          res.on('close', done);
+        });
+      }
     }
     res.end();
   } catch (e) {

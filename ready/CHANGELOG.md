@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.49.1
+
+- **Vault downloads:** opening or downloading a large vault file over a slow connection no longer fills the log with "possible memory leak" (MaxListenersExceededWarning) messages.
+
 ## 1.49.0
 
 - **New Library page** (menu → Stock). Keep books, guides and whole offline encyclopedias on your server and read them without internet: **PDF, EPUB and Kiwix (ZIM) files**, plus pictures, audio, video and text. Ready opens Kiwix archives itself; you don't need a Kiwix server.
