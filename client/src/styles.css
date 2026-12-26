@@ -323,6 +323,8 @@ p { margin: 0; }
 .area-tile .top { display: flex; align-items: center; gap: 10px; }
 .area-tile .pct { margin-left: auto; font-family: var(--display); font-weight: 650; font-size: 18px; font-variant-numeric: tabular-nums; }
 .alert-row { display: flex; gap: 10px; align-items: center; padding: 10px 12px; border-radius: 10px; font-size: 14px; }
+.first-cap::first-letter { text-transform: uppercase; }
+.live-alerts svg, .alert-row svg { flex-shrink: 0; }
 .alert-row:hover { background: var(--surface-2); }
 .shortfall-row { gap: 6px; padding: 3px 0 3px 6px; margin-left: -6px; border-bottom: 1px solid var(--border); border-radius: 6px; color: inherit; text-decoration: none; }
 .shortfall-row:hover { background: var(--surface-2); }

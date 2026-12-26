@@ -416,6 +416,8 @@ test('official alerts: NWS and Environment Canada answers, point in area', async
   assert.equal(eccc.length, 1);
   assert.equal(eccc[0].event, 'Snowfall warning');
   assert.equal(eccc[0].level, 'danger');
+  const [advisory] = oa.parseEccc({ features: [{ properties: { ...base, alert_type: 'advisory', alert_short_name_en: 'Blowing snow (advisory)' }, geometry: null }] }, { lat: 45.5, lon: -73.5 });
+  assert.equal(advisory.event, 'Blowing snow advisory');
 
   // Turned off or without a home location, nothing is fetched.
   crud.setSettings({ official_alerts: 'ca', home_lat: null, home_lon: null }, ctx());

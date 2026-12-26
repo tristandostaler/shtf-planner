@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.51.0
+
+- **Alerts are at the top of the dashboard.** Official weather and emergency alerts and Home Assistant sensor alerts now have their own card, the most serious first. Before, they were at the end of **Needs attention**, where a long list could hide them.
+- When there are none, the dashboard says so and when it last checked. If official alerts are off, it links to where to turn them on.
+- **Needs attention** now lists the most serious items first.
+- The Android app (version 1.38 or later) can also alert you for **where you are**, not only for home.
+
 ## 1.50.0
 
 - **Search receipts and warranties too.** The search box on **Manuals & warranties** now looks inside receipts, warranties and saved emails as well as manuals, and opens the page it found. A photo is found by what is written on its page in Ready: the store, serial or order number, coverage, details and notes.

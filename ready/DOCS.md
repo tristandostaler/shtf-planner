@@ -88,7 +88,7 @@ Ready runs on your Home Assistant, so it is unreachable when Home Assistant is o
 
 ## Official alerts
 
-In **Settings → Home location**, choose the US National Weather Service or Environment Canada to get official weather and emergency alerts for your home every 10 minutes. Ready sends only your home location, rounded to about 1 km, to that service.
+In **Settings → Home location**, choose the US National Weather Service or Environment Canada to get official weather and emergency alerts for your home every 10 minutes. They show at the top of the dashboard, with those of your Home Assistant sensors, and in full in **Field tools → Weather & alerts**. Ready sends only your home location, rounded to about 1 km, to that service. The Ready Android app (version 1.38 or later) can also follow the alerts for where the phone is.
 
 ## Document vault and Google Drive
 

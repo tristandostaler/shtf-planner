@@ -62,9 +62,11 @@ export function parseEccc(json, { lat, lon }, now = Date.now()) {
     const type = String(p.alert_type || '').toLowerCase();
     const key = `${p.alert_code}|${p.alert_name_en}`;
     if (seen.has(key)) continue;
+    // Some short names repeat the type: "Blowing snow (advisory)".
+    const short = String(p.alert_short_name_en || '').replace(/\s*\([^)]*\)\s*$/, '');
     seen.set(key, {
       id: `${p.alert_code}-${p.feature_id}-${p.publication_datetime}`,
-      event: p.alert_short_name_en ? `${p.alert_short_name_en} ${type}`.trim() : (p.alert_name_en || 'Alert'),
+      event: short ? `${short} ${type}`.trim() : (p.alert_name_en || 'Alert'),
       headline: p.alert_name_en || null, area: p.feature_name_en || null,
       severity: type || 'alert', level: type === 'warning' ? 'danger' : type === 'watch' ? 'warn' : 'info',
       starts: p.validity_datetime || null, ends: p.event_end_datetime || p.expiration_datetime || null,

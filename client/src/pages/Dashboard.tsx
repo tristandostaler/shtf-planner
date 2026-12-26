@@ -1,5 +1,5 @@
 import { Link, useNavigate } from 'react-router-dom';
-import { AlertTriangle, Clock, Info, Sparkles, ShoppingCart, Printer, Plus, ChevronRight, Droplets, Wheat, BatteryCharging, Banknote, ShieldAlert } from 'lucide-react';
+import { AlertTriangle, Clock, Info, Sparkles, ShoppingCart, Printer, Plus, ChevronRight, Droplets, Wheat, BatteryCharging, Banknote, ShieldAlert, Siren } from 'lucide-react';
 import { useDashboard, useSettings, useRows, refresh } from '../lib/store';
 import { api, uid } from '../lib/api';
 import { Ring, Bar, toast, toastError } from '../components/ui';
@@ -51,6 +51,54 @@ function verdict(x: number) {
   return ['Just starting', 'Start with water, a 72-hour kit and printed contacts.'];
 }
 
+const LEVELS = ['danger', 'warn', 'info'];
+const byLevel = (a: any, b: any) => LEVELS.indexOf(a.level) - LEVELS.indexOf(b.level);
+/** Official alerts, and those of Home Assistant sensors (server/ha.mjs). */
+const isLive = (a: any) => LIVE_TYPES.includes(a.type) || String(a.type).startsWith('ha-');
+const LIVE_TYPES = ['official', 'official-error', 'ha', 'grid-out', 'grid-back', 'pressure-drop'];
+
+/** What is happening now: official weather and emergency alerts, and home sensors. Says so when there is nothing. */
+function LiveAlerts({ alerts }: { alerts: any[] }) {
+  const s = useSettings();
+  const on = s.official_alerts && s.official_alerts !== 'off';
+  const list = [...alerts].sort(byLevel);
+  // When the service last answered: "no alerts" is only said once it has.
+  const [checked, setChecked] = useState<string | null>(null);
+  useEffect(() => {
+    if (!on) return;
+    const ask = () => api('/official-alerts').then((x: any) => setChecked(x.at)).catch(() => {});
+    ask();
+    const t = setInterval(ask, 60000);
+    return () => clearInterval(t);
+  }, [on, alerts.length]);
+  const worst = list[0]?.level;
+  if (!list.length) return (
+    <Link to={on ? '/tools?t=weather' : '/settings#alerts'} className="card tight row small live-alerts" style={{ marginBottom: 16 }}>
+      <Siren size={16} color={on && checked ? 'var(--green)' : 'var(--muted)'} />
+      <span className="grow muted">{on ? (checked ? `No weather or emergency alerts for your home (checked ${new Date(checked).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}).` : 'Weather and emergency alerts for your home: not checked yet.') : 'Weather and emergency alerts for your home are off. Turn them on.'}</span>
+      <ChevronRight size={16} />
+    </Link>
+  );
+  return (
+    <div className="card live-alerts" role="region" aria-label="Alerts" style={{ marginBottom: 16, borderColor: worst === 'danger' ? 'var(--red)' : worst === 'warn' ? 'var(--yellow)' : undefined }}>
+      <div className="card-head"><h2 className="row" style={{ gap: 8 }}><Siren size={18} color={worst === 'danger' ? 'var(--red)' : worst === 'warn' ? 'var(--yellow)' : 'var(--blue)'} /> Alerts</h2><span className="badge">{list.length}</span></div>
+      <div className="col" style={{ gap: 2 }}>
+        {list.map((a, i) => (
+          <Link key={i} className="alert-row" to={a.to || '/tools?t=weather'}>
+            <LevelIcon level={a.level} />
+            <div className="grow"><div className="strong small first-cap">{a.text}</div>{a.detail && <div className="tiny muted">{a.detail}</div>}</div>
+            <ChevronRight size={16} />
+          </Link>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+function LevelIcon({ level }: { level: string }) {
+  return level === 'danger' ? <AlertTriangle size={16} color="var(--red)" /> : level === 'warn' ? <Clock size={16} color="var(--yellow)" /> : <Info size={16} color="var(--blue)" />;
+}
+
 export default function Dashboard() {
   const dash = useDashboard();
   const s = useSettings();
@@ -61,6 +109,9 @@ export default function Dashboard() {
 
   if (!dash) return <div className="page"><div className="card" style={{ height: 220, opacity: .5 }} /></div>;
   const { readiness: r, alerts, shortfalls } = dash;
+  // Weather, emergency and home sensor alerts have a card of their own at the top; the rest is about the plan.
+  const live = alerts.filter(isLive);
+  const planAlerts = alerts.filter((a: any) => !isLive(a)).sort(byLevel);
   const n = r.needs;
   const [title, sub] = verdict(r.overall);
   const active = scenarios.filter((x: any) => x.active);
@@ -92,6 +143,8 @@ export default function Dashboard() {
         </Link>
       ))}
       {active.length > 0 && <div style={{ marginBottom: 16 }}><CrisisLog scenarioId={active[0].id} limit={5} /></div>}
+
+      <LiveAlerts alerts={live} />
 
       <div className="card hero">
         <Ring value={r.overall} size={148} stroke={12} color={scoreColor(r.overall)}>
@@ -183,12 +236,12 @@ export default function Dashboard() {
 
         <div className="col" style={{ gap: 16 }}>
           <div className="card">
-            <div className="card-head"><h2>Needs attention</h2><span className="badge">{alerts.length}</span></div>
-            {alerts.length === 0 ? <p className="muted small">Nothing urgent. Nice.</p> : (
+            <div className="card-head"><h2>Needs attention</h2><span className="badge">{planAlerts.length}</span></div>
+            {planAlerts.length === 0 ? <p className="muted small">Nothing urgent. Nice.</p> : (
               <div className="col" style={{ gap: 2, maxHeight: 340, overflowY: 'auto' }}>
-                {alerts.slice(0, 30).map((a: any, i: number) => (
+                {planAlerts.slice(0, 30).map((a: any, i: number) => (
                   <Link key={i} className="alert-row" to={a.to ? a.to : a.collection === 'inventory' ? '/supplies?expiring=1' : a.collection === 'tasks' ? '/tasks' : a.collection === 'lists' ? `/lists/${a.id}` : (a.collection === 'power_stations' || a.collection === 'generators') ? '/power' : `/scenarios/${a.id}`}>
-                    {a.level === 'danger' ? <AlertTriangle size={16} color="var(--red)" /> : a.level === 'warn' ? <Clock size={16} color="var(--yellow)" /> : <Info size={16} color="var(--blue)" />}
+                    <LevelIcon level={a.level} />
                     <span className="small grow">{a.text}</span>
                   </Link>
                 ))}
