@@ -10,7 +10,7 @@ import * as C from '../../../shared/calculators.mjs';
 import { BASE } from '../lib/api';
 import { sizeLabel, uploadInPieces } from '../lib/upload';
 import { streetStyle, keepFilled, useStreetMap, loadStreetMapSize, savedTileKeys, clearStreetMap, saveTiles, cancelSaving } from '../lib/streetMap';
-import { AREA_TILE_LIMIT, OSM_MAX_ZOOM, countTiles, defaultRange, listTiles, zoomDetail } from '../../../shared/maptiles.mjs';
+import { AREA_TILE_LIMIT, ONLINE_MAPS, onlineMap, countTiles, defaultRange, listTiles, zoomDetail } from '../../../shared/maptiles.mjs';
 import { useMaps, useRows, useSettings, saveSettings, loadMaps, updateRow, deleteRow } from '../lib/store';
 import { Modal, PageHead, Empty, toast, toastError, confirmDialog, InlineEdit, Bar } from '../components/ui';
 import { RecordForm } from '../components/RecordForm';
@@ -25,8 +25,9 @@ import { api } from '../lib/api';
 
 const WP_ICON: Record<string, string> = { water: '💧', cache: '📦', shelter: '⛺', medical: '⛑️', fuel: '⛽', food: '🍞', hazard: '⚠️', checkpoint: '🚩', other: '📍' };
 const MP_ICON: Record<string, string> = { home: '🏠', neighborhood: '🌳', town: '🏛️', 'out-of-area': '🛣️', 'evacuation-destination': '🏕️' };
-const ONLINE = 'online';
-/** Where the street map opens around home: the town and its surroundings. */
+/** An online map is shown by its id (ONLINE_MAPS); the household's own maps by their record. */
+const isOnline = (source: any): source is string => typeof source === 'string';
+/** Where the online maps open around home: the town and its surroundings. */
 const HOME_ZOOM = 12;
 const HEIGHT_KEY = 'ready.map-height';
 const WIDTH_KEY = 'ready.map-width';
@@ -79,7 +80,7 @@ const lat2y = (lat: number, z: number) => { const r = (Math.max(-85.05, Math.min
  */
 function underzoomLevels(m: any): number {
   const lo = Number(m.minzoom) || 0;
-  if (m === ONLINE || m.format === 'pbf' || lo <= 0 || !m.bounds) return 0;
+  if (isOnline(m) || m.format === 'pbf' || lo <= 0 || !m.bounds) return 0;
   const [w, so, e, n] = m.bounds;
   const tiles = (lon2x(e, lo) - lon2x(w, lo) + 1) * (lat2y(so, lo) - lat2y(n, lo) + 1);
   const levels = tiles <= 1024 ? 5 : tiles <= 4096 ? 3 : tiles <= 16384 ? 1 : 0;
@@ -105,7 +106,7 @@ function withCoverage(style: any, m: any): any {
 
 function styleFor(m: any): any {
   const background = document.documentElement.dataset.theme === 'dark' ? '#151a17' : '#ece9e1';
-  if (m === ONLINE) return streetStyle(background);
+  if (isOnline(m)) return streetStyle(m, background);
   if (m.format === 'pbf') return withCoverage(vectorStyle(m), m);
   const extra = { ...(m.bounds ? { bounds: m.bounds } : {}), ...(m.attribution ? { attribution: m.attribution } : {}) };
   const sources: any = { base: { type: 'raster', tiles: [tileUrl(m.id)], tileSize: 256, minzoom: m.minzoom, maxzoom: m.maxzoom, ...extra } };
@@ -181,12 +182,13 @@ function placeMenu(p: Place, onPlace: (a: PlaceAction | 'move', p: Place) => voi
 
 type Area = { west: number; south: number; east: number; north: number; z: number };
 
-/** Saves the street map of the area on screen on this device, for the zoom levels picked. */
-function SaveAreaDialog({ area, onClose }: { area: Area; onClose: () => void }) {
-  const [[lo, hi], setRange] = useState<number[]>(() => defaultRange(area, area.z));
+/** Saves the online map of the area on screen on this device, for the zoom levels picked. */
+function SaveAreaDialog({ map, area, onClose }: { map: string; area: Area; onClose: () => void }) {
+  const { name, maxzoom, tileBytes } = onlineMap(map)!;
+  const [[lo, hi], setRange] = useState<number[]>(() => defaultRange(area, area.z, AREA_TILE_LIMIT, maxzoom));
   const [have, setHave] = useState<Set<string> | null>(null);
   const [blocked, setBlocked] = useState(false);
-  useEffect(() => { savedTileKeys().then(setHave).catch(() => setBlocked(true)); }, []);
+  useEffect(() => { savedTileKeys(map).then(setHave).catch(() => setBlocked(true)); }, []);
   const total = countTiles(area, lo, hi);
   // Tiles already saved are not downloaded again and don't count toward the limit. Far over it, they are not listed.
   const fresh = useMemo(() => (!have || total > 50_000 ? null : listTiles(area, lo, hi).filter((t) => !have.has(t.join('/')))) as [number, number, number][] | null, [have, area, lo, hi]);
@@ -195,7 +197,7 @@ function SaveAreaDialog({ area, onClose }: { area: Area; onClose: () => void }) 
   const save = async () => {
     onClose();
     try {
-      const r = await saveTiles(fresh!);
+      const r = await saveTiles(map, fresh!);
       const n = `${r.saved} map tile${r.saved === 1 ? '' : 's'} saved`;
       if (r.stopped === 'offline') toastError(new Error(`${n}, then the connection was lost. Save the area again to get the rest.`));
       else if (r.stopped === 'storage') toastError(new Error(`${n}, then this browser ran out of space for them.`));
@@ -209,25 +211,25 @@ function SaveAreaDialog({ area, onClose }: { area: Area; onClose: () => void }) 
       <button className="btn primary" disabled={!fresh || !count || tooMany} onClick={save}><Download size={15} /> Save</button>
     </>}>
       <div className="col" style={{ gap: 12 }}>
-        <p className="small muted">Saves the area on screen, on this device only. Pick the zoom levels: lower ones cover a big area with little detail, higher ones add detail but many more tiles.</p>
+        <p className="small muted">Saves the area on screen of the map you are viewing ({name}), on this device only. Pick the zoom levels: lower ones cover a big area with little detail, higher ones add detail but many more tiles.</p>
         <div className="field"><label htmlFor="area-lo">From zoom <b className="num">{lo}</b></label>
-          <input id="area-lo" type="range" min={0} max={OSM_MAX_ZOOM} value={lo} onChange={(e) => { const v = Number(e.target.value); setRange([v, Math.max(v, hi)]); }} /></div>
+          <input id="area-lo" type="range" min={0} max={maxzoom} value={lo} onChange={(e) => { const v = Number(e.target.value); setRange([v, Math.max(v, hi)]); }} /></div>
         <div className="field"><label htmlFor="area-hi">To zoom <b className="num">{hi}</b></label>
-          <input id="area-hi" type="range" min={0} max={OSM_MAX_ZOOM} value={hi} onChange={(e) => { const v = Number(e.target.value); setRange([Math.min(v, lo), v]); }} /></div>
+          <input id="area-hi" type="range" min={0} max={maxzoom} value={hi} onChange={(e) => { const v = Number(e.target.value); setRange([Math.min(v, lo), v]); }} /></div>
         <div className="small muted">{zoomDetail(lo, hi)}</div>
         <div className="small strong" style={tooMany ? { color: 'var(--red)' } : undefined} role="status">
           {blocked ? 'This browser does not let Ready save maps (private window, or storage is blocked).'
             : !have ? 'Checking what is already saved…'
               : !count ? 'Everything in this range is already saved.'
-                : `${fmtNum(count, 0)} tiles to download, about ${sizeLabel(count * 20_000)}${fresh && total > count ? ` (${fmtNum(total - count, 0)} already saved)` : ''}`}
+                : `${fmtNum(count, 0)} tiles to download, about ${sizeLabel(count * tileBytes)}${fresh && total > count ? ` (${fmtNum(total - count, 0)} already saved)` : ''}`}
         </div>
-        {tooMany && <div className="small" style={{ color: 'var(--red)' }}>More than the {AREA_TILE_LIMIT} tiles allowed at once (OpenStreetMap does not allow bulk downloads). Lower the top zoom, or zoom in on the map to save a smaller area.</div>}
+        {tooMany && <div className="small" style={{ color: 'var(--red)' }}>More than the {AREA_TILE_LIMIT} tiles allowed at once (the map services do not allow bulk downloads). Lower the top zoom, or zoom in on the map to save a smaller area.</div>}
       </div>
     </Modal>
   );
 }
 
-function TileMap({ planner, source, home, places, me, focus, onPick, onSelect, onAdd, onMove, onPlace }: { planner: Planner; source: any; home: { lat: number; lon: number } | null; places: Place[]; me: any; focus: { lat: number; lon: number; z?: number; fit?: [[number, number], [number, number]] } | null; onPick: (p: { lat: number; lon: number }) => void; onSelect: (p: Place) => void; onAdd: (k: AddKind, p: { lat: number; lon: number }) => void; onMove: (place: Place, p: { lat: number; lon: number }) => void; onPlace: (a: PlaceAction, p: Place) => void }) {
+function TileMap({ planner, picker, source, home, places, me, focus, onPick, onSelect, onAdd, onMove, onPlace }: { planner: Planner; picker: React.ReactNode; source: any; home: { lat: number; lon: number } | null; places: Place[]; me: any; focus: { lat: number; lon: number; z?: number; fit?: [[number, number], [number, number]] } | null; onPick: (p: { lat: number; lon: number }) => void; onSelect: (p: Place) => void; onAdd: (k: AddKind, p: { lat: number; lon: number }) => void; onMove: (place: Place, p: { lat: number; lon: number }) => void; onPlace: (a: PlaceAction, p: Place) => void }) {
   const box = useRef<HTMLDivElement>(null);
   const map = useRef<maplibregl.Map | null>(null);
   const marks = useRef<maplibregl.Marker[]>([]);
@@ -244,8 +246,8 @@ function TileMap({ planner, source, home, places, me, focus, onPick, onSelect, o
   const saveArea = () => {
     const m = map.current; if (!m) return;
     const b = m.getBounds();
-    // MapLibre counts zoom for 512 px tiles; the street map's are 256 px, so one level more.
-    setArea({ west: b.getWest(), south: b.getSouth(), east: b.getEast(), north: b.getNorth(), z: Math.max(0, Math.min(OSM_MAX_ZOOM, Math.round(m.getZoom() + 1))) });
+    // MapLibre counts zoom for 512 px tiles; the online maps' are 256 px, so one level more.
+    setArea({ west: b.getWest(), south: b.getSouth(), east: b.getEast(), north: b.getNorth(), z: Math.max(0, Math.min(onlineMap(source)!.maxzoom, Math.round(m.getZoom() + 1))) });
   };
   // Places stay put until you choose Move in a place's window; then that one can be dragged.
   const [moving, setMoving] = useState<Place | null>(null);
@@ -253,18 +255,20 @@ function TileMap({ planner, source, home, places, me, focus, onPick, onSelect, o
   const act = useRef(onPlace); act.current = onPlace;
   const popup = useRef<maplibregl.Popup | null>(null);
   const fit = () => { const m = map.current; if (m && source.bounds) m.fitBounds([[source.bounds[0], source.bounds[1]], [source.bounds[2], source.bounds[3]]], { padding: 20, maxZoom: source.maxzoom }); };
+  // Going from one online map to another stays at the same place.
+  const last = useRef<{ center: [number, number]; zoom: number } | null>(null);
   useEffect(() => {
-    // The street map covers the world: start around home when it is set.
-    const start: { center: [number, number]; zoom: number } = source === ONLINE && home ? { center: [home.lon, home.lat], zoom: HOME_ZOOM }
+    // The online maps cover the world: start around home when it is set.
+    const start: { center: [number, number]; zoom: number } = isOnline(source) && last.current ? last.current : isOnline(source) && home ? { center: [home.lon, home.lat], zoom: HOME_ZOOM }
       : { center: source.center ? [source.center[0], source.center[1]] : [0, 20], zoom: source.center?.[2] ?? 2 };
     const m = new maplibregl.Map({
       container: box.current!, style: styleFor(source), ...start,
       // Zoom 0 shows the whole world; MapLibre's default allows -2, where nothing lines up any more.
       minZoom: 0, maxZoom: 22, attributionControl: { compact: true },
     });
-    // Street-map tiles that can't be downloaded are expected offline: saved ones show instead, and a note says so.
-    if (source === ONLINE) m.on('error', (e: any) => { if (e.sourceId !== 'base') console.error(e.error); });
-    const stopTrying = source === ONLINE ? keepFilled(m) : null;
+    // Tiles that can't be downloaded are expected offline: saved ones show instead, and a note says so.
+    if (isOnline(source)) m.on('error', (e: any) => { if (e.sourceId !== 'base') console.error(e.error); });
+    const stopTrying = isOnline(source) ? keepFilled(m, source) : null;
     m.addControl(new maplibregl.NavigationControl({ visualizePitch: false }), 'top-right');
     m.addControl(new maplibregl.ScaleControl({ unit: (window as any).__units === 'imperial' ? 'imperial' : 'metric' }), 'bottom-left');
     // Click or right-click (long-press on touch screens) a spot: a menu there adds a waypoint, a meeting point or home.
@@ -280,15 +284,15 @@ function TileMap({ planner, source, home, places, me, focus, onPick, onSelect, o
     };
     m.on('click', menu);
     m.on('contextmenu', (e) => { e.preventDefault(); menu(e); });
-    const zoomed = () => setBelow(source !== ONLINE && m.getZoom() < Number(source.minzoom || 0) - underzoomLevels(source) - 0.01);
+    const zoomed = () => setBelow(!isOnline(source) && m.getZoom() < Number(source.minzoom || 0) - underzoomLevels(source) - 0.01);
     m.on('zoomend', zoomed);
     m.on('load', zoomed);
     const redraw = () => { if (plan.current.open) setDrawn((n) => n + 1); };
     m.on('move', redraw);
     m.on('resize', redraw);
-    if (source !== ONLINE && source.bounds && !focus) m.fitBounds([[source.bounds[0], source.bounds[1]], [source.bounds[2], source.bounds[3]]], { padding: 20, duration: 0, maxZoom: source.maxzoom });
+    if (!isOnline(source) && source.bounds && !focus) m.fitBounds([[source.bounds[0], source.bounds[1]], [source.bounds[2], source.bounds[3]]], { padding: 20, duration: 0, maxZoom: source.maxzoom });
     map.current = m;
-    return () => { stopTrying?.(); m.remove(); map.current = null; };
+    return () => { const c = m.getCenter(); last.current = isOnline(source) ? { center: [c.lng, c.lat], zoom: m.getZoom() } : null; stopTrying?.(); m.remove(); map.current = null; };
   }, [source]);
   useEffect(() => {
     const m = map.current; if (!m) return;
@@ -345,20 +349,21 @@ function TileMap({ planner, source, home, places, me, focus, onPick, onSelect, o
   return (
     <div className="map-box-wrap">
       <div ref={box} className="map-box" />
+      {!moving && <div className="map-pick">{picker}</div>}
       {planner.open && map.current && <RouteLayer planner={planner} toPx={(p) => map.current!.project([p.lon, p.lat])} toPos={(q) => { const l = map.current!.unproject([q.x, q.y]); return { lat: l.lat, lon: l.lng }; }}
         wheel={(e) => map.current?.getCanvas().dispatchEvent(new WheelEvent('wheel', e))} />}
-      {!planner.open && <button className={`btn sm map-route-btn ${source === ONLINE ? 'low' : ''}`} onClick={planner.start} title="Plan a route" aria-label="Plan a route"><RouteIcon size={15} /></button>}
+      {!planner.open && <button className={`btn sm map-route-btn ${isOnline(source) ? 'low' : ''}`} onClick={planner.start} title="Plan a route" aria-label="Plan a route"><RouteIcon size={15} /></button>}
       {moving && <div className="map-moving" role="status"><span>Drag <b>{moving.name}</b> to its new place</span><button className="btn sm" onClick={() => setMoving(null)}>Cancel</button></div>}
-      {source === ONLINE && <button className="btn sm map-save-btn" onClick={saveArea} disabled={!!street.saving} title="Save this area offline" aria-label="Save this area offline"><Download size={15} /></button>}
-      {source === ONLINE && street.offline && <div className="badge map-hint" role="status">Offline: saved areas only, blurry where enlarged</div>}
-      {area && <SaveAreaDialog area={area} onClose={() => setArea(null)} />}
+      {isOnline(source) && <button className="btn sm map-save-btn" onClick={saveArea} disabled={!!street.saving} title="Save this area offline" aria-label="Save this area offline"><Download size={15} /></button>}
+      {isOnline(source) && street.offline[source] && <div className="badge map-hint" role="status">Offline: saved areas only, blurry where enlarged</div>}
+      {area && <SaveAreaDialog map={source} area={area} onClose={() => setArea(null)} />}
       {below && <button className="btn sm map-hint" onClick={fit}><ZoomIn size={14} /> This map starts at zoom {source.minzoom}: zoom in to see it</button>}
     </div>
   );
 }
 
 /** A map PDF rendered with pdf.js. GeoPDFs place markers and your GPS position on the page. */
-function PdfMap({ planner, page, m, places, me, onPick }: { planner: Planner; page: { current: (() => Promise<any>) | null }; m: any; places: Place[]; me: any; onPick: (p: { lat: number; lon: number } | null) => void }) {
+function PdfMap({ planner, picker, page, m, places, me, onPick }: { planner: Planner; picker: React.ReactNode; page: { current: (() => Promise<any>) | null }; m: any; places: Place[]; me: any; onPick: (p: { lat: number; lon: number } | null) => void }) {
   const wrap = useRef<HTMLDivElement>(null);
   const canvas = useRef<HTMLCanvasElement>(null);
   const [zoom, setZoom] = useState(1);
@@ -423,6 +428,7 @@ function PdfMap({ planner, page, m, places, me, onPick }: { planner: Planner; pa
   return (
     <div className="col" style={{ gap: 8 }}>
       <div className="row wrap" style={{ gap: 6 }}>
+        {picker}
         <button className="btn sm" onClick={() => setZoom((z) => Math.max(0.5, z / 1.5))} aria-label="Zoom out"><ZoomOut size={15} /></button>
         <button className="btn sm" onClick={() => setZoom((z) => Math.min(8, z * 1.5))} aria-label="Zoom in"><ZoomIn size={15} /></button>
         <span className="small muted">{Math.round(zoom * 100)} %</span>
@@ -527,7 +533,7 @@ export default function MapsPage() {
   const [sp] = useSearchParams();
   const gps = useGps();
   const [sel, setSel] = useState<any>(null);
-  const [online, setOnline] = useState(false);
+  const [online, setOnline] = useState(''); // the online map shown, if any
   const [progress, setProgress] = useState<number | null>(null);
   const [picked, setPicked] = useState<{ lat: number; lon: number } | null>(null);
   const [selected, setSelected] = useState<Place | null>(null);
@@ -537,12 +543,14 @@ export default function MapsPage() {
   const [focus, setFocus] = useState<any>(null);
   const street = useStreetMap();
   useEffect(() => { loadStreetMapSize(); }, []);
-  const clearStreet = async () => {
-    if (!(await confirmDialog('Clear the saved street map?', { danger: true, ok: 'Clear', detail: `Deletes the ${sizeLabel(street.bytes)} of street map saved in this browser, from browsing and from saved areas. It downloads again when you view the map online. Your own maps and places are kept.` }))) return;
-    try { await clearStreetMap(); toast('Saved street map cleared'); } catch (e) { toastError(e); }
+  const savedSize = (map: string) => street.sizes[map]?.bytes || 0;
+  const clearStreet = async (map: string) => {
+    const { name } = onlineMap(map)!;
+    if (!(await confirmDialog(`Clear what is saved of “${name}”?`, { danger: true, ok: 'Clear', detail: `Deletes the ${sizeLabel(savedSize(map))} of this map saved in this browser, from browsing and from saved areas. It downloads again when you view the map online. Your other maps and places are kept.` }))) return;
+    try { await clearStreetMap(map); toast(`${name}: saved areas cleared`); } catch (e) { toastError(e); }
   };
   const fileRef = useRef<HTMLInputElement>(null);
-  usePageContext(`Offline maps page (${maps.length} maps, ${wps.length} waypoints${sel ? `, viewing "${sel === ONLINE ? 'street map' : sel.name}"` : ''})`);
+  usePageContext(`Offline maps page (${maps.length} maps, ${wps.length} waypoints${online || sel ? `, viewing "${online ? onlineMap(online)!.name : sel.name}"` : ''})`);
   (window as any).__units = s.units;
 
   useEffect(() => {
@@ -553,17 +561,17 @@ export default function MapsPage() {
   const defaultMap = String(s.default_map ?? '');
   const opened = useRef(false);
   useEffect(() => {
-    if (sel && sel !== ONLINE && !maps.some((m: any) => m.id === sel.id)) setSel(null);
+    if (sel && !maps.some((m: any) => m.id === sel.id)) setSel(null);
     if (!sel && maps.length) {
       const tile = maps.filter((m: any) => m.kind !== 'pdf');
       const lat = Number(sp.get('lat')), lon = Number(sp.get('lon'));
       const covering = sp.get('lat') ? tile.find((m: any) => m.bounds && lon >= m.bounds[0] && lon <= m.bounds[2] && lat >= m.bounds[1] && lat <= m.bounds[3]) : null;
       const chosen = maps.find((m: any) => String(m.id) === defaultMap);
       setSel(covering || chosen || tile[0] || maps[0]);
-      if (!opened.current && !covering && defaultMap === ONLINE) setOnline(true);
+      if (!opened.current && !covering && onlineMap(defaultMap)) setOnline(defaultMap);
     }
-    if (!opened.current && !maps.length && defaultMap === ONLINE) setOnline(true);
-    if (maps.length || defaultMap === ONLINE) opened.current = true;
+    if (!opened.current && !maps.length && onlineMap(defaultMap)) setOnline(defaultMap);
+    if (maps.length || onlineMap(defaultMap)) opened.current = true;
   }, [maps]);
   const makeDefault = (v: string, label: string) =>
     saveSettings({ default_map: v }).then(({ batch }) => toast(v ? `${label} is now the default map` : 'Default map: automatic', { batch })).catch(toastError);
@@ -654,16 +662,24 @@ export default function MapsPage() {
     if (!(await confirmDialog(`Delete the map "${m.name}"?`, { danger: true, ok: 'Delete', detail: `The ${sizeLabel(m.size)} file is removed from the server. This cannot be undone.` }))) return;
     try { await api(`/maps/${m.id}`, { method: 'DELETE' }); await loadMaps(); toast('Map deleted'); } catch (e) { toastError(e); }
   };
-  const view = online ? ONLINE : sel;
+  const view = online || sel;
+  const show = (v: string) => { const m = maps.find((x: any) => String(x.id) === v); if (m) setSel(m); setOnline(m ? '' : v); setFocus(null); };
+  // Also on the map itself, so it can be changed in fullscreen and on a phone, where the list is far below.
+  const picker = (
+    <select className="select map-select" aria-label="Map shown" title="Choose the map" value={online || String(sel?.id ?? '')} onChange={(e) => show(e.target.value)}>
+      <optgroup label="Online, saved as you browse">{ONLINE_MAPS.map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}</optgroup>
+      {maps.length > 0 && <optgroup label="Your maps">{maps.map((m: any) => <option key={m.id} value={String(m.id)}>{m.name}</option>)}</optgroup>}
+    </select>
+  );
   const round = (p: { lat: number; lon: number }) => ({ lat: Number(p.lat.toFixed(6)), lon: Number(p.lon.toFixed(6)) });
   const homeAt = s.home_lat != null && s.home_lon != null ? { lat: s.home_lat, lon: s.home_lon } : null;
   const pdfPage = useRef<(() => Promise<any>) | null>(null);
   const src = useMemo(() => {
     if (!view) return null;
-    if (view === ONLINE) return streetSource();
+    if (isOnline(view)) return streetSource(view);
     if (view.kind === 'pdf') return view.georef ? pdfSource(view, () => { if (!pdfPage.current) throw new Error('The PDF is still loading.'); return pdfPage.current(); }) : null;
     return mapSource(view, (l) => classify(l) === 'road' && !/rail|name|label/i.test(l));
-  }, [view === ONLINE ? ONLINE : view?.id]);
+  }, [isOnline(view) ? view : view?.id]);
   const planner = usePlanner(src);
   /** From my position when it is shown, else from home (unless that is where it goes), else it asks. */
   const routeTo = (p: { lat: number; lon: number }) => {
@@ -706,7 +722,7 @@ export default function MapsPage() {
 
   return (
     <div className="page">
-      <PageHead eyebrow={<><MapIcon size={14} /> Plan</>} title="Offline maps" sub="Maps that work without internet: the street map, saved as you browse it, and your own MBTiles, PMTiles and map PDFs, served by Ready. Meeting points and waypoints show on them, and so does your GPS position."
+      <PageHead eyebrow={<><MapIcon size={14} /> Plan</>} title="Offline maps" sub="Maps that work without internet: street, topographic, dark and satellite maps, saved as you browse them, and your own MBTiles, PMTiles and map PDFs, served by Ready. Meeting points and waypoints show on them, and so does your GPS position."
         actions={<>
           <button className={`btn ${follow ? 'primary' : ''}`} onClick={() => setFollow(!follow)}><LocateFixed size={16} /> {follow ? (me ? [me.acc != null && `±${Math.round(me.acc)} m`, me.ha && me.at && ago(me.at)].filter(Boolean).join(' · ') || 'Position shown' : 'Locating…') : 'Show my position'}</button>
           <button className="btn primary" onClick={() => fileRef.current?.click()} disabled={progress != null}><Upload size={16} /> Add map</button>
@@ -716,11 +732,11 @@ export default function MapsPage() {
 
       <div className="maps-layout">
         <div className="col" style={{ gap: 16, minWidth: 0 }}>
-          {view ? <MapFrame below={planner.open && src && <RouteBar planner={planner} me={me ? { lat: me.lat, lon: me.lon } : null} home={homeAt} />}>{view === ONLINE || view.kind !== 'pdf'
-            ? <TileMap planner={planner} source={view} home={homeAt} places={places} me={me} focus={focus} onPick={(p) => { setPicked(p); setSelected(null); }} onSelect={(p) => { setSelected(p); setPicked(null); }} onAdd={addAt} onMove={moveTo} onPlace={onPlace} />
-            : <PdfMap planner={planner} page={pdfPage} m={view} places={places} me={me} onPick={(p) => { setPicked(p); setSelected(null); }} />}
+          {view ? <MapFrame below={planner.open && src && <RouteBar planner={planner} me={me ? { lat: me.lat, lon: me.lon } : null} home={homeAt} />}>{isOnline(view) || view.kind !== 'pdf'
+            ? <TileMap planner={planner} picker={picker} source={view} home={homeAt} places={places} me={me} focus={focus} onPick={(p) => { setPicked(p); setSelected(null); }} onSelect={(p) => { setSelected(p); setPicked(null); }} onAdd={addAt} onMove={moveTo} onPlace={onPlace} />
+            : <PdfMap planner={planner} picker={picker} page={pdfPage} m={view} places={places} me={me} onPick={(p) => { setPicked(p); setSelected(null); }} />}
             {form}</MapFrame>
-            : <div className="card"><Empty icon="🗺️" title="No offline maps yet" text="Add an .mbtiles or .pmtiles tile set or a map PDF (GeoPDFs from USGS, Avenza or QGIS show your position). See “Where to get maps” for free sources." action={<div className="row wrap"><button className="btn primary" onClick={() => fileRef.current?.click()}><Upload size={16} /> Add map</button><button className="btn" onClick={() => setOnline(true)}><Globe size={16} /> Use the street map</button></div>} /></div>}
+            : <div className="card"><Empty icon="🗺️" title="No offline maps yet" text="Add an .mbtiles or .pmtiles tile set or a map PDF (GeoPDFs from USGS, Avenza or QGIS show your position). See “Where to get maps” for free sources." action={<div className="row wrap"><button className="btn primary" onClick={() => fileRef.current?.click()}><Upload size={16} /> Add map</button><button className="btn" onClick={() => show('online')}><Globe size={16} /> Use the street map</button></div>} /></div>}
         </div>
 
         <div className="col" style={{ gap: 16, minWidth: 0 }}>
@@ -754,7 +770,7 @@ export default function MapsPage() {
             <div className="rows">
               {maps.map((m: any) => (
                 <div key={m.id} role="button" tabIndex={0} aria-pressed={!online && sel?.id === m.id} className={`item-row ${!online && sel?.id === m.id ? 'active' : ''}`} style={{ cursor: 'pointer', ...(!online && sel?.id === m.id ? { background: 'var(--accent-soft)' } : {}) }}
-                  onClick={() => { setSel(m); setOnline(false); setFocus(null); }} onKeyDown={(e) => { if ((e.key === 'Enter' || e.key === ' ') && e.target === e.currentTarget) { e.preventDefault(); setSel(m); setOnline(false); setFocus(null); } }}>
+                  onClick={() => { show(String(m.id)); }} onKeyDown={(e) => { if ((e.key === 'Enter' || e.key === ' ') && e.target === e.currentTarget) { e.preventDefault(); show(String(m.id)); } }}>
                   <div className="icon-tile" style={{ width: 34, height: 34 }}>{m.kind === 'pdf' ? <FileText size={16} /> : <MapIcon size={16} />}</div>
                   <div className="grow" style={{ minWidth: 0 }}>
                     <div className="title ellipsis" title="Double-click the name to rename"><InlineEdit value={m.name} onSave={(v) => api(`/maps/${m.id}`, { method: 'PATCH', body: { name: v } }).then(loadMaps).catch(toastError)} /></div>
@@ -764,19 +780,21 @@ export default function MapsPage() {
                   <button className="icon-btn" aria-label={`Delete ${m.name}`} onClick={(e) => { e.stopPropagation(); remove(m); }}><Trash2 size={15} /></button>
                 </div>
               ))}
-              <div role="button" tabIndex={0} aria-pressed={online} className={`item-row`} style={{ cursor: 'pointer', ...(online ? { background: 'var(--accent-soft)' } : {}) }}
-                onClick={() => setOnline(true)} onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setOnline(true); } }}>
-                <div className="icon-tile" style={{ width: 34, height: 34 }}><Globe size={16} /></div>
-                <div className="grow"><div className="title">Street map (OpenStreetMap)</div><div className="meta"><span>Saved on this device as you browse</span><span>{sizeLabel(street.bytes)}</span></div></div>
-                <DefaultStar v={ONLINE} label="The street map" />
-              </div>
+              {ONLINE_MAPS.map((m) => (
+                <div key={m.id} role="button" tabIndex={0} aria-pressed={online === m.id} className="item-row" style={{ cursor: 'pointer', ...(online === m.id ? { background: 'var(--accent-soft)' } : {}) }}
+                  onClick={() => show(m.id)} onKeyDown={(e) => { if ((e.key === 'Enter' || e.key === ' ') && e.target === e.currentTarget) { e.preventDefault(); show(m.id); } }}>
+                  <div className="icon-tile" style={{ width: 34, height: 34 }}><Globe size={16} /></div>
+                  <div className="grow"><div className="title">{m.name} ({m.by})</div><div className="meta"><span>{m.about[0].toUpperCase() + m.about.slice(1)}</span><span>{savedSize(m.id) ? `${sizeLabel(savedSize(m.id))} saved here` : 'Saved here as you browse'}</span></div></div>
+                  <DefaultStar v={m.id} label={`"${m.name}"`} />
+                </div>
+              ))}
               {(online || street.saving) && <div className="col small" style={{ gap: 8, padding: '4px 16px 14px' }}>
                 {street.saving ? <>
-                  <div className="row"><span className="grow">Saving {street.saving.done} of {street.saving.total} tiles…</span><button className="btn sm ghost" onClick={cancelSaving}>Stop</button></div>
+                  <div className="row"><span className="grow">Saving {onlineMap(street.saving.map)!.name}: {street.saving.done} of {street.saving.total} tiles…</span><button className="btn sm ghost" onClick={cancelSaving}>Stop</button></div>
                   <Bar value={street.saving.done / street.saving.total} />
                 </> : <>
-                  <span className="muted">Areas you view stay available without internet, and are refreshed monthly. To save more at once, use the <Download size={13} style={{ verticalAlign: -2 }} aria-label="download" /> button on the map. New areas come from OpenStreetMap, which sees the area you look at. What is saved stays in this browser; it is not shared with your other devices.</span>
-                  <div><button className="btn sm ghost danger" onClick={clearStreet} disabled={!street.count}><Trash2 size={14} /> Clear saved street map</button></div>
+                  <span className="muted">Areas you view stay available without internet, and are refreshed monthly. To save more at once, use the <Download size={13} style={{ verticalAlign: -2 }} aria-label="download" /> button on the map. New areas come from {onlineMap(online)!.by}, which sees the area you look at. Each map is saved separately. What is saved stays in this browser; it is not shared with your other devices.</span>
+                  <div><button className="btn sm ghost danger" onClick={() => clearStreet(online)} disabled={!street.sizes[online]?.count}><Trash2 size={14} /> Clear saved areas of this map</button></div>
                 </>}
               </div>}
             </div>

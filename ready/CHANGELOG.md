@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.57.0
+
+- **Three more maps.** Besides the street map, **Offline maps** now has a **Topographic map** (OpenTopoMap: contour lines, trails and relief), a **Dark map** and **Satellite** pictures (both Esri).
+- **Choose the map on the map itself**, in the list at its top. It also works in fullscreen, lists your own maps too, and going from one online map to another stays at the same place.
+- Each of them works like the street map: what you look at is saved in this browser and shows without internet, the download button saves the area on screen, and routes can be planned on it. For routes, the street map is recognised best; on the others, show Ready what a road looks like with **Road colour**.
+- The star, or **Settings → Default map**, makes any of them the one that opens first. The Android app has the same maps from version 1.44.
+- The space used is shown for each map, and each can be cleared on its own. What you had saved of the street map is kept.
+
 ## 1.56.0
 
 - **Read alerts are shared.** An alert marked as read, on the dashboard, on the **Alerts** page or in the Ready Android app (version 1.43 or later), is now read everywhere: in every browser and on every phone connected to this Ready. Before, each browser and phone kept its own list. Alerts you had already marked show as unread once more.

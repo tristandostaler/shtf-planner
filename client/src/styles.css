@@ -565,6 +565,9 @@ p { margin: 0; }
 .map-frame-map { position: relative; display: flex; flex-direction: column; min-width: 0; min-height: 0; }
 .map-full-btn { position: absolute; top: 10px; left: 10px; z-index: 5; box-shadow: 0 1px 4px rgba(0,0,0,.25); }
 .map-save-btn { position: absolute; top: 48px; left: 10px; z-index: 5; box-shadow: 0 1px 4px rgba(0,0,0,.25); }
+.map-pick { position: absolute; top: 10px; left: 50px; z-index: 5; max-width: calc(100% - 110px); }
+.map-select { width: auto; max-width: 100%; padding: 4px 28px 4px 10px; font-size: 13px; font-weight: 600; height: 32px; text-overflow: ellipsis; background-color: var(--surface); }
+.map-pick .map-select { box-shadow: 0 1px 4px rgba(0,0,0,.25); }
 .map-route-btn { position: absolute; top: 48px; left: 10px; z-index: 5; box-shadow: 0 1px 4px rgba(0,0,0,.25); }
 .map-route-btn.low { top: 86px; }
 /* Route planner: only the line and its points take the pointer, so the map below still pans. */

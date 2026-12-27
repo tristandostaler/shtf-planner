@@ -1,7 +1,7 @@
 // Which tiles "Save this area offline" downloads.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { ancestorPart, countTiles, defaultRange, listTiles, zoomDetail } from '../shared/maptiles.mjs';
+import { ancestorPart, countTiles, defaultRange, listTiles, ONLINE_MAPS, onlineMap, tileAddress, zoomDetail } from '../shared/maptiles.mjs';
 
 const montreal = { west: -73.62, south: 45.47, east: -73.52, north: 45.54 };
 
@@ -31,4 +31,16 @@ test('a zoomed-out tile stands in for a missing one', () => {
     const last = 2 ** 19 - 1, p = ancestorPart(last, last, up);
     assert.ok(p.s >= 1 && p.sx + p.s <= 256 && p.sy + p.s <= 256);
   }
+});
+
+test('the online maps: their addresses, zooms and credits', () => {
+  assert.deepEqual(ONLINE_MAPS.map((m) => m.id), ['online', 'opentopo', 'esri-dark', 'esri-satellite']);
+  assert.equal(tileAddress(onlineMap('online').url, 13, 2421, 2930), 'https://tile.openstreetmap.org/13/2421/2930.png');
+  assert.equal(tileAddress(onlineMap('opentopo').url, 13, 2421, 2930), 'https://a.tile.opentopomap.org/13/2421/2930.png');
+  // Esri puts the row before the column.
+  for (const id of ['esri-dark', 'esri-satellite']) assert.match(tileAddress(onlineMap(id).url, 13, 2421, 2930), /^https:\/\/services\.arcgisonline\.com\/.*\/tile\/13\/2930\/2421$/);
+  assert.match(tileAddress(onlineMap('esri-satellite').tilemap, 13, 2421, 2930), /\/tilemap\/13\/2930\/2421\/1\/1\?f=json$/);
+  for (const m of ONLINE_MAPS) assert.ok(m.attribution && m.maxzoom <= 19);
+  assert.equal(onlineMap('3'), undefined); // an uploaded map's id
+  assert.deepEqual(defaultRange(montreal, 15, 1000, onlineMap('esri-dark').maxzoom), [15, 16]);
 });

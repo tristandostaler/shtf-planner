@@ -1,8 +1,31 @@
 // Which map tiles cover an area, for saving street-map areas offline. Standard 256 px web-map tiles (z/x/y, y from
 // the top). An area is { west, south, east, north } in degrees; east may pass 180 when it crosses the date line.
 
+const ESRI = 'https://services.arcgisonline.com/arcgis/rest/services';
+/**
+ * The online maps, saved on the device as they are viewed. `id` is also the value of the `default_map` setting.
+ * `labels`: see-through tiles with the names, drawn over the map. `gaps`: some places have no picture at the closest
+ * zooms; `tilemap` tells where. Ported to the Android app as `OnlineMaps.kt`: change both.
+ */
+export const ONLINE_MAPS = [
+  { id: 'online', name: 'Street map', by: 'OpenStreetMap', about: 'streets and places', maxzoom: 19, tileBytes: 20_000,
+    url: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png', attribution: '© OpenStreetMap contributors' },
+  { id: 'opentopo', name: 'Topographic map', by: 'OpenTopoMap', about: 'contour lines, trails and relief', maxzoom: 17, tileBytes: 40_000,
+    url: 'https://a.tile.opentopomap.org/{z}/{x}/{y}.png', attribution: 'Map data: © OpenStreetMap contributors, SRTM | Map style: © OpenTopoMap (CC-BY-SA)' },
+  { id: 'esri-dark', name: 'Dark map', by: 'Esri', about: 'easy on the eyes at night', maxzoom: 16, tileBytes: 12_000,
+    url: `${ESRI}/Canvas/World_Dark_Gray_Base/MapServer/tile/{z}/{y}/{x}`, labels: `${ESRI}/Canvas/World_Dark_Gray_Reference/MapServer/tile/{z}/{y}/{x}`,
+    gaps: true, tilemap: `${ESRI}/Canvas/World_Dark_Gray_Base/MapServer/tilemap/{z}/{y}/{x}/1/1?f=json`,
+    attribution: 'Powered by Esri | Esri, HERE, Garmin, © OpenStreetMap contributors, and the GIS user community' },
+  { id: 'esri-satellite', name: 'Satellite', by: 'Esri', about: 'pictures from above', maxzoom: 19, tileBytes: 20_000,
+    url: `${ESRI}/World_Imagery/MapServer/tile/{z}/{y}/{x}`,
+    gaps: true, tilemap: `${ESRI}/World_Imagery/MapServer/tilemap/{z}/{y}/{x}/1/1?f=json`,
+    attribution: 'Powered by Esri | Esri, Vantor, Earthstar Geographics, and the GIS User Community' },
+];
+export const onlineMap = (id) => ONLINE_MAPS.find((m) => m.id === id);
+export const tileAddress = (template, z, x, y) => template.replace('{z}', z).replace('{x}', x).replace('{y}', y);
+
 export const OSM_MAX_ZOOM = 19;
-/** New tiles one "Save this area" may download: OpenStreetMap's tile policy does not allow bulk downloads. */
+/** New tiles one "Save this area" may download: the map services do not allow bulk downloads. */
 export const AREA_TILE_LIMIT = 400;
 
 const MAX_LAT = 85.05112878;
@@ -39,8 +62,8 @@ export function listTiles(b, lo, hi) {
 }
 
 /** The zooms to offer first: the one on screen and up to two closer ones, as many as fit the limit. */
-export function defaultRange(b, z, limit = AREA_TILE_LIMIT) {
-  let hi = Math.min(OSM_MAX_ZOOM, z + 2);
+export function defaultRange(b, z, limit = AREA_TILE_LIMIT, maxzoom = OSM_MAX_ZOOM) {
+  let hi = Math.min(maxzoom, z + 2);
   while (hi > z && countTiles(b, z, hi) > limit) hi--;
   return [z, hi];
 }

@@ -10,6 +10,7 @@ import { Link } from 'react-router-dom';
 import { SettingField } from './Household';
 import { BinderFields } from './Binder';
 import { SuggestInput } from '../components/SuggestInput';
+import { ONLINE_MAPS, onlineMap } from '../../../shared/maptiles.mjs';
 
 const isLoopback = ['localhost', '127.0.0.1', '[::1]'].includes(location.hostname);
 
@@ -528,19 +529,19 @@ function HomeLocationCard() {
   );
 }
 
-/** Which map the Maps page opens on: automatic, the street map, or one of the offline maps. */
+/** Which map the Maps page opens on: automatic, an online map, or one of the offline maps. */
 function DefaultMapField() {
   const s = useSettings();
   const maps = useMaps();
   const v = String(s.default_map ?? '');
-  const missing = v && v !== 'online' && !maps.some((m: any) => String(m.id) === v);
+  const missing = v && !onlineMap(v) && !maps.some((m: any) => String(m.id) === v);
   const save = (val: string) => saveSettings({ default_map: val }).then(({ batch }) => toast('Default map saved', { batch })).catch(toastError);
   return (
     <div className="field" id="default-map">
       <label htmlFor="s-default-map">Default map</label>
       <select id="s-default-map" className="select" value={missing ? '' : v} onChange={(e) => save(e.target.value)}>
         <option value="">Automatic (first offline map)</option>
-        <option value="online">Street map (OpenStreetMap, saved as you browse)</option>
+        {ONLINE_MAPS.map((m) => <option key={m.id} value={m.id}>{m.name} ({m.by}, saved as you browse)</option>)}
         {maps.map((m: any) => <option key={m.id} value={String(m.id)}>{m.name}{m.kind === 'pdf' ? ' (PDF)' : ''}</option>)}
       </select>
       <span className="hint">The map the Maps page opens on. A link to a place still opens an offline map that covers it. You can also pick it with the star next to each map on the Maps page.{missing ? ' The map chosen before was deleted, so the first offline map opens.' : ''}</span>

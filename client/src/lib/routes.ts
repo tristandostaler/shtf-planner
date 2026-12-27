@@ -1,6 +1,7 @@
 import * as maplibregl from 'maplibre-gl';
 import { BASE } from './api';
 import { streetTile } from './streetMap';
+import { onlineMap } from '../../../shared/maptiles.mjs';
 import { legTiles, roadColorAt, tilePixel, tilePosition } from '../../../shared/pictureroute.mjs';
 
 // Route planning on the map being looked at. The part of the map around a leg is drawn into a picture, and the
@@ -55,10 +56,11 @@ async function fromTiles(key: string, options: any[], load: (z: number, x: numbe
   return tilePicture(key, best!.t, best!.g.getImageData(0, 0, best!.t.cols * 256, best!.t.rows * 256), known);
 }
 
-export const streetSource = (): PictureSource => ({
-  id: 'street', teachable: false,
-  picture: (a, b) => fromTiles('street', legTiles(a, b), (z, x, y) => streetTile(z, x, y, navigator.onLine), true),
-});
+/** An online map. Only the street map's road colours are known; the others can be taught. */
+export const streetSource = (map: string): PictureSource => {
+  const known = map === 'online', id = known ? 'street' : map;
+  return { id, teachable: !known, picture: (a, b) => fromTiles(id, legTiles(a, b, 0, onlineMap(map)!.maxzoom), (z, x, y) => streetTile(map, z, x, y, navigator.onLine), known) };
+};
 
 const rasterSource = (m: any): PictureSource => ({
   id: `map${m.id}`, teachable: true,
