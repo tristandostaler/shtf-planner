@@ -546,8 +546,13 @@ p { margin: 0; }
 .maps-layout.sized { grid-template-columns: min(var(--map-w), calc(100% - 276px)) minmax(260px, 1fr); }
 @media (max-width: 1100px) {
   .maps-layout, .maps-layout.sized { grid-template-columns: minmax(0, 1fr); }
-  .maps-layout.sized .map-frame { width: min(var(--map-w), 100%); }
+  .maps-layout.sized .map-frame:not(.full) { width: min(var(--map-w), 100%); }
 }
+/* The map was made too wide for the side column: that goes below, and the page may get wider than usual. */
+.page:has(> .maps-layout.stacked) { max-width: max(1180px, var(--map-w)); }
+.maps-layout.stacked { grid-template-columns: minmax(0, 1fr); }
+.maps-layout.stacked .map-frame:not(.full) { width: min(var(--map-w), 100%); }
+.maps-layout.stacked > .col:last-child { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(320px, 100%), 1fr)); align-items: start; }
 .map-box { height: var(--map-h, min(72vh, 760px)); min-height: 240px; border-radius: var(--r-lg); overflow: hidden; border: 1px solid var(--border); background: var(--surface-2); }
 .pdf-map { max-height: var(--map-h, min(76vh, 820px)); overflow: auto; border-radius: var(--r-lg); border: 1px solid var(--border); background: var(--surface-2); cursor: crosshair; }
 .map-box-wrap { position: relative; display: flex; flex-direction: column; flex: 1; min-height: 0; }

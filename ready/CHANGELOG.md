@@ -6,6 +6,7 @@
 - **Choose the map on the map itself**, in the list at its top. It also works in fullscreen, lists your own maps too, and going from one online map to another stays at the same place.
 - Each of them works like the street map: what you look at is saved in this browser and shows without internet, the download button saves the area on screen, and routes can be planned on it. For routes, the street map is recognised best; on the others, show Ready what a road looks like with **Road colour**.
 - The star, or **Settings → Default map**, makes any of them the one that opens first. The Android app has the same maps from version 1.44.
+- **Make the map as wide as you like.** Drag its right edge or corner past the panel on the right: the panel moves below the map, which can fill the whole width of the window. Drag it back, or double-click the edge, to have the panel beside it again.
 - The space used is shown for each map, and each can be cleared on its own. What you had saved of the street map is kept.
 
 ## 1.56.0

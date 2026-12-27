@@ -451,9 +451,18 @@ function PdfMap({ planner, picker, page, m, places, me, onPick }: { planner: Pla
   );
 }
 
+const PAGE_MAX = 1180; // .page in styles.css
+const SIDE_MIN = 260 + 16; // the side column and the gap
+/** The room for a page, between the menu and the edge of the window (or the chat). */
+function pageRoom(page: HTMLElement) {
+  const box = page.parentElement!, c = getComputedStyle(box), left = parseFloat(c.paddingLeft);
+  return { left: box.getBoundingClientRect().left + box.clientLeft + left, width: box.clientWidth - left - parseFloat(c.paddingRight) };
+}
+
 /**
  * Holds a map: fullscreen button, and handles to drag its height (below), its width (right) or both (corner).
- * Sizes are remembered on this device. The width is that of the map column; the side column takes the rest.
+ * Sizes are remembered on this device. The width is that of the map column; the side column takes the rest, and moves
+ * below the map when less than SIDE_MIN is left for it. The map can then get as wide as the window, wider than other pages.
  */
 function MapFrame({ children, below }: { children: React.ReactNode; below?: React.ReactNode }) {
   const ref = useRef<HTMLDivElement>(null);
@@ -463,8 +472,14 @@ function MapFrame({ children, below }: { children: React.ReactNode; below?: Reac
   useEffect(() => {
     const layout = ref.current?.closest('.maps-layout') as HTMLElement | null;
     if (!layout) return;
+    const page = layout.closest('.page') as HTMLElement;
     layout.classList.toggle('sized', !!width);
-    if (width) layout.style.setProperty('--map-w', `${width}px`); else layout.style.removeProperty('--map-w');
+    if (width) page.style.setProperty('--map-w', `${width}px`); else page.style.removeProperty('--map-w');
+    const place = () => layout.classList.toggle('stacked', !!width && width > Math.min(PAGE_MAX, pageRoom(page).width) - SIDE_MIN + 1);
+    place();
+    const ro = new ResizeObserver(place);
+    ro.observe(page.parentElement!);
+    return () => { ro.disconnect(); layout.classList.remove('sized', 'stacked'); page.style.removeProperty('--map-w'); };
   }, [width]);
   const exit = () => { if (document.fullscreenElement) document.exitFullscreen().catch(() => {}); setFull(false); };
   const enter = () => {
@@ -487,16 +502,19 @@ function MapFrame({ children, below }: { children: React.ReactNode; below?: Reac
   const drag = (dir: 'x' | 'y' | 'xy') => (e: React.PointerEvent) => {
     e.preventDefault();
     const frame = ref.current, box = frame?.querySelector('.map-box, .pdf-map') as HTMLElement | null;
-    const layout = frame?.closest('.maps-layout') as HTMLElement | null;
-    if (!frame || !box || !layout) return;
-    const x0 = e.clientX, y0 = e.clientY, h0 = box.getBoundingClientRect().height, w0 = frame.getBoundingClientRect().width;
-    // Two columns: leave the side column at least 260 px. One column: up to the full width.
-    const twoCols = getComputedStyle(layout).gridTemplateColumns.trim().split(/\s+/).length > 1;
-    const maxW = twoCols ? layout.clientWidth - 260 - 16 : layout.clientWidth;
+    const page = frame?.closest('.page') as HTMLElement | null;
+    if (!frame || !box || !page) return;
+    const x0 = e.clientX, y0 = e.clientY, h0 = box.getBoundingClientRect().height, { right, width: w0 } = frame.getBoundingClientRect();
+    // The width that puts the map's right edge at x. Past PAGE_MAX the page grows on both sides, as it is centred.
+    const widthTo = (x: number) => {
+      const room = pageRoom(page), usual = Math.min(PAGE_MAX, room.width), at = x - room.left;
+      const w = at - (room.width - usual) / 2;
+      return Math.round(Math.max(320, Math.min(room.width, w <= usual ? w : 2 * at - room.width)));
+    };
     let h = h0, w = w0;
     const move = (ev: PointerEvent) => {
       if (dir !== 'x') { h = Math.round(Math.max(240, Math.min(window.innerHeight * 2, h0 + ev.clientY - y0))); setHeight(h); }
-      if (dir !== 'y') { w = Math.round(Math.max(320, Math.min(maxW, w0 + ev.clientX - x0))); setWidth(w); }
+      if (dir !== 'y') { w = widthTo(right + ev.clientX - x0); setWidth(w); }
     };
     const up = () => {
       window.removeEventListener('pointermove', move); window.removeEventListener('pointerup', up);
