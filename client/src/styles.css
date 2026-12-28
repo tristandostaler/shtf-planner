@@ -569,6 +569,10 @@ p { margin: 0; }
 .map-frame-body { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
 .map-frame-map { position: relative; display: flex; flex-direction: column; min-width: 0; min-height: 0; }
 .map-full-btn { position: absolute; top: 10px; left: 10px; z-index: 5; box-shadow: 0 1px 4px rgba(0,0,0,.25); }
+/* Progress of saving an area: above the map, and in sight while the map is scrolled. On phones it stays under the top bar. */
+.map-progress { position: sticky; top: 8px; z-index: 6; flex: none; display: flex; flex-direction: column; gap: 8px; margin-bottom: 8px; }
+@media (max-width: 860px) { .map-frame:not(.full) .map-progress { top: calc(64px + var(--safe-t)); } }
+.map-frame.full .map-progress { position: static; margin: 0; border-radius: 0; border-width: 0 0 1px; padding-top: calc(12px + var(--safe-t)); }
 .map-save-btn { position: absolute; top: 48px; left: 10px; z-index: 5; box-shadow: 0 1px 4px rgba(0,0,0,.25); }
 .map-pick { position: absolute; top: 10px; left: 50px; z-index: 5; max-width: calc(100% - 110px); }
 .map-select { width: auto; max-width: 100%; padding: 4px 28px 4px 10px; font-size: 13px; font-weight: 600; height: 32px; text-overflow: ellipsis; background-color: var(--surface); }

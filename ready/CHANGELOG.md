@@ -8,6 +8,10 @@
 - **Waypoints and meeting points have one Position field** that reads all of these, instead of separate latitude and longitude numbers.
 - **Field tools → Coordinates** understands more ways to write latitude and longitude, and now refuses unclear ones instead of guessing. **Show on map** there now puts a pin on the spot.
 
+## 1.57.2
+
+- **See an area being saved without scrolling.** On **Offline maps**, the progress bar and its **Stop** button are now right above the map instead of in the list of maps, which is far below it on a phone. They stay in sight while you scroll the map, and show in fullscreen too.
+
 ## 1.57.1
 
 - **Make the map as wide as you like.** Drag its right edge or corner past the panel on the right: the panel moves below the map, which can fill the whole width of the window. Drag it back, or double-click the edge, to have the panel beside it again.
