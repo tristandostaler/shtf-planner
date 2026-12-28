@@ -464,7 +464,7 @@ function pageRoom(page: HTMLElement) {
  * Sizes are remembered on this device. The width is that of the map column; the side column takes the rest, and moves
  * below the map when less than SIDE_MIN is left for it. The map can then get as wide as the window, wider than other pages.
  */
-function MapFrame({ children, below }: { children: React.ReactNode; below?: React.ReactNode }) {
+function MapFrame({ children, above, below }: { children: React.ReactNode; above?: React.ReactNode; below?: React.ReactNode }) {
   const ref = useRef<HTMLDivElement>(null);
   const [full, setFull] = useState(false);
   const [height, setHeight] = useState<number | null>(() => Number(localStorage.getItem(HEIGHT_KEY)) || null);
@@ -528,7 +528,7 @@ function MapFrame({ children, below }: { children: React.ReactNode; below?: Reac
   const resetW = () => { setWidth(null); localStorage.removeItem(WIDTH_KEY); };
   return (
     <div ref={ref} className={`map-frame ${full ? 'full' : ''}`} style={height && !full ? ({ '--map-h': `${height}px` } as any) : undefined}>
-      <div className="map-frame-body"><div className="map-frame-map">
+      <div className="map-frame-body">{above}<div className="map-frame-map">
         <button className="btn sm map-full-btn" onClick={full ? exit : enter} title={full ? 'Exit fullscreen (Esc)' : 'Fullscreen'} aria-label={full ? 'Exit fullscreen' : 'Fullscreen'}>
           {full ? <Minimize2 size={15} /> : <Maximize2 size={15} />}
         </button>
@@ -738,6 +738,13 @@ export default function MapsPage() {
   const fromHome = pt && s.home_lat != null && selected?.key !== 'home' && !(selected && isHome(selected)) ? C.distanceBearing({ lat1: s.home_lat, lon1: s.home_lon, lat2: pt.lat, lon2: pt.lon }) : null;
   const imp = s.units === 'imperial';
 
+  const savingBar = street.saving && (
+    <div className="card tight map-progress">
+      <div className="row small"><span className="grow">Saving {onlineMap(street.saving.map)!.name}: {street.saving.done} of {street.saving.total} tiles…</span><button className="btn sm ghost" onClick={cancelSaving}>Stop</button></div>
+      <Bar value={street.saving.done / street.saving.total} />
+    </div>
+  );
+
   return (
     <div className="page">
       <PageHead eyebrow={<><MapIcon size={14} /> Plan</>} title="Offline maps" sub="Maps that work without internet: street, topographic, dark and satellite maps, saved as you browse them, and your own MBTiles, PMTiles and map PDFs, served by Ready. Meeting points and waypoints show on them, and so does your GPS position."
@@ -750,7 +757,8 @@ export default function MapsPage() {
 
       <div className="maps-layout">
         <div className="col" style={{ gap: 16, minWidth: 0 }}>
-          {view ? <MapFrame below={planner.open && src && <RouteBar planner={planner} me={me ? { lat: me.lat, lon: me.lon } : null} home={homeAt} />}>{isOnline(view) || view.kind !== 'pdf'
+          {!view && savingBar}
+          {view ? <MapFrame above={savingBar} below={planner.open && src && <RouteBar planner={planner} me={me ? { lat: me.lat, lon: me.lon } : null} home={homeAt} />}>{isOnline(view) || view.kind !== 'pdf'
             ? <TileMap planner={planner} picker={picker} source={view} home={homeAt} places={places} me={me} focus={focus} onPick={(p) => { setPicked(p); setSelected(null); }} onSelect={(p) => { setSelected(p); setPicked(null); }} onAdd={addAt} onMove={moveTo} onPlace={onPlace} />
             : <PdfMap planner={planner} picker={picker} page={pdfPage} m={view} places={places} me={me} onPick={(p) => { setPicked(p); setSelected(null); }} />}
             {form}</MapFrame>
@@ -806,14 +814,9 @@ export default function MapsPage() {
                   <DefaultStar v={m.id} label={`"${m.name}"`} />
                 </div>
               ))}
-              {(online || street.saving) && <div className="col small" style={{ gap: 8, padding: '4px 16px 14px' }}>
-                {street.saving ? <>
-                  <div className="row"><span className="grow">Saving {onlineMap(street.saving.map)!.name}: {street.saving.done} of {street.saving.total} tiles…</span><button className="btn sm ghost" onClick={cancelSaving}>Stop</button></div>
-                  <Bar value={street.saving.done / street.saving.total} />
-                </> : <>
-                  <span className="muted">Areas you view stay available without internet, and are refreshed monthly. To save more at once, use the <Download size={13} style={{ verticalAlign: -2 }} aria-label="download" /> button on the map. New areas come from {onlineMap(online)!.by}, which sees the area you look at. Each map is saved separately. What is saved stays in this browser; it is not shared with your other devices.</span>
-                  <div><button className="btn sm ghost danger" onClick={() => clearStreet(online)} disabled={!street.sizes[online]?.count}><Trash2 size={14} /> Clear saved areas of this map</button></div>
-                </>}
+              {online && <div className="col small" style={{ gap: 8, padding: '4px 16px 14px' }}>
+                <span className="muted">Areas you view stay available without internet, and are refreshed monthly. To save more at once, use the <Download size={13} style={{ verticalAlign: -2 }} aria-label="download" /> button on the map. New areas come from {onlineMap(online)!.by}, which sees the area you look at. Each map is saved separately. What is saved stays in this browser; it is not shared with your other devices.</span>
+                <div><button className="btn sm ghost danger" onClick={() => clearStreet(online)} disabled={!!street.saving || !street.sizes[online]?.count}><Trash2 size={14} /> Clear saved areas of this map</button></div>
               </div>}
             </div>
           </div>
