@@ -4,6 +4,7 @@ import { api, uid } from '../lib/api';
 import { Modal, Switch, toast, toastError, confirmDialog } from './ui';
 import { createRow, updateRow, deleteRow, useMeta, useRows } from '../lib/store';
 import { relDate } from '../lib/format';
+import { PositionInput } from './PositionInput';
 
 const LABELS: Record<string, string> = {
   follow_up: 'Follow up on', reference: 'Claim / receipt number', resolved: 'Settled, reimbursed or done', at: 'When',
@@ -48,6 +49,7 @@ export function RecordForm({ collection, record, fields, title, onClose, onSaved
 
   const save = async (e?: React.FormEvent) => {
     e?.preventDefault();
+    if (draft._posError) { toastError(new Error(draft._posError)); return; }
     setBusy(true);
     try {
       let payload: any = {};
@@ -112,6 +114,16 @@ export function RecordForm({ collection, record, fields, title, onClose, onSaved
           const id = `f-${k}`;
           const v = draft[k] ?? '';
           const hint = hints[k] || (f.desc && !['name', 'title'].includes(k) ? f.desc : '');
+          // Latitude and longitude are one field, which reads any common form.
+          if (k === 'lon' && def.fields.lat && keys.includes('lat')) return null;
+          if (k === 'lat' && def.fields.lon && keys.includes('lon')) {
+            return (
+              <div key={k} className="field full">
+                <label htmlFor={id}>Position{f.required && ' *'}{suggested.has(k) && <span className="badge accent" style={{ marginLeft: 6 }}>suggested</span>}</label>
+                <PositionInput id={id} draft={draft} set={set} />
+              </div>
+            );
+          }
           if (custom[k]) {
             return (
               <div key={k} className="field full">

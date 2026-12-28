@@ -573,6 +573,13 @@ p { margin: 0; }
 .map-pick { position: absolute; top: 10px; left: 50px; z-index: 5; max-width: calc(100% - 110px); }
 .map-select { width: auto; max-width: 100%; padding: 4px 28px 4px 10px; font-size: 13px; font-weight: 600; height: 32px; text-overflow: ellipsis; background-color: var(--surface); }
 .map-pick .map-select { box-shadow: 0 1px 4px rgba(0,0,0,.25); }
+.map-pick { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.map-pick .map-select { min-width: 0; max-width: calc(100% - 42px); }
+.map-pick .map-search-btn { box-shadow: 0 1px 4px rgba(0,0,0,.25); }
+.map-search { display: flex; flex-direction: column; gap: 6px; width: min(400px, 100%); padding: 8px; background: var(--surface); border: 1px solid var(--border-strong); border-radius: 10px; box-shadow: 0 1px 6px rgba(0,0,0,.3); }
+.map-search .rows { max-height: 200px; overflow-y: auto; }
+.map-search .item-row { width: 100%; text-align: left; background: transparent; color: inherit; border-width: 1px 0 0; padding: 8px 4px; }
+.map-pin { cursor: pointer; }
 .map-route-btn { position: absolute; top: 48px; left: 10px; z-index: 5; box-shadow: 0 1px 4px rgba(0,0,0,.25); }
 .map-route-btn.low { top: 86px; }
 /* Route planner: only the line and its points take the pointer, so the map below still pans. */

@@ -394,33 +394,94 @@ export function fromMgrs({ mgrs }) {
   return { ...fromUtm({ zone, hemisphere: south ? 'S' : 'N', easting, northing }), zone, band };
 }
 
-/** Parse "45.5, -73.6", "45°30'N 73°36'W" and similar into decimal degrees. */
+// Reading a typed position. Ported to the Android app (ReadyCalc.kt): change both, and keep the cases in
+// test/positions.test.mjs and PositionParsingTest.kt the same.
+
+const LATLON_ERR = 'Enter latitude and longitude, e.g. 45.5017, -73.5673 or 45°30′N 73°34′W';
+export const POSITION_HELP = 'Not a position Ready can read. Latitude comes first: 45.5017, -73.5673 · 45.5017N 73.5673W · 45°30′06″N 73°34′02″W · 18T XR 11928 39683';
+const POS_WORDS = {
+  NORTH: 'N', NORD: 'N', SOUTH: 'S', SUD: 'S', EAST: 'E', EST: 'E', WEST: 'W', OUEST: 'W',
+  DEG: '°', DEGREE: '°', DEGREES: '°', MIN: "'", MINUTE: "'", MINUTES: "'", SEC: '"', SECOND: '"', SECONDS: '"',
+  LATITUDE: 'LAT', LONGITUDE: 'LON', LONG: 'LON', LNG: 'LON',
+};
+
+/** One spelling for the signs, quotes and words people type or paste. */
+const cleanPosition = (text) => String(text ?? '').toUpperCase()
+  .replace(/[−–—‐‑‒]/g, '-').replace(/[′’‘`´ʹ]/g, "'").replace(/[″”“ʺ]|''/g, '"').replace(/[º˚]/g, '°')
+  .replace(/[()[\]]/g, ' ').replace(/[A-Z]+/g, (w) => POS_WORDS[w] ?? w).replace(/\s+/g, ' ').trim().replace(/\s*[.,;]$/, '');
+
+/** One angle: decimal degrees, degrees and minutes, or degrees, minutes and seconds, with a sign or N/S/E/W. */
+function parseAngle(text) {
+  let p = text.trim();
+  if (/[NSEW]/.test(p)) p = p.replace(/(\d)-(?=\d)/g, '$1 '); // 45-30-06N
+  const m = p.match(/^([NSEW])?\s*([+-])?\s*(\d{1,3}(?:\.\d+)?)(?:\s*°)?(?:(?:\s*[°:]\s*|\s+)(\d{1,2}(?:\.\d+)?)(?:\s*')?(?:(?:\s*[':]\s*|\s+)(\d{1,2}(?:\.\d+)?)(?:\s*")?)?)?\s*([NSEW])?$/);
+  if (!m) throw new Error(LATLON_ERR);
+  const [, before, sign, d, mi, sec, after] = m;
+  const hemi = before || after || '';
+  if ((before && after) || (sign === '-' && /[NE]/.test(hemi)) || (mi && d.includes('.')) || (sec && mi.includes('.')) || Number(mi || 0) > 60 || Number(sec || 0) > 60) throw new Error(LATLON_ERR);
+  const v = Number(d) + Number(mi || 0) / 60 + Number(sec || 0) / 3600;
+  return { v: sign === '-' || hemi === 'S' || hemi === 'W' ? -v : v, axis: !hemi ? '' : /[NS]/.test(hemi) ? 'lat' : 'lon' };
+}
+
+/** The two angles of a position, where the text says they part. */
+function splitLatLon(s) {
+  let m;
+  if ((m = s.match(/^LAT\s*[:=]?\s*(.+?)\s*[,;]?\s*LON\s*[:=]?\s*(.+)$/))) return [m[1], m[2]];
+  if ((m = s.match(/^LON\s*[:=]?\s*(.+?)\s*[,;]?\s*LAT\s*[:=]?\s*(.+)$/))) return [m[2], m[1]];
+  if ((s.match(/\d,\d/g) || []).length === 2) s = s.replace(/(\d),(?=\d)/g, '$1.'); // decimal commas: 45,5017 -73,5673
+  const parts = s.split(/[,;/]/);
+  if (parts.length > 1) return parts;
+  const letters = [...s.matchAll(/[NSEW]/g)].map((x) => x.index);
+  // "N45 30 W73 34" parts at the second letter, "45 30 N 73 34 W" after the first.
+  if (letters.length === 2) { const at = letters[0] === 0 ? letters[1] : letters[0] + 1; return [s.slice(0, at), s.slice(at)]; }
+  if (letters.length) return []; // one letter: which angle it belongs to is a guess
+  const degrees = [...s.matchAll(/[+-]?\d+(?:\.\d+)?\s*°/g)].map((x) => x.index);
+  if (degrees.length === 2) return [s.slice(0, degrees[1]), s.slice(degrees[1])];
+  const nums = [...s.matchAll(/[+-]?\d+(?:\.\d+)?/g)].map((x) => x.index);
+  if (nums.length % 2 || nums.length < 2 || nums.length > 6) return [];
+  return [s.slice(0, nums[nums.length / 2]), s.slice(nums[nums.length / 2])];
+}
+
+/** Parse "45.5, -73.6", "45.5N 73.6W", "45°30'N 73°36'W", "N45 30.5 W73 36.2" and similar into decimal degrees. */
 export function parseLatLon(text) {
-  const s = String(text || '').trim().toUpperCase().replace(/[′’]/g, "'").replace(/[″”]/g, '"');
-  let parts;
-  if (s.includes(',')) parts = s.split(',');
-  else if (/[NS]/.test(s) && /[EW]/.test(s)) {
-    // "45°30'N 73°34'W" or "N45 30 W73 34": split at the latitude letter.
-    const i = s.search(/[NS]/);
-    parts = /^\s*[NS]/.test(s) ? [s.slice(0, s.search(/[EW]/)), s.slice(s.search(/[EW]/))] : [s.slice(0, i + 1), s.slice(i + 1)];
-  } else {
-    const nums = s.match(/-?\d+(?:\.\d+)?/g) || [];
-    const h = nums.length / 2;
-    if (!Number.isInteger(h) || h < 1 || h > 3) throw new Error('Enter latitude and longitude, e.g. 45.5017, -73.5673');
-    parts = [nums.slice(0, h).join(' '), nums.slice(h).join(' ')];
-  }
-  if (parts.length !== 2) throw new Error('Enter latitude and longitude, e.g. 45.5017, -73.5673');
-  const one = (p) => {
-    const hemi = (p.match(/[NSEW]/) || [''])[0];
-    const nums = (p.match(/-?\d+(?:\.\d+)?/g) || []).map(Number);
-    if (!nums.length || nums.length > 3) throw new Error('Enter latitude and longitude, e.g. 45.5017, -73.5673');
-    let v = Math.abs(nums[0]) + (nums[1] || 0) / 60 + (nums[2] || 0) / 3600;
-    if (nums[0] < 0 || /^\s*-/.test(p) || hemi === 'S' || hemi === 'W') v = -v;
-    return v;
-  };
-  const lat = one(parts[0]), lon = one(parts[1]);
-  if (Math.abs(lat) > 90 || Math.abs(lon) > 180) throw new Error('Latitude must be within ±90 and longitude within ±180');
-  return { lat: round(lat, 6), lon: round(lon, 6) };
+  const parts = splitLatLon(cleanPosition(text));
+  if (parts.length !== 2) throw new Error(LATLON_ERR);
+  let [a, b] = parts.map(parseAngle);
+  if (a.axis && a.axis === b.axis) throw new Error(LATLON_ERR);
+  if (a.axis === 'lon' || b.axis === 'lat') [a, b] = [b, a]; // the letters say longitude came first
+  if (Math.abs(a.v) > 90 || Math.abs(b.v) > 180) throw new Error('Latitude must be within ±90 and longitude within ±180');
+  return { lat: round(a.v, 6), lon: round(b.v, 6) };
+}
+
+/** UTM such as "18T 611929 5039684" or "18T 611929 E 5039684 N"; null when it is not. */
+function parseUtm(s) {
+  const m = s.match(/^(?:UTM\s*)?(?:ZONE\s*)?(\d{1,2})\s*([C-HJ-NP-X])[\s,]+(\d{6}(?:\.\d+)?)\s*(?:M?E)?[\s,;]+(\d{1,8}(?:\.\d+)?)\s*(?:M?N)?$/);
+  if (!m || m[1] < 1 || m[1] > 60) return null;
+  const at = (hemisphere) => fromUtm({ zone: Number(m[1]), hemisphere, easting: Number(m[3]), northing: Number(m[4]) });
+  const south = (BANDS.indexOf(m[2]) - 10) * 8;
+  const inBand = (p) => p.lat >= south - 0.5 && p.lat <= south + (m[2] === 'X' ? 12 : 8) + 0.5;
+  // After the zone, N and S are latitude bands or, as many write it, the hemisphere.
+  const p = at(m[2] < 'N' ? 'S' : 'N');
+  if (m[2] === 'N' || inBand(p)) return p;
+  return m[2] === 'S' ? at('S') : null;
+}
+
+/** A typed position in any common form (latitude/longitude, MGRS, UTM), or null when the text is not one, such as an address. */
+export function parsePosition(text) {
+  const raw = String(text ?? '').trim().toUpperCase();
+  const grid = raw.match(/^(?:(?:MGRS|USNG)\s*:?\s*)?((\d{1,2})(\s*)[C-HJ-NP-X]\s*[A-HJ-NP-Z]\s?[A-HJ-NP-V]([\d\s]*))$/);
+  try {
+    // "10 ELM 55" is a street: with a space after the zone, it takes a real grid reference.
+    if (grid && grid[2] >= 1 && grid[2] <= 60 && (!grid[3] || grid[4].replace(/\s/g, '').length >= 4)) { const { lat, lon } = fromMgrs({ mgrs: grid[1] }); return { lat, lon }; }
+    const p = parseUtm(cleanPosition(raw)) || parseLatLon(raw);
+    return Math.abs(p.lat) <= 90 && Math.abs(p.lon) <= 180 ? { lat: p.lat, lon: p.lon } : null;
+  } catch { return null; }
+}
+
+/** Whether the text was meant as a position, readable or not: such a text is never sent to the address search. */
+export function looksLikePosition(text) {
+  const s = cleanPosition(text).replace(/LAT|LON/g, ' ');
+  return /^[\d\s.,;:/°'"+=\-NSEW]+$/.test(s) && /[.,;:°']/.test(s) && (s.match(/\d+(?:\.\d+)?/g) || []).length >= 2;
 }
 
 const R_EARTH = 6371008.8;
@@ -589,7 +650,7 @@ export const RADIO_CHANNELS = [
 export const CALCULATORS = {
   convert, water_treatment: waterTreatment, boil_time: boilTime, voltage_drop: voltageDrop, energy, runtime, inverter_size: inverterSize,
   solar_sizing: solarSizing, ration, rainwater, heat_index: heatIndex, wind_chill: windChill, sun_times: sunTimes, moon_phase: moonPhase,
-  to_utm: toUtm, from_utm: fromUtm, to_mgrs: toMgrs, from_mgrs: fromMgrs, parse_lat_lon: ({ text }) => parseLatLon(text),
+  to_utm: toUtm, from_utm: fromUtm, to_mgrs: toMgrs, from_mgrs: fromMgrs, parse_lat_lon: ({ text }) => parsePosition(text) || parseLatLon(text),
   distance_bearing: distanceBearing, magnetic_bearing: magneticBearing, antenna, vehicle_range: vehicleRange,
   radio_channels: ({ service } = {}) => RADIO_CHANNELS.filter((c) => !service || c.service.toLowerCase().includes(String(service).toLowerCase())),
 };

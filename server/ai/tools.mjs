@@ -104,7 +104,7 @@ export const TOOL_DEFS = [
 - voltage_drop {volts, amps, length_m (one way), awg or mm2, max_drop_pct}; energy {volts, wh | ah}; runtime {wh, load_w, usable_pct}; inverter_size {running_w, surge_w}; solar_sizing {capacity_wh, sun_hours, share_pct | daily_use_wh}
 - ration {have_kcal, kcal_per_day, ration_pct, have_water_l, water_l_per_day, people}; rainwater {area_m2, rain_mm, efficiency}
 - heat_index {temp_c, humidity}; wind_chill {temp_c, wind_kmh}; sun_times {lat, lon, date}; moon_phase {date}
-- to_utm {lat, lon}; from_utm {zone, hemisphere, easting, northing}; to_mgrs {lat, lon}; from_mgrs {mgrs}; parse_lat_lon {text}; distance_bearing {lat1, lon1, lat2, lon2}; magnetic_bearing {bearing, declination (east +), from: true|magnetic}
+- to_utm {lat, lon}; from_utm {zone, hemisphere, easting, northing}; to_mgrs {lat, lon}; from_mgrs {mgrs}; parse_lat_lon {text: lat/lon in any common form, MGRS or UTM}; distance_bearing {lat1, lon1, lat2, lon2}; magnetic_bearing {bearing, declination (east +), from: true|magnetic}
 - antenna {mhz, type: ${Object.keys(ANTENNA_TYPES).join('|')}, k (0.95 wire), vf (J-pole stub)}: element lengths, build steps and safety
 - vehicle_range {tank_l, fuel_pct, l_per_100km, extra_l, reserve_pct}
 - radio_channels {service}: US reference channels (FRS/GMRS, GMRS repeater, MURS, NOAA weather, CB, Marine VHF, Amateur calling)`, {

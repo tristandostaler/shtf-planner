@@ -15,6 +15,7 @@ import { useMaps, useRows, useSettings, saveSettings, loadMaps, updateRow, delet
 import { Modal, PageHead, Empty, toast, toastError, confirmDialog, InlineEdit, Bar } from '../components/ui';
 import { RecordForm } from '../components/RecordForm';
 import { MeetingPointForm } from '../components/MeetingPointForm';
+import { MapSearch } from '../components/PositionInput';
 import { fmtNum } from '../lib/format';
 import { usePageContext } from '../App';
 import { useGps } from './Tools';
@@ -229,7 +230,7 @@ function SaveAreaDialog({ map, area, onClose }: { map: string; area: Area; onClo
   );
 }
 
-function TileMap({ planner, picker, source, home, places, me, focus, onPick, onSelect, onAdd, onMove, onPlace }: { planner: Planner; picker: React.ReactNode; source: any; home: { lat: number; lon: number } | null; places: Place[]; me: any; focus: { lat: number; lon: number; z?: number; fit?: [[number, number], [number, number]] } | null; onPick: (p: { lat: number; lon: number }) => void; onSelect: (p: Place) => void; onAdd: (k: AddKind, p: { lat: number; lon: number }) => void; onMove: (place: Place, p: { lat: number; lon: number }) => void; onPlace: (a: PlaceAction, p: Place) => void }) {
+function TileMap({ planner, picker, source, home, places, me, pin, focus, onPick, onSelect, onAdd, onMove, onPlace }: { planner: Planner; picker: React.ReactNode; source: any; home: { lat: number; lon: number } | null; places: Place[]; me: any; /** The point searched for or opened by its coordinates. */ pin: { lat: number; lon: number } | null; focus: { lat: number; lon: number; z?: number; menu?: boolean; fit?: [[number, number], [number, number]] } | null; onPick: (p: { lat: number; lon: number }) => void; onSelect: (p: Place) => void; onAdd: (k: AddKind, p: { lat: number; lon: number }) => void; onMove: (place: Place, p: { lat: number; lon: number }) => void; onPlace: (a: PlaceAction, p: Place) => void }) {
   const box = useRef<HTMLDivElement>(null);
   const map = useRef<maplibregl.Map | null>(null);
   const marks = useRef<maplibregl.Marker[]>([]);
@@ -254,6 +255,14 @@ function TileMap({ planner, picker, source, home, places, me, focus, onPick, onS
   const movingRef = useRef(moving); movingRef.current = moving;
   const act = useRef(onPlace); act.current = onPlace;
   const popup = useRef<maplibregl.Popup | null>(null);
+  /** The menu at a spot of the map: add a waypoint, a meeting point or home there. */
+  const openMenu = (p: { lat: number; lon: number }, offset = 0) => {
+    const m = map.current; if (!m) return;
+    popup.current?.remove();
+    const pop = new maplibregl.Popup({ closeButton: true, closeOnClick: true, maxWidth: '220px', offset, className: 'map-menu-popup' });
+    pop.setLngLat([p.lon, p.lat]).setDOMContent(addMenu(p, (k, q) => add.current(k, q), () => pop.remove())).addTo(m);
+    popup.current = pop;
+  };
   const fit = () => { const m = map.current; if (m && source.bounds) m.fitBounds([[source.bounds[0], source.bounds[1]], [source.bounds[2], source.bounds[3]]], { padding: 20, maxZoom: source.maxzoom }); };
   // Going from one online map to another stays at the same place.
   const last = useRef<{ center: [number, number]; zoom: number } | null>(null);
@@ -277,10 +286,7 @@ function TileMap({ planner, picker, source, home, places, me, focus, onPick, onS
       const p = { lat: e.lngLat.lat, lon: e.lngLat.lng };
       if (plan.current.open) { if (e.type === 'click') plan.current.tap(p); return; }
       pick.current(p);
-      popup.current?.remove();
-      const pop = new maplibregl.Popup({ closeButton: true, closeOnClick: true, maxWidth: '220px', className: 'map-menu-popup' });
-      pop.setLngLat(e.lngLat).setDOMContent(addMenu(p, (k, q) => add.current(k, q), () => pop.remove())).addTo(m);
-      popup.current = pop;
+      openMenu(p);
     };
     m.on('click', menu);
     m.on('contextmenu', (e) => { e.preventDefault(); menu(e); });
@@ -342,9 +348,17 @@ function TileMap({ planner, picker, source, home, places, me, focus, onPick, onS
     if (!meMark.current) { const el = document.createElement('div'); el.className = 'map-me'; meMark.current = new maplibregl.Marker({ element: el }).setLngLat([me.lon, me.lat]).addTo(m); }
     else meMark.current.setLngLat([me.lon, me.lat]);
   }, [me, source]);
+  useEffect(() => {
+    const m = map.current; if (!m || !pin) return;
+    const mk = new maplibregl.Marker({ color: '#dc2626' }).setLngLat([pin.lon, pin.lat]).addTo(m);
+    mk.getElement().classList.add('map-pin');
+    mk.getElement().addEventListener('click', (e) => { e.stopPropagation(); if (plan.current.open) plan.current.tap(pin); else if (!movingRef.current) openMenu(pin, 38); });
+    return () => { mk.remove(); };
+  }, [pin, source]);
   useEffect(() => { if (planner.open) { popup.current?.remove(); setMoving(null); } setDrawn((n) => n + 1); }, [planner.open]);
   useEffect(() => { if (focus?.fit && map.current) { map.current.fitBounds(focus.fit, { padding: 50, duration: 0, maxZoom: 16 }); return; }
     if (focus && map.current) map.current.jumpTo({ center: [focus.lon, focus.lat], zoom: Math.max(map.current.getZoom(), focus.z ?? 13) });
+    if (focus?.menu && !plan.current.open) openMenu(focus, 38);
   }, [focus, source]);
   return (
     <div className="map-box-wrap">
@@ -363,7 +377,7 @@ function TileMap({ planner, picker, source, home, places, me, focus, onPick, onS
 }
 
 /** A map PDF rendered with pdf.js. GeoPDFs place markers and your GPS position on the page. */
-function PdfMap({ planner, picker, page, m, places, me, onPick }: { planner: Planner; picker: React.ReactNode; page: { current: (() => Promise<any>) | null }; m: any; places: Place[]; me: any; onPick: (p: { lat: number; lon: number } | null) => void }) {
+function PdfMap({ planner, picker, page, m, places, me, pin, focus, onPick }: { planner: Planner; picker: React.ReactNode; page: { current: (() => Promise<any>) | null }; m: any; places: Place[]; me: any; pin: { lat: number; lon: number } | null; focus: any; onPick: (p: { lat: number; lon: number } | null) => void }) {
   const wrap = useRef<HTMLDivElement>(null);
   const canvas = useRef<HTMLCanvasElement>(null);
   const [zoom, setZoom] = useState(1);
@@ -423,6 +437,15 @@ function PdfMap({ planner, picker, page, m, places, me, onPick }: { planner: Pla
     if (!Number.isFinite(p.lat + p.lon)) return;
     if (planner.open) planner.tap(p); else onPick(p);
   };
+  // Scroll to a place once, not again at every zoom.
+  const shown = useRef<any>(null);
+  useEffect(() => {
+    if (!vp || !focus || focus.lat == null || shown.current === focus || !inside(focus.lat, focus.lon)) return;
+    shown.current = focus;
+    const q = toPx(focus.lat, focus.lon)!, w = wrap.current!;
+    w.scrollTo({ left: q.x - w.clientWidth / 2, top: q.y - w.clientHeight / 2 });
+  }, [focus, vp]);
+  const pinPx = pin && inside(pin.lat, pin.lon) ? toPx(pin.lat, pin.lon) : null;
   const mePx = me && inside(me.lat, me.lon) ? toPx(me.lat, me.lon) : null;
   const meNear = () => { if (mePx && wrap.current) wrap.current.scrollTo({ left: mePx.x - wrap.current.clientWidth / 2, top: mePx.y - wrap.current.clientHeight / 2, behavior: 'smooth' }); };
   return (
@@ -443,6 +466,7 @@ function PdfMap({ planner, picker, page, m, places, me, onPick }: { planner: Pla
         <div style={{ position: 'relative', width: vp ? Math.floor(vp.width) : '100%' }}>
           <canvas ref={canvas} />
           {g && vp && places.filter((p) => inside(p.lat, p.lon)).map((p) => { const q = toPx(p.lat, p.lon)!; return <div key={p.key} className="map-marker pdf" style={{ left: q.x, top: q.y }}><span>{p.icon}</span><b>{p.name}</b></div>; })}
+          {pinPx && <div className="map-marker pdf" style={{ left: pinPx.x, top: pinPx.y }}><span>📍</span><b>{pin!.lat.toFixed(5)}, {pin!.lon.toFixed(5)}</b></div>}
           {g && vp && planner.open && <RouteLayer planner={planner} toPx={(p) => toPx(p.lat, p.lon)!} toPos={toPos} />}
           {mePx && <div className="map-me pdf" style={{ left: mePx.x, top: mePx.y }} />}
         </div>
@@ -553,7 +577,7 @@ export default function MapsPage() {
   const [sel, setSel] = useState<any>(null);
   const [online, setOnline] = useState(''); // the online map shown, if any
   const [progress, setProgress] = useState<number | null>(null);
-  const [picked, setPicked] = useState<{ lat: number; lon: number } | null>(null);
+  const [picked, setPicked] = useState<{ lat: number; lon: number; pin?: boolean } | null>(null);
   const [selected, setSelected] = useState<Place | null>(null);
   const [me, setMe] = useState<any>(null);
   const [follow, setFollow] = useState(false);
@@ -573,7 +597,7 @@ export default function MapsPage() {
 
   useEffect(() => {
     const lat = Number(sp.get('lat')), lon = Number(sp.get('lon'));
-    if (sp.get('lat') && Number.isFinite(lat) && Number.isFinite(lon)) { setFocus({ lat, lon, z: 14 }); if (!sp.get('place')) setPicked({ lat, lon }); }
+    if (sp.get('lat') && Number.isFinite(lat) && Number.isFinite(lon)) { setFocus({ lat, lon, z: 14 }); if (!sp.get('place')) setPicked({ lat, lon, pin: true }); }
   }, [sp]);
   // The map to open on: one covering the place being shown, else the default map (Settings), else the first tile map.
   const defaultMap = String(s.default_map ?? '');
@@ -681,14 +705,26 @@ export default function MapsPage() {
     try { await api(`/maps/${m.id}`, { method: 'DELETE' }); await loadMaps(); toast('Map deleted'); } catch (e) { toastError(e); }
   };
   const view = online || sel;
+  const pin = useMemo(() => (picked?.pin ? picked : null), [picked]);
+  /** Shows a searched position with a pin, on a map that covers it. */
+  const goTo = (p: { lat: number; lon: number }) => {
+    const covers = (m: any) => { const b = m.kind === 'pdf' ? m.georef?.bounds : m.bounds; return m.kind === 'pdf' && !b ? false : !b || (p.lon >= b[0] && p.lon <= b[2] && p.lat >= b[1] && p.lat <= b[3]); };
+    if (!isOnline(view) && !covers(view)) {
+      const other = maps.find((m: any) => m.kind !== 'pdf' && m.bounds && covers(m));
+      show(other ? String(other.id) : ONLINE_MAPS[0].id);
+      toast(`Not on “${view.name}”: shown on “${other ? other.name : ONLINE_MAPS[0].name}”`);
+    }
+    setSelected(null); setPicked({ ...p, pin: true }); setFocus({ ...p, z: 14, menu: true });
+  };
   const show = (v: string) => { const m = maps.find((x: any) => String(x.id) === v); if (m) setSel(m); setOnline(m ? '' : v); setFocus(null); };
   // Also on the map itself, so it can be changed in fullscreen and on a phone, where the list is far below.
-  const picker = (
+  const picker = <>
     <select className="select map-select" aria-label="Map shown" title="Choose the map" value={online || String(sel?.id ?? '')} onChange={(e) => show(e.target.value)}>
       <optgroup label="Online, saved as you browse">{ONLINE_MAPS.map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}</optgroup>
       {maps.length > 0 && <optgroup label="Your maps">{maps.map((m: any) => <option key={m.id} value={String(m.id)}>{m.name}</option>)}</optgroup>}
     </select>
-  );
+    <MapSearch onFound={(p) => goTo(p)} />
+  </>;
   const round = (p: { lat: number; lon: number }) => ({ lat: Number(p.lat.toFixed(6)), lon: Number(p.lon.toFixed(6)) });
   const homeAt = s.home_lat != null && s.home_lon != null ? { lat: s.home_lat, lon: s.home_lon } : null;
   const pdfPage = useRef<(() => Promise<any>) | null>(null);
@@ -711,7 +747,7 @@ export default function MapsPage() {
   };
   const addAt = (k: AddKind, p: { lat: number; lon: number }) => {
     if (k === 'route') { routeTo(p); return; }
-    if (k === 'home') { saveSettings({ home_lat: round(p).lat, home_lon: round(p).lon }).then(({ batch }) => toast('Home set', { batch })).catch(toastError); return; }
+    if (k === 'home') { saveSettings({ home_lat: round(p).lat, home_lon: round(p).lon }).then(({ batch }) => { toast('Home set', { batch }); setPicked(null); }).catch(toastError); return; }
     setEdit({ c: k === 'waypoint' ? 'waypoints' : 'meeting_points', r: round(p) });
   };
   const moveTo = (place: Place, p: { lat: number; lon: number }) => {
@@ -751,8 +787,8 @@ export default function MapsPage() {
       <div className="maps-layout">
         <div className="col" style={{ gap: 16, minWidth: 0 }}>
           {view ? <MapFrame below={planner.open && src && <RouteBar planner={planner} me={me ? { lat: me.lat, lon: me.lon } : null} home={homeAt} />}>{isOnline(view) || view.kind !== 'pdf'
-            ? <TileMap planner={planner} picker={picker} source={view} home={homeAt} places={places} me={me} focus={focus} onPick={(p) => { setPicked(p); setSelected(null); }} onSelect={(p) => { setSelected(p); setPicked(null); }} onAdd={addAt} onMove={moveTo} onPlace={onPlace} />
-            : <PdfMap planner={planner} picker={picker} page={pdfPage} m={view} places={places} me={me} onPick={(p) => { setPicked(p); setSelected(null); }} />}
+            ? <TileMap planner={planner} picker={picker} source={view} home={homeAt} places={places} me={me} pin={pin} focus={focus} onPick={(p) => { setPicked(p); setSelected(null); }} onSelect={(p) => { setSelected(p); setPicked(null); }} onAdd={addAt} onMove={moveTo} onPlace={onPlace} />
+            : <PdfMap planner={planner} picker={picker} page={pdfPage} m={view} places={places} me={me} pin={pin} focus={focus} onPick={(p) => { setPicked(p); setSelected(null); }} />}
             {form}</MapFrame>
             : <div className="card"><Empty icon="🗺️" title="No offline maps yet" text="Add an .mbtiles or .pmtiles tile set or a map PDF (GeoPDFs from USGS, Avenza or QGIS show your position). See “Where to get maps” for free sources." action={<div className="row wrap"><button className="btn primary" onClick={() => fileRef.current?.click()}><Upload size={16} /> Add map</button><button className="btn" onClick={() => show('online')}><Globe size={16} /> Use the street map</button></div>} /></div>}
         </div>
@@ -760,7 +796,7 @@ export default function MapsPage() {
         <div className="col" style={{ gap: 16, minWidth: 0 }}>
           {pt && (
             <div className="card col" style={{ gap: 8 }}>
-              <div className="row"><h3 className="grow">{selected ? <>{selected.icon} {selected.name}</> : 'Picked point'}</h3><button className="icon-btn" aria-label="Close" onClick={() => { setPicked(null); setSelected(null); }}><X size={16} /></button></div>
+              <div className="row"><h3 className="grow">{selected ? <>{selected.icon} {selected.name}</> : picked?.pin ? 'Position' : 'Picked point'}</h3><button className="icon-btn" aria-label="Close" onClick={() => { setPicked(null); setSelected(null); }}><X size={16} /></button></div>
               <div className="small num">{pt.lat.toFixed(6)}, {pt.lon.toFixed(6)}</div>
               {ptMgrs && <div className="small num">MGRS {ptMgrs}</div>}
               {fromHome && <div className="small muted">{imp ? `${fmtNum(fromHome.miles, 2)} mi` : `${fmtNum(fromHome.km, 2)} km`} from home, bearing {fromHome.bearing_true}° true{s.magnetic_declination != null ? ` (${C.magneticBearing({ bearing: fromHome.bearing_true, declination: s.magnetic_declination }).result}° magnetic)` : ''}</div>}

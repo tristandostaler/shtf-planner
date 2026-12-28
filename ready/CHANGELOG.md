@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.58.0
+
+- **Go to coordinates on the map.** On **Offline maps**, tap the new magnifier next to the map's name and type or paste a position. A pin shows the spot, and from it you can add a waypoint or meeting point, set home or plan a route. It works without internet.
+- **Write the position the way you have it:** `45.5017, -73.5673`, `42.36N 71.06W`, `45°30'06"N 73°34'02"W`, `45 30.1 N 73 34.0 W`, MGRS (`18T XR 11928 39683`) or UTM (`18T 611929 5039684`). Ready shows how it understood it before you go there.
+- You can also type an address there; that needs internet and asks OpenStreetMap.
+- **Waypoints and meeting points have one Position field** that reads all of these, instead of separate latitude and longitude numbers.
+- **Field tools → Coordinates** understands more ways to write latitude and longitude, and now refuses unclear ones instead of guessing. **Show on map** there now puts a pin on the spot.
+
 ## 1.57.1
 
 - **Make the map as wide as you like.** Drag its right edge or corner past the panel on the right: the panel moves below the map, which can fill the whole width of the window. Drag it back, or double-click the edge, to have the panel beside it again.
