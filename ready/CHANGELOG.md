@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.58.1
+
+- Brings back the progress bar above the map while an area is saved (new in 1.57.2), which was missing from 1.58.0.
+
 ## 1.58.0
 
 - **Go to coordinates on the map.** On **Offline maps**, tap the new magnifier next to the map's name and type or paste a position. A pin shows the spot, and from it you can add a waypoint or meeting point, set home or plan a route. It works without internet.
