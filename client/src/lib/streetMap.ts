@@ -132,13 +132,13 @@ class NoConnection extends Error {}
 const pausedUntil: Record<string, number> = {};
 
 /** One tile from its map's service, names included. Empty when the map has no picture there at that zoom. */
-async function download(key: string, signal?: AbortSignal, cache: RequestCache = 'default'): Promise<ArrayBuffer> {
+async function download(key: string, signal?: AbortSignal, cache: RequestCache = 'default', timeout = TIMEOUT_MS): Promise<ArrayBuffer> {
   const { map, z, x, y } = parseKey(key), m = onlineMap(map)!;
-  const [data, labels] = await Promise.all([m.url, m.labels].map((t) => (t ? fetchTile(map, tileAddress(t, z, x, y), signal, cache) : null)));
+  const [data, labels] = await Promise.all([m.url, m.labels].map((t) => (t ? fetchTile(map, tileAddress(t, z, x, y), signal, cache, timeout) : null)));
   // Where there is nothing, Esri sends a small picture saying so. (It can answer 404 instead, but without the header
   // browsers need to tell that from a lost connection.) Small pictures can also be real ones, so ask.
   if (m.tilemap && data!.byteLength < 4000) {
-    const there = JSON.parse(new TextDecoder().decode(await fetchTile(map, tileAddress(m.tilemap, z, x, y), signal, cache)));
+    const there = JSON.parse(new TextDecoder().decode(await fetchTile(map, tileAddress(m.tilemap, z, x, y), signal, cache, timeout)));
     if (there?.data?.[0] === 0) return new ArrayBuffer(0);
   }
   // Names are PNG; the "nothing here" picture is not.
@@ -158,12 +158,12 @@ async function overlay(below: ArrayBuffer, above: ArrayBuffer): Promise<ArrayBuf
   return blob.arrayBuffer();
 }
 
-async function fetchTile(map: string, url: string, signal?: AbortSignal, cache: RequestCache = 'default'): Promise<ArrayBuffer> {
+async function fetchTile(map: string, url: string, signal?: AbortSignal, cache: RequestCache = 'default', timeout = TIMEOUT_MS): Promise<ArrayBuffer> {
   if (!navigator.onLine || Date.now() < (pausedUntil[map] || 0)) { setOffline(map, true); throw new NoConnection('No connection to the map'); }
   const ctl = new AbortController();
   const stop = () => ctl.abort();
   signal?.addEventListener('abort', stop);
-  const timer = setTimeout(stop, TIMEOUT_MS);
+  const timer = setTimeout(stop, timeout);
   try {
     // Ready sends no Referer anywhere (Referrer-Policy: no-referrer), but OpenStreetMap's tile servers block requests
     // without one. Send just the origin, and only to them.
@@ -356,6 +356,11 @@ export function keepFilled(m: maplibregl.Map, map: string) {
 
 // ---------------------------------------------------------------- saving an area
 
+/** Downloads at once. Browsers open at most 6 connections to a service without HTTP/2 (Esri's); the rest wait their turn. */
+const SAVE_DOWNLOADS = 12;
+/** Longer than for the map on screen: the downloads share the connection, and one timing out stops the whole area. */
+const SAVE_TIMEOUT_MS = 30_000;
+
 let stopSaving: AbortController | null = null;
 export const cancelSaving = () => stopSaving?.abort();
 
@@ -372,7 +377,7 @@ export async function saveTiles(map: string, list: [number, number, number][]): 
     while (next < list.length && !stopped) {
       const key = keyOf(map, ...list[next++]);
       let data: ArrayBuffer;
-      try { data = await download(key, ctl.signal); } catch (e) {
+      try { data = await download(key, ctl.signal, 'default', SAVE_TIMEOUT_MS); } catch (e) {
         if (ctl.signal.aborted) stopped = 'cancelled';
         else if (e instanceof NoConnection) stopped = 'offline';
         else failed++;
@@ -382,6 +387,6 @@ export async function saveTiles(map: string, list: [number, number, number][]): 
       set({ saving: { map, done: ok + failed, total: list.length } });
     }
   };
-  try { await Promise.all([worker(), worker()]); } finally { stopSaving = null; set({ saving: null }); }
+  try { await Promise.all(Array.from({ length: SAVE_DOWNLOADS }, worker)); } finally { stopSaving = null; set({ saving: null }); }
   return { saved: ok, failed, stopped };
 }

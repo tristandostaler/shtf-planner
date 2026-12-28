@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.58.2
+
+- **Saving a map area is faster.** **Save this area offline** on **Offline maps** now downloads up to 12 tiles at once instead of 2. For the **Dark map** and **Satellite**, browsers allow about 6 at once.
+- A slow tile no longer stops the whole area as quickly: each one now gets 30 seconds instead of 10.
+
 ## 1.58.1
 
 - Brings back the progress bar above the map while an area is saved (new in 1.57.2), which was missing from 1.58.0.
