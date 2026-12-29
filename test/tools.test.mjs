@@ -154,6 +154,9 @@ test('MBTiles: upload, metadata, XYZ tiles from TMS rows, delete', async () => {
   assert.equal(m.bounds.length, 4);
   assert.ok(maps.readTile(m.id, 1, 1, 0).body.equals(PNG));
   assert.equal(maps.readTile(m.id, 1, 0, 1), null);
+  assert.equal(maps.readClosestTile(m.id, 1, 1, 0).up, 0);
+  assert.equal(maps.readClosestTile(m.id, 1, 0, 1).up, 1, 'a missing tile: the zoomed-out one that covers it');
+  assert.throws(() => maps.readClosestTile(m.id, 1, 5, 0), /Bad tile/);
   assert.throws(() => maps.readTile(m.id, 1, 5, 0), /Bad tile/);
   await assert.rejects(upload(Buffer.from('not sqlite at all'), 'bad.mbtiles'));
   await assert.rejects(upload(Buffer.from('x'), 'notes.txt'), /mbtiles, .pmtiles or .pdf/);

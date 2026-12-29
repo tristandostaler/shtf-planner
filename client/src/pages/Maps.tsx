@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import * as maplibregl from 'maplibre-gl';
 import 'maplibre-gl/dist/maplibre-gl.css';
@@ -10,7 +10,7 @@ import * as C from '../../../shared/calculators.mjs';
 import { BASE } from '../lib/api';
 import { sizeLabel, uploadInPieces } from '../lib/upload';
 import { streetStyle, keepFilled, useStreetMap, loadStreetMapSize, savedTileKeys, clearStreetMap, saveTiles, cancelSaving } from '../lib/streetMap';
-import { AREA_TILE_LIMIT, ONLINE_MAPS, onlineMap, countTiles, defaultRange, listTiles, zoomDetail } from '../../../shared/maptiles.mjs';
+import { AREA_TILE_LIMIT, ONLINE_MAPS, VIEW_MAX_ZOOM, ancestorPart, onlineMap, countTiles, defaultRange, listTiles, zoomDetail } from '../../../shared/maptiles.mjs';
 import { useMaps, useRows, useSettings, saveSettings, loadMaps, updateRow, deleteRow } from '../lib/store';
 import { Modal, PageHead, Empty, toast, toastError, confirmDialog, InlineEdit, Bar } from '../components/ui';
 import { RecordForm } from '../components/RecordForm';
@@ -35,6 +35,21 @@ const WIDTH_KEY = 'ready.map-width';
 
 type Place = { key: string; name: string; lat: number; lon: number; icon: string; collection?: string; row?: any };
 const tileUrl = (id: number) => `${location.origin}${BASE}/api/maps/${id}/tiles/{z}/{x}/{y}`;
+/** Picture tiles: where the map has none at a zoom, the closest zoomed-out one, enlarged. */
+const pictureUrl = (id: number) => `ready-map://${id}/{z}/{x}/{y}`;
+maplibregl.addProtocol('ready-map', async (req, ctl) => {
+  const [id, z, x, y] = req.url.split('://')[1].split('/').map(Number);
+  const r = await fetch(`${BASE}/api/maps/${id}/tiles/${z}/${x}/${y}?closest=1`, { credentials: 'same-origin', signal: ctl.signal });
+  if (!r.ok) throw new Error(`The map answered ${r.status}`);
+  if (r.status === 204) return { data: null as any };
+  const up = Number(r.headers.get('x-tile-up') || 0);
+  if (!up) return { data: await r.arrayBuffer() };
+  const whole = await createImageBitmap(await r.blob());
+  const p = ancestorPart(x, y, up, whole.width);
+  const part = await createImageBitmap(whole, p.sx, p.sy, p.s, p.s, { resizeWidth: 256, resizeHeight: 256, resizeQuality: 'medium' });
+  whole.close();
+  return { data: part as any };
+});
 
 function classify(id: string) {
   const s = id.toLowerCase();
@@ -110,11 +125,11 @@ function styleFor(m: any): any {
   if (isOnline(m)) return streetStyle(m, background);
   if (m.format === 'pbf') return withCoverage(vectorStyle(m), m);
   const extra = { ...(m.bounds ? { bounds: m.bounds } : {}), ...(m.attribution ? { attribution: m.attribution } : {}) };
-  const sources: any = { base: { type: 'raster', tiles: [tileUrl(m.id)], tileSize: 256, minzoom: m.minzoom, maxzoom: m.maxzoom, ...extra } };
+  const sources: any = { base: { type: 'raster', tiles: [pictureUrl(m.id)], tileSize: 256, minzoom: m.minzoom, maxzoom: m.maxzoom, ...extra } };
   const layers: any[] = [{ id: 'bg', type: 'background', paint: { 'background-color': background } }, { id: 'base', type: 'raster', source: 'base', minzoom: m.minzoom }];
   // k levels below the lowest zoom: the lowest-zoom tiles again, drawn at 256/2^k pixels (same URLs, so cached).
   for (let k = 1; k <= underzoomLevels(m); k++) {
-    sources[`under${k}`] = { type: 'raster', tiles: [tileUrl(m.id)], tileSize: 256 / 2 ** k, minzoom: m.minzoom, maxzoom: m.minzoom, ...extra };
+    sources[`under${k}`] = { type: 'raster', tiles: [pictureUrl(m.id)], tileSize: 256 / 2 ** k, minzoom: m.minzoom, maxzoom: m.minzoom, ...extra };
     layers.push({ id: `under${k}`, type: 'raster', source: `under${k}`, minzoom: m.minzoom - k, maxzoom: m.minzoom - k + 1 });
   }
   return withCoverage({ version: 8, sources, layers }, m);
@@ -273,7 +288,8 @@ function TileMap({ planner, picker, source, home, places, me, pin, focus, onPick
     const m = new maplibregl.Map({
       container: box.current!, style: styleFor(source), ...start,
       // Zoom 0 shows the whole world; MapLibre's default allows -2, where nothing lines up any more.
-      minZoom: 0, maxZoom: 22, attributionControl: { compact: true },
+      // It counts zoom for 512 px tiles, one less than for the maps' 256 px ones.
+      minZoom: 0, maxZoom: VIEW_MAX_ZOOM - 1, attributionControl: { compact: true },
     });
     // Tiles that can't be downloaded are expected offline: saved ones show instead, and a note says so.
     if (isOnline(source)) m.on('error', (e: any) => { if (e.sourceId !== 'base') console.error(e.error); });
@@ -376,6 +392,9 @@ function TileMap({ planner, picker, source, home, places, me, pin, focus, onPick
   );
 }
 
+/** How far a map PDF can be zoomed in, against the width of the page. */
+const PDF_MAX_ZOOM = 100;
+
 /** A map PDF rendered with pdf.js. GeoPDFs place markers and your GPS position on the page. */
 function PdfMap({ planner, picker, page, m, places, me, pin, focus, onPick }: { planner: Planner; picker: React.ReactNode; page: { current: (() => Promise<any>) | null }; m: any; places: Place[]; me: any; pin: { lat: number; lon: number } | null; focus: any; onPick: (p: { lat: number; lon: number } | null) => void }) {
   const wrap = useRef<HTMLDivElement>(null);
@@ -385,9 +404,12 @@ function PdfMap({ planner, picker, page, m, places, me, pin, focus, onPick }: { 
   const [err, setErr] = useState('');
   const [loaded, setLoaded] = useState(0);
   const doc = useRef<any>(null);
+  const drawing = useRef<any>(null);
+  const width = useRef(0);
   const g = m.georef;
   useEffect(() => {
     let dead = false;
+    drawing.current = null; width.current = 0;
     (async () => {
       try {
         const pdfjs = await import('pdfjs-dist');
@@ -406,17 +428,29 @@ function PdfMap({ planner, picker, page, m, places, me, pin, focus, onPick }: { 
     const base = page.getViewport({ scale: 1 });
     const fit = (wrap.current.clientWidth - 2) / base.width;
     const dpr = Math.min(2, window.devicePixelRatio || 1);
-    let scale = fit * z;
+    const v = page.getViewport({ scale: fit * z });
+    // The page is drawn up to this many pixels across; zoomed in further, that picture is enlarged.
     const maxPx = 8192;
-    if (base.width * scale * dpr > maxPx) scale = maxPx / dpr / base.width;
-    const v = page.getViewport({ scale });
-    const hi = page.getViewport({ scale: scale * dpr });
+    const hi = page.getViewport({ scale: Math.min(fit * z * dpr, maxPx / Math.max(base.width, base.height)) });
     const c = canvas.current;
-    c.width = Math.floor(hi.width); c.height = Math.floor(hi.height);
+    if (!c) return;
+    const w = Math.floor(hi.width), h = Math.floor(hi.height);
     c.style.width = `${Math.floor(v.width)}px`; c.style.height = `${Math.floor(v.height)}px`;
-    await page.render({ canvasContext: c.getContext('2d'), viewport: hi, canvas: c }).promise;
     setVp(v);
+    if (drawing.current && c.width === w && c.height === h) return; // the same picture, only larger
+    drawing.current?.cancel();
+    c.width = w; c.height = h;
+    const task = drawing.current = page.render({ canvasContext: c.getContext('2d'), viewport: hi, canvas: c });
+    try { await task.promise; } catch (e: any) { if (e?.name !== 'RenderingCancelledException') throw e; }
   };
+  // Zooming keeps the middle of the view where it is.
+  useLayoutEffect(() => {
+    const w = wrap.current;
+    if (!vp || !w) return;
+    const k = width.current ? vp.width / width.current : 1;
+    width.current = vp.width;
+    if (k !== 1) w.scrollTo({ left: (w.scrollLeft + w.clientWidth / 2) * k - w.clientWidth / 2, top: (w.scrollTop + w.clientHeight / 2) * k - w.clientHeight / 2 });
+  }, [vp]);
   useEffect(() => { render(zoom); }, [zoom, loaded]);
   const toPx = (lat: number, lon: number) => {
     if (!g || !vp) return null;
@@ -453,7 +487,7 @@ function PdfMap({ planner, picker, page, m, places, me, pin, focus, onPick }: { 
       <div className="row wrap" style={{ gap: 6 }}>
         {picker}
         <button className="btn sm" onClick={() => setZoom((z) => Math.max(0.5, z / 1.5))} aria-label="Zoom out"><ZoomOut size={15} /></button>
-        <button className="btn sm" onClick={() => setZoom((z) => Math.min(8, z * 1.5))} aria-label="Zoom in"><ZoomIn size={15} /></button>
+        <button className="btn sm" onClick={() => setZoom((z) => Math.min(PDF_MAX_ZOOM, z * 1.5))} aria-label="Zoom in"><ZoomIn size={15} /></button>
         <span className="small muted">{Math.round(zoom * 100)} %</span>
         <span className="spacer" />
         {g ? <span className="badge green"><Crosshair size={12} /> Georeferenced</span> : <span className="badge">Not georeferenced: no GPS position</span>}

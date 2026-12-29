@@ -379,10 +379,12 @@ app.delete('/api/maps/uploads/:id', wrap((req) => maps.abortUpload(req.params.id
 app.patch('/api/maps/:id', wrap((req) => maps.renameMap(req.params.id, req.body?.name)));
 app.delete('/api/maps/:id', wrap((req) => maps.deleteMap(req.params.id)));
 app.get('/api/maps/:id/tiles/:z/:x/:y', wrap((req, res) => {
-  const t = maps.readTile(req.params.id, req.params.z, req.params.x, String(req.params.y).replace(/\.\w+$/, ''));
+  // ?closest=1: where the map has no tile, the closest zoomed-out one, for the browser to enlarge.
+  const t = (req.query.closest ? maps.readClosestTile : maps.readTile)(req.params.id, req.params.z, req.params.x, String(req.params.y).replace(/\.\w+$/, ''));
   res.setHeader('Cache-Control', 'private, max-age=604800');
   if (!t) { res.status(204).end(); return; }
   res.setHeader('Content-Type', t.type);
+  if (t.up) res.setHeader('X-Tile-Up', String(t.up));
   if (t.encoding) res.setHeader('Content-Encoding', t.encoding);
   res.end(t.body);
 }));

@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.60.0
+
+- **Zoom in on maps as close as you want.** On **Offline maps**, every map now zooms in until the screen shows only a metre or two. Past the closest detail a map has, its picture is enlarged, so it gets blurry but never stops or goes blank. Update the Android app to 1.53 for the same there.
+- Map PDFs zoom in to 100 times the page width instead of 8, and zooming keeps the middle of the view in place.
+- In a map file you added, places without close-up tiles now show the closest zoomed-out picture, enlarged, instead of an empty square.
+
 ## 1.59.1
 
 - **Alerts marked as read stay read after a restart.** Restarting Ready forgot which weather and emergency alerts you had marked as read, in browsers and on connected phones. Update the Android app to 1.52 as well.

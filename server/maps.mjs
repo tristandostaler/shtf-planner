@@ -376,6 +376,16 @@ export function readTile(id, z, x, y) {
   return { body, type: MIME[meta.format] || 'application/octet-stream', encoding };
 }
 
+/** The tile, or where the map has none, the closest zoomed-out one that covers it: `up` levels further out. */
+export function readClosestTile(id, z, x, y) {
+  z = Number(z); x = Number(x); y = Number(y);
+  for (let up = 0; up === 0 || up <= z; up++) {
+    const t = readTile(id, z - up, Math.floor(x / 2 ** up), Math.floor(y / 2 ** up));
+    if (t) return { ...t, up };
+  }
+  return null;
+}
+
 export function mapFilePath(id) {
   const row = getMap(id);
   const p = fileOf(row);
