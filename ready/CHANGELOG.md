@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.63.1
+
+- **Saving a map area stops when the map service refuses.** After 20 refused tiles in a row, **Save this area offline** on **Offline maps** now stops and tells you, instead of asking for all the others and risking a longer block. The tiles already saved are kept: wait a few hours, then save the area again to get the rest.
+
 ## 1.63.0
 
 - **Save even bigger map areas.** **Save this area offline** on **Offline maps** now takes up to 10,000 new tiles at a time instead of 2,000. That can be a few hundred MB. Save only what you need: the map services do not allow bulk downloads and may block your connection if you take too much.

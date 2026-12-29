@@ -1,6 +1,6 @@
 import { useSyncExternalStore } from 'react';
 import * as maplibregl from 'maplibre-gl';
-import { ancestorPart, ONLINE_MAPS, onlineMap, tileAddress } from '../../../shared/maptiles.mjs';
+import { ancestorPart, ONLINE_MAPS, onlineMap, REFUSALS_LIMIT, tileAddress } from '../../../shared/maptiles.mjs';
 
 // The online maps (street, topographic, dark, satellite: ONLINE_MAPS), kept on this device: every tile viewed is saved,
 // saved tiles show without internet, and a missing one is replaced by the closest zoomed-out tile, enlarged. Tiles stay in this browser's IndexedDB and are
@@ -128,6 +128,8 @@ export async function clearStreetMap(map: string) {
 // ---------------------------------------------------------------- download
 
 class NoConnection extends Error {}
+/** The service answered, but does not give the tile: too many requests, blocked, or in trouble. */
+class Refused extends Error {}
 /** By map: one service being down does not hold up the others. */
 const pausedUntil: Record<string, number> = {};
 
@@ -169,7 +171,7 @@ async function fetchTile(map: string, url: string, signal?: AbortSignal, cache: 
     // without one. Send just the origin, and only to them.
     const r = await fetch(url, { signal: ctl.signal, cache, credentials: 'omit', referrerPolicy: 'strict-origin' });
     // "Access blocked" comes as a picture with this header: never save it.
-    if (!r.ok || r.headers.has('x-blocked')) throw new Error(`The map answered ${r.status}`);
+    if (!r.ok || r.headers.has('x-blocked')) throw new (r.status === 404 ? Error : Refused)(`The map answered ${r.status}`);
     const data = await r.arrayBuffer();
     if (!data.byteLength) throw new Error('Empty tile');
     pausedUntil[map] = 0;
@@ -364,26 +366,32 @@ const SAVE_TIMEOUT_MS = 30_000;
 let stopSaving: AbortController | null = null;
 export const cancelSaving = () => stopSaving?.abort();
 
-/** Downloads tiles to keep. Goes on when you leave the page; stops at the first sign of no connection. */
-export async function saveTiles(map: string, list: [number, number, number][]): Promise<{ saved: number; failed: number; stopped: '' | 'cancelled' | 'offline' | 'storage' }> {
+type Stopped = '' | 'cancelled' | 'offline' | 'refused' | 'storage';
+/** Downloads tiles to keep. Goes on when you leave the page; stops at the first sign of no connection, or when the service keeps refusing. */
+export async function saveTiles(map: string, list: [number, number, number][]): Promise<{ saved: number; failed: number; stopped: Stopped }> {
   if (stopSaving) throw new Error('An area is already being saved');
   const ctl = (stopSaving = new AbortController());
   // Ask the browser not to delete the map when the device runs low on space.
   navigator.storage?.persist?.().catch(() => {});
-  let next = 0, ok = 0, failed = 0;
-  let stopped: '' | 'cancelled' | 'offline' | 'storage' = '';
+  let next = 0, ok = 0, failed = 0, refusals = 0;
+  let stopped: Stopped = '';
   set({ saving: { map, done: 0, total: list.length } });
   const worker = async () => {
     while (next < list.length && !stopped) {
       const key = keyOf(map, ...list[next++]);
       let data: ArrayBuffer;
       try { data = await download(key, ctl.signal, 'default', SAVE_TIMEOUT_MS); } catch (e) {
-        if (ctl.signal.aborted) stopped = 'cancelled';
-        else if (e instanceof NoConnection) stopped = 'offline';
-        else failed++;
+        // The first reason counts: the other downloads end after it, for whatever reason.
+        if (ctl.signal.aborted) stopped ||= 'cancelled';
+        else if (e instanceof NoConnection) stopped ||= 'offline';
+        else {
+          failed++;
+          if (e instanceof Refused && ++refusals >= REFUSALS_LIMIT) stopped ||= 'refused';
+        }
         continue;
       }
-      try { await put(key, { data, at: Date.now() }); ok++; } catch { stopped = 'storage'; }
+      refusals = 0;
+      try { await put(key, { data, at: Date.now() }); ok++; } catch { stopped ||= 'storage'; }
       set({ saving: { map, done: ok + failed, total: list.length } });
     }
   };

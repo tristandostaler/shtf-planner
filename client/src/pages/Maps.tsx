@@ -260,6 +260,7 @@ function SaveAreaDialog({ map, area, onClose }: { map: string; area: Area; onClo
       const r = await saveTiles(map, fresh!);
       const n = `${r.saved} map tile${r.saved === 1 ? '' : 's'} saved`;
       if (r.stopped === 'offline') toastError(new Error(`${n}, then the connection was lost. Save the area again to get the rest.`));
+      else if (r.stopped === 'refused') toastError(new Error(`${n}, then stopped: the map service is refusing more for now. Wait a few hours, then save the area again to get the rest.`));
       else if (r.stopped === 'storage') toastError(new Error(`${n}, then this browser ran out of space for them.`));
       else if (r.failed) toastError(new Error(`${n}; ${r.failed} could not be downloaded. Save the area again to retry them.`));
       else toast(r.stopped ? `Stopped: ${n}` : `${n} on this device`);

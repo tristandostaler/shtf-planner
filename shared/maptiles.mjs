@@ -29,6 +29,8 @@ export const OSM_MAX_ZOOM = 19;
 export const VIEW_MAX_ZOOM = 26;
 /** New tiles one "Save this area" may download: the map services do not allow bulk downloads. */
 export const AREA_TILE_LIMIT = 10_000;
+/** Saving an area stops once the map service has refused this many tiles in a row. More than are downloaded at once, so one bad moment is not enough. */
+export const REFUSALS_LIMIT = 20;
 
 const MAX_LAT = 85.05112878;
 const mercX = (lon) => (lon + 180) / 360;
