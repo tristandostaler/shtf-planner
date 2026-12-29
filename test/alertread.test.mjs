@@ -3,13 +3,15 @@ import assert from 'node:assert/strict';
 import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { createServer } from 'node:http';
 import { alertKey, officialKey } from '../shared/alertread.mjs';
 
 process.env.DATA_DIR = mkdtempSync(join(tmpdir(), 'ready-alertread-'));
-const { openDb } = await import('../server/db.mjs');
+const { openDb, setSecret } = await import('../server/db.mjs');
 openDb();
 const reads = await import('../server/alertreads.mjs');
-const { bus, planRev } = await import('../server/crud.mjs');
+const { bus, planRev, setSettings } = await import('../server/crud.mjs');
+const ha = await import('../server/ha.mjs');
 
 const freezer = { type: 'ha-high', level: 'danger', text: 'Freezer is at -9.5 °C (above -15)' };
 const watch = { event: 'wind watch', area: 'Lévis', level: 'warn' };
@@ -49,4 +51,33 @@ test('only alerts of the moment can be marked', () => {
   const [a, b, c] = reads.withReads([freezer, { type: 'expired', level: 'danger', text: 'Beans' }, { type: 'official-error', level: 'info', text: 'Could not get alerts' }]);
   assert.equal(a.read, false); assert.equal(a.key, alertKey(freezer));
   assert.equal(b.key, undefined); assert.equal(c.key, undefined);
+});
+
+// The state of a server that has just started: nobody was asked yet.
+test('a restart does not forget what was read', () => {
+  const w = officialKey(watch);
+  setSettings({ official_alerts: 'ca', home_lat: 46.8, home_lon: -71.2 }, { source: 'user', batch: 'b1' });
+  reads.mark(w, true);
+  assert.deepEqual(reads.readKeys(), [w]);
+  setSettings({ official_alerts: 'off' }, { source: 'user', batch: 'b2' });
+  assert.deepEqual(reads.readKeys(), [], 'turned off: nothing is on');
+});
+
+test('a sensor that tells nothing keeps its mark until it says that it is over', async () => {
+  let state = 'on', key;
+  const server = createServer((req, res) => res.end(JSON.stringify({ state, attributes: { friendly_name: 'Basement 2', device_class: 'moisture' } })));
+  await new Promise((r) => server.listen(0, '127.0.0.1', r));
+  setSecret('ha_url', `http://127.0.0.1:${server.address().port}`); setSecret('ha_token', 'x'.repeat(24));
+  setSettings({ ha_links: [{ id: 'l1', entity_id: 'binary_sensor.leak', kind: 'alarm', alarm_states: 'on' }] }, { source: 'user', batch: 'b3' });
+  try {
+    await ha.poll();
+    key = alertKey(ha.haAlerts()[0]);
+    reads.mark(key, true);
+    state = 'unavailable'; await ha.poll(); // as while Home Assistant starts
+    assert.deepEqual(reads.readKeys(), [key]);
+    state = 'on'; await ha.poll();
+    assert.deepEqual(reads.readKeys(), [key]);
+    state = 'off'; await ha.poll();
+    assert.deepEqual(reads.readKeys(), []);
+  } finally { server.close(); }
 });

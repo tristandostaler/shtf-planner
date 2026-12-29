@@ -289,6 +289,16 @@ export function haAlerts() {
   return out;
 }
 
+/** Names of the linked sensors that give no usable reading now: whether their alert is over is not known. */
+export function silentSensors() {
+  if (!connection()) return [];
+  return links().filter((l) => {
+    const r = readings[l.id];
+    if (l.kind === 'grid') return false; // no answer from it counts as a state
+    return !r?.ok || (l.kind === 'pressure' ? !r.trend : l.kind !== 'alarm' && r.value == null);
+  }).map((l) => l.label || readings[l.id]?.name || l.entity_id);
+}
+
 /** Live readings for the assistant's overview. */
 export function liveSummary() {
   if (!connection()) return null;

@@ -4,7 +4,7 @@ import * as crud from './crud.mjs';
 import * as ha from './ha.mjs';
 import * as officialAlerts from './official-alerts.mjs';
 import { getSecret, setSecret } from './db.mjs';
-import { alertKey, officialKey } from '../shared/alertread.mjs';
+import { alertKey, keyText, officialKey } from '../shared/alertread.mjs';
 
 const STORE = 'alert_reads'; // a list of keys; kept with the other values that are not part of the plan
 const MAX = 200;
@@ -16,19 +16,27 @@ function save(keys) {
   crud.bus.emit('change', { collections: ['alert_reads'], source: 'alerts' });
 }
 
-/** The keys of what is going on. Null when that is not known: nobody has answered yet, or not this time. */
+/**
+ * The keys of what is going on. Null when that is not known: nobody has answered yet, as just after a start, or not this time.
+ * `silent`: names of the sensors that tell nothing now, as while Home Assistant starts, so their alerts may still be on.
+ */
 function going() {
   const o = officialAlerts.status(), h = ha.status();
   return {
-    official: !o.source ? [] : o.at && !o.error ? o.items.filter((a) => !a.ends || Date.parse(a.ends) > Date.now()).map(officialKey) : null,
+    // The setting, and not o.source: that one is empty until the first check after a start.
+    official: !officialAlerts.SOURCES[crud.getSettings().official_alerts] ? [] : o.at && !o.error ? o.items.filter((a) => !a.ends || Date.parse(a.ends) > Date.now()).map(officialKey) : null,
     sensors: h.last_poll && !h.error ? ha.haAlerts().map(alertKey) : null,
+    silent: ha.silentSensors().map(keyText),
   };
 }
 
 /** The keys of the alerts marked as read that are still on. */
 export function readKeys(now = going()) {
   const all = load();
-  const left = all.filter((k) => { const on = k.startsWith('official:') ? now.official : now.sensors; return !on || on.includes(k); });
+  const left = all.filter((k) => {
+    const on = k.startsWith('official:') ? now.official : now.sensors;
+    return !on || on.includes(k) || (!k.startsWith('official:') && now.silent?.some((name) => k.includes(name)));
+  });
   if (left.length !== all.length) save(left);
   return left;
 }

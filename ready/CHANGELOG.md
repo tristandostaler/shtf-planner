@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.59.1
+
+- **Alerts marked as read stay read after a restart.** Restarting Ready forgot which weather and emergency alerts you had marked as read, in browsers and on connected phones. Update the Android app to 1.52 as well.
+- An alert from a home sensor also stays read while Home Assistant restarts or the sensor is unavailable. It is unread again only if it ends and comes back.
+
 ## 1.59.0
 
 - **Save bigger map areas.** **Save this area offline** on **Offline maps** now takes up to 2,000 new tiles at a time instead of 400. Tiles already saved still don't count. Save only what you need: the map services do not allow bulk downloads and may block a connection that takes too much.
