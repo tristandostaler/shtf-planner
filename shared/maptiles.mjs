@@ -26,7 +26,7 @@ export const tileAddress = (template, z, x, y) => template.replace('{z}', z).rep
 
 export const OSM_MAX_ZOOM = 19;
 /** New tiles one "Save this area" may download: the map services do not allow bulk downloads. */
-export const AREA_TILE_LIMIT = 400;
+export const AREA_TILE_LIMIT = 2000;
 
 const MAX_LAT = 85.05112878;
 const mercX = (lon) => (lon + 180) / 360;

@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.59.0
+
+- **Save bigger map areas.** **Save this area offline** on **Offline maps** now takes up to 2,000 new tiles at a time instead of 400. Tiles already saved still don't count. Save only what you need: the map services do not allow bulk downloads and may block a connection that takes too much.
+
 ## 1.58.2
 
 - **Saving a map area is faster.** **Save this area offline** on **Offline maps** now downloads up to 12 tiles at once instead of 2. For the **Dark map** and **Satellite**, browsers allow about 6 at once.

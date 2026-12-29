@@ -224,7 +224,7 @@ function SaveAreaDialog({ map, area, onClose }: { map: string; area: Area; onClo
               : !count ? 'Everything in this range is already saved.'
                 : `${fmtNum(count, 0)} tiles to download, about ${sizeLabel(count * tileBytes)}${fresh && total > count ? ` (${fmtNum(total - count, 0)} already saved)` : ''}`}
         </div>
-        {tooMany && <div className="small" style={{ color: 'var(--red)' }}>More than the {AREA_TILE_LIMIT} tiles allowed at once (the map services do not allow bulk downloads). Lower the top zoom, or zoom in on the map to save a smaller area.</div>}
+        {tooMany && <div className="small" style={{ color: 'var(--red)' }}>More than the {fmtNum(AREA_TILE_LIMIT, 0)} tiles allowed at once (the map services do not allow bulk downloads). Lower the top zoom, or zoom in on the map to save a smaller area.</div>}
       </div>
     </Modal>
   );
