@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.63.0
+
+- **Save even bigger map areas.** **Save this area offline** on **Offline maps** now takes up to 10,000 new tiles at a time instead of 2,000. That can be a few hundred MB. Save only what you need: the map services do not allow bulk downloads and may block your connection if you take too much.
+
 ## 1.62.0
 
 - **See each other on the map.** On **Offline maps**, under **People**, turn on **Share my position** and give your name: everyone who can open this Ready then sees you on their map, in a browser or the Android app, within a few seconds of each move. The circle around a person shows how precise their position is. Tap a person for their coordinates or to plan a route to them.

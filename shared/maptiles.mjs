@@ -28,7 +28,7 @@ export const OSM_MAX_ZOOM = 19;
 /** How far any map can be zoomed in (256 px tiles): past its own closest zoom, its pictures are enlarged. The Android app has the same one. */
 export const VIEW_MAX_ZOOM = 26;
 /** New tiles one "Save this area" may download: the map services do not allow bulk downloads. */
-export const AREA_TILE_LIMIT = 2000;
+export const AREA_TILE_LIMIT = 10_000;
 
 const MAX_LAT = 85.05112878;
 const mercX = (lon) => (lon + 180) / 360;

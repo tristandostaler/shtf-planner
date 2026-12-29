@@ -20,7 +20,7 @@ test('areas across the date line wrap, and the whole world is each tile once', (
 
 test('the first range offered fits the limit', () => {
   assert.deepEqual(defaultRange(montreal, 13), [13, 15]);
-  assert.deepEqual(defaultRange({ west: -20, south: 0, east: 20, north: 40 }, 8), [8, 8]);
+  assert.deepEqual(defaultRange({ west: -40, south: -20, east: 40, north: 50 }, 8), [8, 8]);
   assert.deepEqual(defaultRange(montreal, 19), [19, 19]);
   assert.equal(zoomDetail(12, 15), 'From all roads and villages down to streets, trails and rivers.');
 });
