@@ -391,6 +391,12 @@ app.get('/api/maps/:id/tiles/:z/:x/:y', wrap((req, res) => {
   if (t.encoding) res.setHeader('Content-Encoding', t.encoding);
   res.end(t.body);
 }));
+// A Kiwix map draws itself: its style (addresses relative to /api/maps/<id>/), and the fonts and icons that asks for.
+app.get('/api/maps/:id/style', wrap((req) => maps.mapStyle(req.params.id, req.query.dark === '1')));
+app.get('/api/maps/:id/part/*path', wrap((req, res) => {
+  const p = maps.mapPart(req.params.id, req.params.path.join('/'));
+  res.set({ 'Content-Type': p.type, 'X-Content-Type-Options': 'nosniff', 'Content-Security-Policy': "default-src 'none'; sandbox", 'Cache-Control': 'private, max-age=604800' }).end(p.body);
+}));
 app.get('/api/maps/:id/file', wrap((req, res) => {
   const { path, row } = maps.mapFilePath(req.params.id);
   if (row.kind !== 'pdf') throw Object.assign(new Error('Only PDF maps can be opened as a file'), { status: 400 });

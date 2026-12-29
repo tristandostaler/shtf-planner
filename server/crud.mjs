@@ -13,7 +13,7 @@ bus.setMaxListeners(100);
  */
 const boot = randomUUID().slice(0, 8);
 let changes = 0;
-bus.on('change', (e) => { if (!['homeassistant', 'alerts', 'library'].includes(e.source)) changes++; });
+bus.on('change', (e) => { if (!['homeassistant', 'alerts', 'library'].includes(e.source) || e.collections?.includes('maps')) changes++; });
 export const planRev = () => `${boot}-${changes}`;
 
 export class ValidationError extends Error {

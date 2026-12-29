@@ -127,3 +127,59 @@ export function scriptZim(kind) {
   }[kind];
   return buildZim([main, ...parts, { ns: 'M', path: 'Title', mime: 'text/plain', data: `Script ${kind}` }, { ns: 'W', path: 'mainPage', redirect: 'C/index.html' }], { main: 'W/mainPage', clusters: { raw: { comp: 'none' } } });
 }
+
+/** A map of the Kiwix catalog (maps2zim), as small as can be: two vector tiles, its style, a font, icons and a place. */
+export function mapZim({ zero = 'tile zero', one = 'tile one' } = {}) {
+  const file = (path, mime, data) => ({ ns: 'C', path, mime, data });
+  const style = (name, extra = []) => JSON.stringify({
+    version: 8, name, glyphs: './fonts/{fontstack}/{range}.pbf', sprite: './sprites/ofm/ofm',
+    sources: { shaded: { type: 'raster', tiles: ['./natural_earth/{z}/{x}/{y}.webp'], maxzoom: 6, tileSize: 256 }, openmaptiles: { type: 'vector', url: './planet' }, spy: { type: 'raster', tiles: ['https://example.org/{z}/{x}/{y}.png'] } },
+    layers: [{ id: 'background', type: 'background', paint: { 'background-color': name } }, { id: 'relief', type: 'raster', source: 'shaded' }, { id: 'spy', type: 'raster', source: 'spy' },
+      { id: 'road', type: 'line', source: 'openmaptiles', 'source-layer': 'transportation' }, ...extra],
+  });
+  return buildZim([
+    { ns: 'C', path: 'index.html', title: 'Maps', front: true, data: SHELL('Please enable JavaScript') },
+    { ns: 'C', path: 'search/Atafu', title: 'Atafu', front: true, data: '<html><head><title>Atafu</title><meta http-equiv="refresh" content="0;URL=\'../index.html#lat=-8.558&lon=-172.497&zoom=6\'" /></head><body></body></html>' },
+    ...filler(9, 'none'),
+    file('tiles/0/0/0.pbf', 'application/x-protobuf', zero), file('tiles/1/0/1.pbf', 'application/x-protobuf', one),
+    file('planet', 'application/json', JSON.stringify({ vector_layers: [{ id: 'transportation', fields: { name: 'String' } }, { id: 'water' }] })),
+    file('content/config.json', 'application/json', JSON.stringify({ zimName: 'maps_en_tokelau', boundingBox: [[-176.8, -11], [-167.4, -6.6]] })),
+    file('assets/kiwix-light', 'application/json', style('white')), file('assets/kiwix-dark', 'application/json', style('black')),
+    file('fonts/Noto Sans Regular/0-255.pbf', 'application/octet-stream', 'font'), file('sprites/ofm/ofm.json', 'application/json', '{}'), file('sprites/ofm/ofm.png', 'image/png', png),
+    { ns: 'M', path: 'Title', mime: 'text/plain', data: 'Maps of Tokelau' }, { ns: 'M', path: 'Scraper', mime: 'text/plain', data: 'maps2zim v0.2.1' },
+    { ns: 'W', path: 'mainPage', redirect: 'C/index.html' },
+  ], { main: 'W/mainPage' });
+}
+
+/**
+ * A vector tile (MVT): layers { name: [{ type: 1 point | 2 line | 3 polygon, at: [[x, y], …] (of 4096), tags }] }.
+ * The Android app's resources/library/map.zim is mapZim() with such tiles: see vectorMapZim().
+ */
+export function vectorTile(layers) {
+  const varint = (n) => { const out = []; while (n > 127) { out.push((n & 127) | 128); n >>>= 7; } out.push(n); return Buffer.from(out); };
+  const part = (field, data) => Buffer.concat([varint(field << 3 | 2), varint(data.length), data]);
+  const ints = (list) => Buffer.concat(list.map(varint));
+  const zig = (n) => (n < 0 ? -n * 2 - 1 : n * 2);
+  return Buffer.concat(Object.entries(layers).map(([name, features]) => {
+    const keys = []; const values = [];
+    const index = (list, v) => { if (!list.includes(v)) list.push(v); return list.indexOf(v); };
+    const drawn = features.map(({ type, at, tags = {} }) => {
+      let x = 0; let y = 0;
+      const steps = at.map(([a, b]) => { const d = [zig(a - x), zig(b - y)]; x = a; y = b; return d; });
+      const shape = [9, ...steps[0], ...(steps.length > 1 ? [(steps.length - 1) << 3 | 2, ...steps.slice(1).flat()] : []), ...(type === 3 ? [15] : [])];
+      return part(2, Buffer.concat([part(2, ints(Object.entries(tags).flatMap(([k, v]) => [index(keys, k), index(values, v)]))), Buffer.from([0x18, type]), part(4, ints(shape))]));
+    });
+    return part(3, Buffer.concat([part(1, Buffer.from(name)), ...drawn, ...keys.map((k) => part(3, Buffer.from(k))),
+      ...values.map((v) => part(4, typeof v === 'string' ? part(1, Buffer.from(v)) : Buffer.concat([Buffer.from([0x28]), varint(v)]))), Buffer.from([0x28]), varint(4096)]));
+  }));
+}
+
+/** A map whose tiles can be drawn: water in the left half, a main road across the middle, and a town. */
+export const vectorMapZim = () => mapZim({
+  zero: vectorTile({
+    water: [{ type: 3, at: [[0, 0], [2048, 0], [2048, 4096], [0, 4096]], tags: { class: 'ocean' } }],
+    transportation: [{ type: 2, at: [[0, 2048], [4096, 2048]], tags: { class: 'primary' } }],
+    place: [{ type: 1, at: [[3072, 1000]], tags: { class: 'town', name: 'Atafu', rank: 3 } }],
+  }),
+  one: vectorTile({ water: [{ type: 3, at: [[0, 0], [4096, 0], [4096, 4096], [0, 4096]] }] }),
+});

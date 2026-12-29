@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.65.0
+
+- **Maps in the Library are now offline maps.** Download a map in the **Library** (search the Kiwix catalog for "maps" and your country) and it is in the list on **Offline maps**, with your places, your position and the route planner. Opening it in the Library opens it there. It works without internet and shows street and place names, in the light or dark look of the app.
+- Maps you already downloaded work too: no need to download them again. The same goes for MBTiles, PMTiles and GeoPDF map files added to the Library.
+- Searching the Library for a town finds it in your maps and opens the map there.
+- Rename or delete such a map in the Library: the **i** button on its card shows its details.
+- Update the Android app to 1.58 for the same there.
+
 ## 1.64.0
 
 - **Video channels in the Library now play.** Kiwix archives of YouTube channels (Urban Prepper, Canadian Prepper and others) only said "Please enable JavaScript", in the preview and after downloading. Ready now lists their videos and plays them. Archives you already downloaded work too: no need to download them again.

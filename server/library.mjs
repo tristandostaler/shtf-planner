@@ -15,6 +15,8 @@ import { getDb, tx, DATA_DIR } from './db.mjs';
 import * as crud from './crud.mjs';
 import { chunkedUploads } from './uploads.mjs';
 import { cleanName, extract, ftsQuery, isPdf, sniffType } from './manuals.mjs';
+import { LIBRARY_MAPS, closeHandle as closeMap, geoPdf, inspect as inspectMap, setShelf } from './maps.mjs';
+import { zimMap, isZimMap, zimPlace } from './zim-map.mjs';
 import { htmlToText, quickText, documentText } from './textfiles.mjs';
 import { safeFetch, safeStream } from './web.mjs';
 import { Zim, isZim, isPage, needsScript } from './zim.mjs';
@@ -35,7 +37,8 @@ const RETRY_MS = (process.env.LIBRARY_RETRY_MS || '2000,5000,15000,30000,60000,1
 const SPARE = 200 * 1024 * 1024;
 
 const err = (message, status = 400) => Object.assign(new Error(message), { status });
-const changed = () => crud.bus.emit('change', { collections: ['library'], source: 'library' });
+/** `maps`: a map came, went or changed its name, so Offline maps changes too. */
+const changed = (maps = false) => crud.bus.emit('change', { collections: maps ? ['library', 'maps'] : ['library'], source: 'library' });
 
 const ready = new WeakSet();
 function db() {
@@ -53,7 +56,7 @@ function db() {
   return d;
 }
 
-const EXT = { zim: 'zim', pdf: 'pdf', epub: 'epub', text: 'txt', html: 'html' };
+const EXT = { zim: 'zim', pdf: 'pdf', epub: 'epub', text: 'txt', html: 'html', mbtiles: 'mbtiles', pmtiles: 'pmtiles' };
 const fileOf = (r) => join(LIBRARY_DIR, `${r.id}.${EXT[r.kind] || 'bin'}`);
 const partOf = (id) => join(LIBRARY_DIR, `download-${Number(id)}.part`);
 const indexOf = (id) => join(LIBRARY_DIR, `${Number(id)}.idx`);
@@ -77,7 +80,7 @@ const publicItem = (r) => {
     id: r.id, title: r.title, author: r.author, kind: r.kind, mime: r.mime, name: r.name, category: r.category, language: r.language,
     description: r.description, notes: r.notes, favorite: !!r.favorite, source_url: r.source_url, size: r.size,
     received: running.get(r.id)?.received ?? r.received, status: r.status, error: r.error, pages: r.pages, cover: !!meta.cover, main: meta.main || null, docs: meta.docs || null,
-    created_at: r.created_at, date: meta.date || null,
+    created_at: r.created_at, date: meta.date || null, map: isMap(r) ? LIBRARY_MAPS + r.id : null, // its id on Offline maps
     fulltext: r.fulltext, progress: indexing.get(r.id)?.progress ?? null,
   };
 };
@@ -112,7 +115,7 @@ export function update(id, body = {}) {
   for (const [k, max] of Object.entries(TEXT_FIELDS)) if (k in body) v[k] = String(body[k] ?? '').trim().slice(0, max) || null;
   if ('title' in v && !v.title) throw err('Give it a title');
   if ('favorite' in body) v.favorite = body.favorite ? 1 : 0;
-  if (Object.keys(v).length) { set(r.id, v); changed(); }
+  if (Object.keys(v).length) { set(r.id, v); changed('title' in v && isMap(r)); }
   return get(r.id);
 }
 
@@ -122,14 +125,50 @@ export function remove(id) {
   running.get(r.id)?.abort.abort();
   indexing.get(r.id)?.worker?.terminate();
   closeHandle(r.id);
+  closeMap(LIBRARY_MAPS + r.id);
   tx(() => { db().prepare('DELETE FROM library_text WHERE item_id = ?').run(r.id); db().prepare('DELETE FROM library_items WHERE id = ?').run(r.id); });
   if (r.kind) rmSync(fileOf(r), { force: true });
   rmSync(partOf(r.id), { force: true });
   dropIndex(r.id);
-  changed();
+  changed(isMap(r));
   return { ok: true };
 }
 const dropIndex = (id) => { for (const s of ['', '-wal', '-shm', '-journal']) rmSync(indexOf(id) + s, { force: true }); };
+
+// ---------------------------------------------------------------- maps
+
+/** Is it a map whose file is here? One that must be downloaded again is not on Offline maps meanwhile. */
+const isMap = (r) => !!r.kind && ['ready', 'indexing'].includes(r.status) && !!r.meta && !!JSON.parse(r.meta).map;
+const asMap = (r) => ({ id: LIBRARY_MAPS + r.id, library_id: r.id, name: r.title, kind: r.kind, size: r.size, created_at: r.created_at, meta: JSON.stringify(JSON.parse(r.meta).map), file: fileOf(r) });
+/** The maps on the shelf show on Offline maps, read from here: nothing is copied. */
+setShelf({
+  rows: () => db().prepare('SELECT * FROM library_items WHERE kind IS NOT NULL AND meta IS NOT NULL').all().filter(isMap).map(asMap),
+  row: (id) => { const r = db().prepare('SELECT * FROM library_items WHERE id = ?').get(id); return r && isMap(r) ? asMap(r) : null; },
+  rename: (id, title) => update(id, { title }),
+  remove: (id) => remove(id),
+});
+
+/** A PDF is a map when its first page is georeferenced, and it is a sheet or two: not a book with a map in it. */
+const MAP_PDF_PAGES = 4;
+function pdfMap(path, pages) {
+  if (!pages || pages > MAP_PDF_PAGES) return null;
+  try { const georef = geoPdf(readFileSync(path)); return georef && { format: 'pdf', georef }; } catch { return null; }
+}
+
+/** Finds the maps among what was in the library before Ready looked for them. */
+async function findMaps() {
+  for (const { id } of db().prepare("SELECT id FROM library_items WHERE status = 'ready' AND kind IN ('zim', 'pdf')").all()) {
+    let r;
+    try { r = row(id); } catch { continue; }
+    const meta = JSON.parse(r.meta || '{}');
+    if (meta.map !== undefined || !existsSync(fileOf(r)) || (r.kind === 'pdf' && r.size > MAX_PDF_INDEX)) continue;
+    await new Promise((done) => setImmediate(done)); // large files: let the server answer in between
+    let map = null;
+    try { if (r.kind === 'pdf') map = pdfMap(fileOf(r), r.pages); else { const z = new Zim(fileOf(r)); try { map = zimMap(z); } finally { z.close(); } } } catch (e) { console.error(`[library] ${id} could not be checked for a map:`, e.message); continue; }
+    set(id, { meta: JSON.stringify({ ...meta, map }) });
+    if (map) changed(true);
+  }
+}
 
 // ---------------------------------------------------------------- what a file is
 
@@ -140,6 +179,8 @@ export function sniff(head, name = '') {
   if (isZim(head)) return { kind: 'zim', mime: 'application/x-zim' };
   if (isPdf(head)) return { kind: 'pdf', mime: 'application/pdf' };
   if (ascii(head, 0, 4) === 'PK\x03\x04' && (ascii(head, 30, 120).includes('application/epub+zip') || /\.epub(\.|$)/i.test(name))) return { kind: 'epub', mime: 'application/epub+zip' };
+  if (ascii(head, 0, 15) === 'SQLite format 3' && /\.mbtiles$/i.test(name)) return { kind: 'mbtiles', mime: 'application/vnd.sqlite3' };
+  if (ascii(head, 0, 7) === 'PMTiles') return { kind: 'pmtiles', mime: 'application/vnd.pmtiles' };
   const media = ascii(head, 0, 4) === 'OggS' ? 'audio/ogg' : ascii(head, 0, 4) === 'fLaC' ? 'audio/flac'
     : head.subarray(0, 4).toString('hex') === '1a45dfa3' ? 'video/webm'
       : ascii(head, 0, 4) === 'RIFF' && ascii(head, 8, 12) === 'WAVE' ? 'audio/wav'
@@ -153,7 +194,7 @@ export function sniff(head, name = '') {
   return { kind: 'other', mime: 'application/octet-stream' };
 }
 
-export const titleOf = (name) => cleanName(name, 'Untitled').replace(/\.(epub\.images|epub3?\.images|epub\.noimages|[a-z0-9]{2,5})$/i, '').replace(/_+/g, ' ').replace(/\s+/g, ' ').trim() || 'Untitled';
+export const titleOf = (name) => cleanName(name, 'Untitled').replace(/\.(epub\.images|epub3?\.images|epub\.noimages|mbtiles|pmtiles|[a-z0-9]{2,5})$/i, '').replace(/_+/g, ' ').replace(/\s+/g, ' ').trim() || 'Untitled';
 
 function readHead(path) {
   const fd = openSync(path, 'r');
@@ -168,7 +209,7 @@ export function describe(kind, doc, { quick = false } = {}) {
     const docs = doc.documents();
     return {
       title: doc.meta('Title'), author: [doc.meta('Creator'), doc.meta('Publisher')].find((x) => /\p{L}/u.test(x || '')) || null, language: doc.meta('Language'), description: doc.meta('LongDescription') || doc.meta('Description'), pages: docs ? docs.length : doc.titles().n,
-      meta: { ...(docs ? { docs: docs.length } : {}), main: main ? `${main.ns}/${main.path}` : null, cover: !quick && !!doc.icon(), date: doc.meta('Date') },
+      meta: { ...(docs ? { docs: docs.length } : {}), main: main ? `${main.ns}/${main.path}` : null, cover: !quick && !!doc.icon(), date: doc.meta('Date'), map: quick ? undefined : zimMap(doc) },
     };
   }
   return { title: doc.title, author: doc.author, language: doc.language, description: doc.description, pages: doc.spine.length, meta: { main: doc.spine[0], cover: !!doc.coverPath, toc: doc.toc, spine: doc.spine } };
@@ -176,6 +217,7 @@ export function describe(kind, doc, { quick = false } = {}) {
 
 /** Opens a complete file to check it and read its own details. */
 function inspect(path, kind) {
+  if (kind === 'mbtiles' || kind === 'pmtiles') { const map = inspectMap(path, kind); return { title: map.title, meta: { map } }; }
   if (kind !== 'zim' && kind !== 'epub') return { meta: {} };
   const doc = kind === 'zim' ? new Zim(path) : new Epub(path);
   try { return describe(kind, doc); } finally { doc.close(); }
@@ -185,7 +227,7 @@ function inspect(path, kind) {
 export function checkKind(kind, name, expected) {
   if (expected && kind === 'html' && expected !== 'html') throw err('The site answered with a web page instead of the file. The link may have moved: open it in a browser to find the new one.');
   // A file named .zim or .epub that is not one is broken or something else: better said now than when it is needed.
-  const claims = ['zim', 'epub', 'pdf'].includes(expected) ? expected : /\.(zim|epub)$/i.exec(name)?.[1].toLowerCase();
+  const claims = ['zim', 'epub', 'pdf', 'mbtiles', 'pmtiles'].includes(expected) ? expected : /\.(zim|epub|mbtiles|pmtiles)$/i.exec(name)?.[1].toLowerCase();
   if (/\.zim[a-z]{2}$/i.test(name)) throw err('This is one part of a split ZIM file. Join the parts into one .zim file first, or download it in one piece.');
   if (claims && kind !== claims) throw err(`That is not a valid ${claims.toUpperCase()} file: it may be damaged`);
 }
@@ -199,18 +241,21 @@ function settle(id, tmp, name, { expected } = {}) {
   checkKind(kind, name, expected);
   const about = inspect(tmp, kind);
   const target = fileOf({ id, kind });
+  closeMap(LIBRARY_MAPS + id);
   renameSync(tmp, target);
-  const auto = kind === 'zim' && autoIndex(about.pages, statSync(target).size);
+  const map = !!about.meta.map;
+  // The pages of a map only say where places are: their titles are all there is to search.
+  const auto = kind === 'zim' && !map && autoIndex(about.pages, statSync(target).size);
   const named = r.title && r.title !== r.name; // a title was given or picked
   set(id, {
     kind, mime, name, size: statSync(target).size, received: statSync(target).size, error: null, etag: null,
     title: (named ? r.title : about.title || titleOf(name)).slice(0, 300), author: r.author || about.author || null, language: r.language || about.language || null,
     description: r.description || (about.description ? about.description.slice(0, 4000) : null), pages: about.pages ?? null, meta: JSON.stringify(about.meta),
     status: ['pdf', 'epub', 'text', 'html'].includes(kind) ? 'indexing' : 'ready',
-    fulltext: kind === 'zim' ? (auto ? 'queued' : 'off') : null,
+    fulltext: kind === 'zim' && !map ? (auto ? 'queued' : 'off') : null,
   });
   if (kind === 'zim') { if (auto) queueFullText(id); } else if (['pdf', 'epub', 'text', 'html'].includes(kind)) queueIndex(id);
-  changed();
+  changed(map);
   return get(id);
 }
 
@@ -231,7 +276,7 @@ export const { startUpload, uploadStatus, writeChunk, finishUpload, abortUpload 
 
 // ---------------------------------------------------------------- downloads
 
-const WANT = /\.(pdf|epub|zim|mp3|mp4|webm|ogg|jpe?g|png|zip|txt)(?:$|[.?#])/i;
+const WANT = /\.(pdf|epub|zim|mbtiles|pmtiles|mp3|mp4|webm|ogg|jpe?g|png|zip|txt)(?:$|[.?#])/i;
 export const local = (e) => String(e?.message || e).replace('which the assistant is not allowed to reach', 'and Ready only downloads from the internet').slice(0, 300);
 
 /** Adds a download: { url, title, category, … }. */
@@ -437,24 +482,25 @@ async function textPages(r) {
 let chain = Promise.resolve();
 function queueIndex(id) {
   const p = chain.then(async () => {
-    let r;
+    let r, map = null;
     try { r = row(id); } catch { return; }
     try {
       const { pages, count, toc, title } = await textPages(r);
       try { r = row(id); } catch { return; } // deleted meanwhile
+      if (r.kind === 'pdf') map = pdfMap(fileOf(r), count);
       const words = pages.reduce((n, t) => n + t.length, 0);
       tx(() => {
         db().prepare('DELETE FROM library_text WHERE item_id = ?').run(id);
         const ins = db().prepare('INSERT INTO library_text(text, item_id, page) VALUES (?, ?, ?)');
         pages.forEach((t, i) => { if (t) ins.run(t, id, i + 1); });
-        const meta = { ...(r.meta ? JSON.parse(r.meta) : {}), ...(toc?.length ? { toc } : {}) };
+        const meta = { ...(r.meta ? JSON.parse(r.meta) : {}), ...(toc?.length ? { toc } : {}), ...(r.kind === 'pdf' ? { map } : {}) };
         set(id, { status: 'ready', error: null, pages: count, meta: JSON.stringify(meta), fulltext: words >= 40 ? 'ready' : 'none', ...(title && r.title === titleOf(r.name) ? { title: title.slice(0, 300) } : {}) });
       });
     } catch (e) {
       // It can still be opened or downloaded: only searching inside it does not work.
       try { set(id, { status: 'ready', fulltext: 'none', error: `Its text could not be read: ${String(e.message || e).slice(0, 200)}` }); } catch {}
     }
-    changed();
+    changed(!!map);
   });
   chain = p.catch((e) => console.error('[library] indexing failed:', e.message));
   return p;
@@ -520,6 +566,7 @@ export function resumeWork() {
   }
   for (const { id } of db().prepare("SELECT id FROM library_items WHERE status = 'indexing'").all()) queueIndex(id);
   for (const { id } of db().prepare("SELECT id FROM library_items WHERE fulltext IN ('queued', 'building')").all()) queueFullText(id);
+  chain = chain.then(findMaps).catch((e) => console.error('[library] looking for maps failed:', e.message));
   pump();
 }
 /** Resolves once every file waiting to be indexed is done (tests). */
@@ -557,7 +604,7 @@ export function filePath(id) {
   const r = openItem(id);
   if (!existsSync(fileOf(r))) throw err('The file is missing from the server', 404);
   const inline = r.kind === 'pdf' || r.kind === 'image' || r.kind === 'media';
-  const ext = { zim: 'zim', pdf: 'pdf', epub: 'epub', text: 'txt', html: 'html' }[r.kind] || /\.([a-z0-9]{1,8})$/i.exec(r.name || '')?.[1] || 'bin';
+  const ext = EXT[r.kind] || /\.([a-z0-9]{1,8})$/i.exec(r.name || '')?.[1] || 'bin';
   const title = r.title.replace(/[\\/:*?"<>|\u0000-\u001f]+/g, ' ').trim() || 'item';
   return { path: fileOf(r), item: publicItem(r), mime: r.mime, inline, name: title.toLowerCase().endsWith(`.${ext.toLowerCase()}`) ? title : `${title}.${ext}` };
 }
@@ -599,8 +646,11 @@ function listPage(z) {
   return `<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>${esc(z.meta('Title') || 'Contents')}</title><style>${READER_CSS}body{font-family:system-ui,sans-serif}ul{list-style:none;padding:0}li{padding:.7rem 0;border-top:1px solid #ddd}small{color:#666}</style><h1>${esc(z.meta('Title') || '')}</h1><p>${esc(z.meta('Description') || '')}</p><ul>${items.join('')}</ul>`;
 }
 
+const notePage = (z, text) => `<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>${esc(z.meta('Title') || 'Cannot be shown')}</title><style>${READER_CSS}body{font-family:system-ui,sans-serif}</style><h1>${esc(z.meta('Title') || '')}</h1>${text}`;
+/** Shown in place of the page of a map: before it is downloaded, that is, as opening one that is here goes to Offline maps. */
+const mapPage = (z) => notePage(z, `<p>${esc(z.meta('Description') || '')}</p><p><b>🗺️ This is a map.</b></p><p>It cannot be looked at here, but once it is downloaded it opens on <b>Offline maps</b>, with your places, your position and the route planner.</p>`);
 /** Shown in place of a page that is only a script. */
-const scriptPage = (z) => `<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>${esc(z.meta('Title') || 'Cannot be shown')}</title><style>${READER_CSS}body{font-family:system-ui,sans-serif}</style><h1>${esc(z.meta('Title') || '')}</h1><p><b>Ready cannot show this item.</b></p><p>It is made as an app: its pages are drawn by scripts (JavaScript), and Ready never runs scripts from downloaded files, to keep your data safe. Downloading it will not change that.</p><p>To use it, open its file (.zim) in the free Kiwix app, from kiwix.org.</p>`;
+const scriptPage = (z) => notePage(z, `<p><b>Ready cannot show this item.</b></p><p>It is made as an app: its pages are drawn by scripts (JavaScript), and Ready never runs scripts from downloaded files, to keep your data safe. Downloading it will not change that.</p><p>To use it, open its file (.zim) in the free Kiwix app, from kiwix.org.</p>`);
 
 /**
  * A file inside an item, for the reader: { mime, data } | { mime, path, at, size } | { redirect: "C/Other" }.
@@ -633,7 +683,7 @@ export function contentOf(kind, doc, path, { raw = false } = {}) {
     const instead = front?.path && (isMain ? front.path : doc.plain(e));
     if (instead) return { redirect: instead };
     const html = doc.content(e, 50 * 1024 * 1024).toString('utf8');
-    if (front && (isMain || needsScript(html))) return { mime: 'text/html; charset=utf-8', data: Buffer.from(scriptPage(doc)) };
+    if (front && (isMain || needsScript(html))) return { mime: 'text/html; charset=utf-8', data: Buffer.from(isZimMap(doc) ? mapPage(doc) : scriptPage(doc)) };
     return { mime: 'text/html; charset=utf-8', data: Buffer.from(preparePage(html)) };
   }
   if (!raw && !SHOWN.test(e.mime)) return { mime: 'text/html; charset=utf-8', data: Buffer.from(filePage(e, doc.documents?.()?.find((d) => d.path === `${e.ns}/${e.path}`)?.title)) };
@@ -699,6 +749,7 @@ function searchZim(r, q, limit) {
       : docs.map((d, doc) => ({ doc, page: 0, snippet: d.about })).filter((x) => terms.every((t) => `${docs[x.doc].title} ${docs[x.doc].about}`.toLowerCase().includes(t))).slice(0, limit);
     return hits.map((x) => ({ ...(x.loose ? { loose: true } : {}), path: docs[x.doc].path, ...(x.page ? { page: Number(x.page) } : {}), title: `${docs[x.doc].title}${x.page ? ` · page ${x.page}` : ''}`, snippet: String(x.snippet || '').replace(/\s+/g, ' ').trim() }));
   }
+  if (isMap(r)) return h.doc.suggest(q, limit).flatMap((x) => { const place = zimPlace(h.doc, x.path); return place ? [{ path: x.path, title: x.title, snippet: '', place }] : []; });
   const out = h.doc.suggest(q, limit).map((x) => ({ path: x.path, title: x.title, snippet: '' }));
   if (r.fulltext === 'ready' && existsSync(indexOf(r.id))) {
     h.fts ||= new DatabaseSync(indexOf(r.id), { readOnly: true });
@@ -758,6 +809,8 @@ export function search(query, { id = null, limit = 30 } = {}) {
   for (const r of archives) {
     try { for (const h of searchZim(r, q, each)) out.push({ item_id: r.id, item: r.title, kind: 'zim', ...h }); } catch (e) { console.error(`[library] search in ${r.id} failed:`, e.message); }
   }
+  // Maps, and the places in them, open on Offline maps.
+  for (const h of out) if (isMap(byId.get(h.item_id))) h.map = LIBRARY_MAPS + h.item_id;
   // Pages with all the words before pages with only some.
   return [...out.filter((h) => !h.loose), ...out.filter((h) => h.loose).map(({ loose, ...h }) => h)];
 }
@@ -767,7 +820,7 @@ export function search(query, { id = null, limit = 30 } = {}) {
 /** What search_library returns without a query: what is on the shelf. */
 export const shelf = () => db().prepare('SELECT * FROM library_items ORDER BY title').all().map((r) => ({
   id: r.id, title: r.title, author: r.author, kind: r.kind, category: r.category, language: r.language, pages: r.pages,
-  about: r.description?.slice(0, 200) || null, status: r.status, search: r.kind === 'zim' ? (r.fulltext === 'ready' ? 'titles and full text' : 'titles only') : r.fulltext === 'ready' ? 'full text' : 'not searchable',
+  about: r.description?.slice(0, 200) || null, status: r.status, ...(isMap(r) ? { map: LIBRARY_MAPS + r.id } : {}), search: isMap(r) && r.kind === 'zim' ? 'names of places' : r.kind === 'zim' ? (r.fulltext === 'ready' ? 'titles and full text' : 'titles only') : r.fulltext === 'ready' ? 'full text' : 'not searchable',
 }));
 
 /** Pages of a document or one page of an archive, shortened to fit: long ones continue with `part`. */

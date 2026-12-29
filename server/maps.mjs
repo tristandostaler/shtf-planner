@@ -1,6 +1,7 @@
 // Offline maps: MBTiles and PMTiles tile archives, and map PDFs (GeoPDF georeference read on upload).
 // Files live in DATA_DIR/maps/<id>.<ext>; their details in the map_files table. Tiles are served from the
 // archive itself: an .mbtiles file is a SQLite database (node:sqlite), a .pmtiles file is read by byte range.
+// Maps in the library (Kiwix maps, and map files downloaded there) are listed here too and read where they are.
 import { DatabaseSync } from 'node:sqlite';
 import { mkdirSync, openSync, readSync, closeSync, fstatSync, createWriteStream, renameSync, rmSync, statfsSync, readFileSync, existsSync } from 'node:fs';
 import { join } from 'node:path';
@@ -9,6 +10,8 @@ import * as zlib from 'node:zlib';
 import { getDb, DATA_DIR } from './db.mjs';
 import { bus } from './crud.mjs';
 import { chunkedUploads, MAX_CHUNK_BYTES } from './uploads.mjs';
+import { Zim } from './zim.mjs';
+import { zimPart, zimStyle, zimTile } from './zim-map.mjs';
 
 export const MAPS_DIR = join(DATA_DIR, 'maps');
 export const MAX_MAP_BYTES = Math.max(1, Number(process.env.MAPS_MAX_FILE_MB) || 16384) * 1024 * 1024;
@@ -27,17 +30,27 @@ function table() {
   )`);
 }
 
-const fileOf = (row) => join(MAPS_DIR, `${row.id}.${row.kind}`);
-const out = (r) => ({ id: r.id, name: r.name, kind: r.kind, size: r.size, created_at: r.created_at, ...JSON.parse(r.meta || '{}') });
+/**
+ * A map in the library has this number plus its library id as its id, so that browsers, settings and phones treat it like
+ * any other. library.mjs provides them: { rows(), row(id), rename(id, name), remove(id) }.
+ */
+export const LIBRARY_MAPS = 1_000_000_000;
+let shelf = null;
+export const setShelf = (s) => { shelf = s; };
+const onShelf = (id) => Number(id) > LIBRARY_MAPS;
+
+const fileOf = (row) => row.file || join(MAPS_DIR, `${row.id}.${row.kind}`);
+const out = (r) => ({ id: r.id, name: r.name, kind: r.kind, size: r.size, created_at: r.created_at, ...(r.library_id ? { library_id: r.library_id } : {}), ...JSON.parse(r.meta || '{}') });
 
 export function listMaps() {
   table();
-  return getDb().prepare('SELECT * FROM map_files ORDER BY name COLLATE NOCASE, id').all().map(out);
+  return [...getDb().prepare('SELECT * FROM map_files').all(), ...(shelf?.rows() || [])]
+    .sort((a, b) => a.name.localeCompare(b.name, 'en', { sensitivity: 'base' }) || a.id - b.id).map(out);
 }
 
 export function getMap(id) {
   table();
-  const r = getDb().prepare('SELECT * FROM map_files WHERE id = ?').get(Number(id));
+  const r = onShelf(id) ? shelf?.row(Number(id) - LIBRARY_MAPS) : getDb().prepare('SELECT * FROM map_files WHERE id = ?').get(Number(id));
   if (!r) throw err('Map not found', 404);
   return r;
 }
@@ -48,6 +61,7 @@ export function renameMap(id, name) {
   const r = getMap(id);
   const n = String(name || '').trim().slice(0, 200);
   if (!n) throw err('Give the map a name');
+  if (r.library_id) { shelf.rename(r.library_id, n); return out(getMap(r.id)); }
   getDb().prepare('UPDATE map_files SET name = ? WHERE id = ?').run(n, r.id);
   changed();
   return out(getMap(r.id));
@@ -55,6 +69,7 @@ export function renameMap(id, name) {
 
 export function deleteMap(id) {
   const r = getMap(id);
+  if (r.library_id) return shelf.remove(r.library_id);
   closeHandle(r.id);
   getDb().prepare('DELETE FROM map_files WHERE id = ?').run(r.id);
   rmSync(fileOf(r), { force: true });
@@ -137,7 +152,8 @@ export const { startUpload, uploadStatus, writeChunk, finishUpload, abortUpload 
   done: ({ tmp, name, size, info }) => finalize(tmp, name, info, size),
 });
 
-function inspect(path, kind) {
+/** Details of a map file. Throws a clear message when it is not one. */
+export function inspect(path, kind) {
   if (kind === 'mbtiles') return mbtilesMeta(path);
   if (kind === 'pmtiles') return pmtilesMeta(path);
   const fd = openSync(path, 'r');
@@ -158,16 +174,17 @@ function handle(row) {
   let h = handles.get(row.id);
   if (!h) {
     if (handles.size > 16) { const [k] = handles.keys(); closeHandle(k); }
-    h = row.kind === 'mbtiles' ? { db: new DatabaseSync(fileOf(row), { readOnly: true }) } : { fd: openSync(fileOf(row), 'r') };
+    h = row.kind === 'mbtiles' ? { db: new DatabaseSync(fileOf(row), { readOnly: true }) } : row.kind === 'zim' ? { zim: new Zim(fileOf(row)) } : { fd: openSync(fileOf(row), 'r') };
     if (row.kind === 'pmtiles') h.pm = readPmHeader(h.fd);
     handles.set(row.id, h);
   }
   return h;
 }
-function closeHandle(id) {
+export function closeHandle(id) {
   const h = handles.get(id);
   if (!h) return;
   try { h.db?.close(); } catch {}
+  try { h.zim?.close(); } catch {}
   try { if (h.fd != null) closeSync(h.fd); } catch {}
   handles.delete(id);
 }
@@ -366,7 +383,8 @@ export function readTile(id, z, x, y) {
   if (row.kind === 'mbtiles') {
     const r = h.db.prepare('SELECT tile_data FROM tiles WHERE zoom_level = ? AND tile_column = ? AND tile_row = ?').get(z, x, 2 ** z - 1 - y);
     body = r ? Buffer.from(r.tile_data) : null;
-  } else body = pmTile(h.pm, h.fd, z, x, y);
+  } else if (row.kind === 'zim') body = zimTile(h.zim, meta, z, x, y);
+  else body = pmTile(h.pm, h.fd, z, x, y);
   if (!body || !body.length) return null;
   let encoding = null;
   if (meta.format === 'pbf') {
@@ -384,6 +402,24 @@ export function readClosestTile(id, z, x, y) {
     if (t) return { ...t, up };
   }
   return null;
+}
+
+/** The style a Kiwix map brings along (see zimStyle), to draw it with its own names, icons and colours. */
+export function mapStyle(id, dark = false) {
+  const row = getMap(id);
+  const style = row.kind === 'zim' ? zimStyle(handle(row).zim, dark) : null;
+  if (!style) throw err('This map has no style of its own', 404);
+  const { minzoom, maxzoom, attribution } = JSON.parse(row.meta);
+  for (const s of Object.values(style.sources)) if (s.type === 'vector') Object.assign(s, { minzoom, maxzoom, attribution });
+  return style;
+}
+
+/** A font, icon or picture of that style. */
+export function mapPart(id, path) {
+  const row = getMap(id);
+  const part = row.kind === 'zim' ? zimPart(handle(row).zim, path) : null;
+  if (!part) throw err('That is not in this map', 404);
+  return part;
 }
 
 export function mapFilePath(id) {

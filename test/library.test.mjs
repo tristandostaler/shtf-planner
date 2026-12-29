@@ -2,11 +2,11 @@
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
-import { mkdtempSync, writeFileSync, existsSync, readdirSync, rmSync } from 'node:fs';
+import { mkdtempSync, readFileSync, writeFileSync, existsSync, readdirSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { spawn } from 'node:child_process';
-import { buildZim, buildEpub, sampleZim, scriptZim, png } from './lib/archives.mjs';
+import { buildZim, buildEpub, sampleZim, scriptZim, mapZim, png } from './lib/archives.mjs';
 
 const dir = mkdtempSync(join(tmpdir(), 'ready-library-'));
 process.env.DATA_DIR = dir;
@@ -273,6 +273,89 @@ test('archives whose front page is only a script show their videos, their plain 
   const { needsScript } = await import('../server/zim.mjs');
   assert.equal(needsScript('<script>1</script><body><p>Short</p><a href="x">Next</a></body>'), false);
   assert.equal(needsScript('<body><p>Short</p></body>'), false);
+});
+
+test('a map in the library is one of the offline maps, and is read from there', async () => {
+  const L = await start();
+  const M = await import('../server/maps.mjs');
+  const crud = await import('../server/crud.mjs');
+  const seen = [], on = (e) => seen.push(...e.collections);
+  crud.bus.on('change', on);
+  const it = await put(L, 'maps_en_tokelau.zim', mapZim());
+  crud.bus.off('change', on);
+  assert.ok(seen.includes('maps'), 'Offline maps is told');
+  assert.equal(it.map, M.LIBRARY_MAPS + it.id);
+  assert.equal(it.fulltext, null);
+  const m = M.listMaps().find((x) => x.id === it.map);
+  assert.deepEqual([m.library_id, m.name, m.kind, m.format, m.minzoom, m.maxzoom, m.styled], [it.id, 'Maps of Tokelau', 'zim', 'pbf', 0, 1, true]);
+  assert.deepEqual(m.bounds, [-176.8, -11, -167.4, -6.6]);
+  assert.deepEqual(m.vector_layers, [{ id: 'transportation' }, { id: 'water' }]);
+  assert.equal(m.file, undefined, 'where the file is stays on the server');
+  assert.deepEqual([M.readTile(it.map, 1, 0, 1).body.toString(), M.readTile(it.map, 1, 0, 1).type], ['tile one', 'application/x-protobuf']);
+  assert.equal(M.readTile(it.map, 1, 1, 1), null);
+
+  // Its own style, with nothing that leads out of the archive.
+  const style = M.mapStyle(it.map);
+  assert.deepEqual(style.sources.openmaptiles, { type: 'vector', tiles: ['tiles/{z}/{x}/{y}'], minzoom: 0, maxzoom: 1, attribution: '© OpenStreetMap contributors' });
+  assert.equal(style.glyphs, 'part/fonts/{fontstack}/{range}.pbf');
+  assert.doesNotMatch(JSON.stringify(style), /example\.org/);
+  assert.deepEqual(style.layers.map((l) => l.id), ['background', 'relief', 'road']);
+  assert.equal(M.mapStyle(it.map, true).layers[0].paint['background-color'], 'black');
+  assert.equal(M.mapPart(it.map, 'fonts/Noto Sans Regular/0-255.pbf').body.toString(), 'font');
+  for (const p of ['index.html', 'planet', 'content/config.json', 'tiles/0/0/0.pbf', 'fonts/none.pbf']) assert.throws(() => M.mapPart(it.map, p), /not in this map/, p);
+
+  // A place found in the search opens on the map; pages without a position are not shown.
+  assert.deepEqual(L.search('atafu').map((h) => [h.title, h.map, h.place]), [['Atafu', it.map, { lat: -8.558, lon: -172.497, zoom: 6 }]]);
+  assert.equal(L.search('extra').length, 0);
+  assert.equal(L.search('tokelau')[0].map, it.map);
+
+  M.renameMap(it.map, 'Atolls');
+  assert.equal(L.get(it.id).title, 'Atolls');
+  M.deleteMap(it.map);
+  assert.equal(L.list().items.some((x) => x.id === it.id), false);
+  assert.equal(M.listMaps().some((x) => x.id === it.map), false);
+  assert.throws(() => M.readTile(it.map, 0, 0, 0), /not found|no longer/i);
+});
+
+test('maps downloaded before Ready could show them are found, and one whose file is gone is not offered', async () => {
+  const L = await start();
+  const M = await import('../server/maps.mjs');
+  const { getDb } = await import('../server/db.mjs');
+  const it = await put(L, 'old.zim', mapZim());
+  const { map, ...meta } = JSON.parse(getDb().prepare('SELECT meta FROM library_items WHERE id = ?').get(it.id).meta);
+  getDb().prepare('UPDATE library_items SET meta = ? WHERE id = ?').run(JSON.stringify(meta), it.id);
+  assert.equal(L.get(it.id).map, null);
+  L.resumeWork();
+  await L.idle();
+  assert.equal(L.get(it.id).map, M.LIBRARY_MAPS + it.id);
+  M.readTile(it.map, 0, 0, 0);
+  rmSync(L.filePath(it.id).path ?? L.filePath(it.id));
+  L.resumeWork();
+  assert.equal(L.get(it.id).map, null);
+  assert.equal(M.listMaps().length, 0);
+  L.remove(it.id);
+});
+
+test('map files and georeferenced PDFs in the library are offline maps too', async () => {
+  const L = await start();
+  const M = await import('../server/maps.mjs');
+  const { DatabaseSync } = await import('node:sqlite');
+  const f = join(dir, 'town.mbtiles'), d = new DatabaseSync(f);
+  d.exec("CREATE TABLE metadata (name TEXT, value TEXT); CREATE TABLE tiles (zoom_level INTEGER, tile_column INTEGER, tile_row INTEGER, tile_data BLOB); INSERT INTO metadata VALUES ('name','Town'),('format','png'),('bounds','-74,45,-73,46')");
+  d.prepare('INSERT INTO tiles VALUES (1, 0, 1, ?)').run(png);
+  d.close();
+  const t = await put(L, 'town.mbtiles', readFileSync(f));
+  assert.deepEqual([t.kind, t.status, t.map, t.title], ['mbtiles', 'ready', M.LIBRARY_MAPS + t.id, 'Town']);
+  assert.ok(M.readTile(t.map, 1, 0, 0).body.equals(png));
+  await assert.rejects(put(L, 'x.mbtiles', sampleZim()));
+  L.remove(t.id);
+
+  // A one-page PDF with corners at lat 45–46, lon -74 to -73, and the same without them.
+  const pdf = (vp) => Buffer.from(`%PDF-1.7\n1 0 obj << /Type /Catalog /Pages 2 0 R >> endobj\n2 0 obj << /Type /Pages /Kids [3 0 R] /Count 1 >> endobj\n3 0 obj << /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] ${vp} >> endobj\n5 0 obj << /Type /Measure /Subtype /GEO /GPTS [45 -74 46 -74 46 -73 45 -73] /LPTS [0 0 0 1 1 1 1 0] >> endobj\ntrailer << /Root 1 0 R >>\n%%EOF\n`, 'latin1');
+  const g = await put(L, 'quad.pdf', pdf('/VP [<< /Type /Viewport /BBox [36 36 576 756] /Measure 5 0 R >>]'));
+  assert.equal(g.map, M.LIBRARY_MAPS + g.id);
+  assert.ok(M.getMap(g.map).kind === 'pdf' && M.listMaps()[0].georef.bounds);
+  assert.equal((await put(L, 'plain.pdf', pdf(''))).map, null);
 });
 
 test('a video channel indexed before Ready knew its videos can still be searched', async () => {

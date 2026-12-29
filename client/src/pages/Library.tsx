@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
+import { Link, Navigate, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import DOMPurify from 'dompurify';
-import { AlertTriangle, ArrowLeft, ChevronLeft, ChevronRight, Contrast, Download, Eye, Home, Library as LibraryIcon, Link2, Loader2, Maximize2, Minimize2, Pause, Pencil, Play, Plus, Search, Sparkles, Star, Trash2, Upload, ZoomIn, ZoomOut } from 'lucide-react';
+import { AlertTriangle, ArrowLeft, ChevronLeft, ChevronRight, Contrast, Download, Eye, Home, Info, Library as LibraryIcon, Link2, Loader2, Map as MapIcon, Maximize2, Minimize2, Pause, Pencil, Play, Plus, Search, Sparkles, Star, Trash2, Upload, ZoomIn, ZoomOut } from 'lucide-react';
 import { loadLibrary, useLibrary } from '../lib/store';
 import { api, BASE } from '../lib/api';
 import { sizeLabel, uploadInPieces } from '../lib/upload';
@@ -15,13 +15,15 @@ const KIND: Record<string, { label: string; icon: string }> = {
   zim: { label: 'Kiwix archive', icon: '🌐' }, pdf: { label: 'PDF', icon: '📄' }, epub: { label: 'Book', icon: '📖' }, text: { label: 'Text', icon: '📝' },
   html: { label: 'Web page', icon: '🔖' }, image: { label: 'Picture', icon: '🖼️' }, media: { label: 'Audio / video', icon: '🎬' }, other: { label: 'File', icon: '📦' },
 };
-const kindOf = (i: any) => KIND[i.kind] || { label: 'Download', icon: '⬇️' };
+const kindOf = (i: any) => (i.map ? { label: 'Map', icon: '🗺️' } : null) || KIND[i.kind] || { label: 'Download', icon: '⬇️' };
 const busy = (i: any) => i.status === 'queued' || i.status === 'downloading';
 const working = (i: any) => busy(i) || i.status === 'indexing' || i.fulltext === 'queued' || i.fulltext === 'building';
 const fileUrl = (id: number, download = false) => `${BASE}/api/library/${id}/file${download ? '?download=1' : ''}`;
 const encodePath = (p: string) => p.split('/').map(encodeURIComponent).join('/');
 const mark = (s: string) => ({ __html: DOMPurify.sanitize(String(s || '').replace(/[<>&]/g, (c) => ({ '<': '&lt;', '>': '&gt;', '&': '&amp;' }[c]!)).replace(/\*\*(.+?)\*\*/g, '<mark>$1</mark>')) });
-const hitUrl = (h: any) => (h.whole ? `/library/${h.item_id}` : `/library/${h.item_id}?${h.path ? `path=${encodeURIComponent(h.path)}${h.kind === 'zim' && h.page ? `&page=${h.page}` : ''}` : `page=${h.page}`}`);
+/** Maps open on Offline maps, at a place when one was searched for. */
+const mapUrl = (map: number, at?: { lat: number; lon: number; zoom: number | null }) => `/maps?map=${map}${at ? `&lat=${at.lat}&lon=${at.lon}&z=${Math.max(12, at.zoom || 0)}` : ''}`;
+const hitUrl = (h: any) => (h.map && (h.whole || h.place) ? mapUrl(h.map, h.place) : h.whole ? `/library/${h.item_id}` : `/library/${h.item_id}?${h.path ? `path=${encodeURIComponent(h.path)}${h.kind === 'zim' && h.page ? `&page=${h.page}` : ''}` : `page=${h.page}`}`);
 
 /** Loads the shelf, and keeps it fresh while something is downloading or being read. */
 function useShelf() {
@@ -40,7 +42,7 @@ const act = async (path: string, body: any = {}) => { try { await api(path, { bo
 
 async function removeItem(i: any) {
   const partial = !i.kind;
-  if (!(await confirmDialog(partial ? `Stop downloading “${i.title}”?` : `Delete “${i.title}”?`, { danger: true, ok: partial ? 'Stop and delete' : 'Delete', detail: `${i.received ? `The ${sizeLabel(i.received)} file is` : 'It is'} removed from the server for everyone. This cannot be undone.` }))) return false;
+  if (!(await confirmDialog(partial ? `Stop downloading “${i.title}”?` : `Delete “${i.title}”?`, { danger: true, ok: partial ? 'Stop and delete' : 'Delete', detail: `${i.received ? `The ${sizeLabel(i.received)} file is` : 'It is'} removed from the server for everyone${i.map ? ', and from Offline maps' : ''}. This cannot be undone.` }))) return false;
   try { await api(`/library/${i.id}`, { method: 'DELETE' }); await loadLibrary(); toast(partial ? 'Download removed' : 'Deleted'); return true; } catch (e) { toastError(e); return false; }
 }
 
@@ -165,20 +167,22 @@ function DownloadRow({ i }: { i: any }) {
 }
 
 function ItemCard({ i }: { i: any }) {
-  return (
-    <Link to={`/library/${i.id}`} className="card lib-card">
+  const card = (
+    <Link to={i.map ? mapUrl(i.map) : `/library/${i.id}`} className="card lib-card">
       <Cover i={i} />
       <div className="grow" style={{ minWidth: 0 }}>
         <div className="strong">{i.favorite && <Star size={13} fill="currentColor" color="var(--yellow)" style={{ verticalAlign: -1, marginRight: 4 }} aria-label="Favorite" />}{i.title}</div>
         {i.author && <div className="tiny muted ellipsis">{i.author}</div>}
         {i.description && <div className="tiny muted lib-about" style={{ marginTop: 4 }}>{i.description}</div>}
         <div className="tiny muted" style={{ marginTop: 6 }}>
-          {[kindOf(i).label, i.kind === 'zim' && i.pages ? `${i.pages.toLocaleString()} ${i.docs ? 'files' : 'pages'}` : '', sizeLabel(i.size || 0), i.language].filter(Boolean).join(' · ')}
+          {[kindOf(i).label, i.kind === 'zim' && i.pages && !i.map ? `${i.pages.toLocaleString()} ${i.docs ? 'files' : 'pages'}` : '', sizeLabel(i.size || 0), i.language].filter(Boolean).join(' · ')}
           {i.status === 'indexing' && <> · <Loader2 size={11} className="spin" /> reading</>}
         </div>
       </div>
     </Link>
   );
+  if (!i.map) return card;
+  return <div className="lib-map-card">{card}<Link to={`/library/${i.id}?details=1`} className="icon-btn" aria-label={`Details of ${i.title}`} title="Details: edit, download, delete"><Info size={16} /></Link></div>;
 }
 
 // ---------------------------------------------------------------- adding
@@ -401,7 +405,7 @@ function UploadFiles({ onDone }: { onDone: () => void }) {
       <button className={`photo-box ${now ? '' : 'clickable'}`} disabled={!!now} onClick={() => ref.current?.click()}
         onDragOver={(e) => e.preventDefault()} onDrop={(e) => { e.preventDefault(); const l = [...e.dataTransfer.files]; if (l.length && !now) send(l); }}>
         {now ? <><Loader2 size={20} className="spin" /><div className="small">{now.name}{now.of > 1 ? ` (${now.n} of ${now.of})` : ''} · {Math.round(now.p * 100)}%</div><div style={{ width: '100%' }}><Bar value={now.p} thin /></div><div className="tiny">Keep this page open until it is done.</div></>
-          : <><Upload size={20} /><div className="strong">Choose files or drop them here</div><div className="tiny">PDF, EPUB, Kiwix (.zim), text, web pages, pictures, audio and video open in Ready. Other files are kept for download.</div></>}
+          : <><Upload size={20} /><div className="strong">Choose files or drop them here</div><div className="tiny">PDF, EPUB, Kiwix (.zim), text, web pages, pictures, audio and video open in Ready, and maps (.mbtiles, .pmtiles, GeoPDF) on Offline maps. Other files are kept for download.</div></>}
       </button>
     </div>
   );
@@ -454,14 +458,18 @@ export function LibraryDetail() {
   usePageContext(row ? `Library item "${row.title}" (library id ${id}, ${kindOf(row).label}), looking at ${row.kind === 'zim' || row.kind === 'epub' ? `"${path}"` : `page ${page}`}` : 'Library');
 
   if (!row) return <div className="page">{lib && <Empty icon={<LibraryIcon size={22} />} title="Not in the library" action={<Link className="btn" to="/library">Library</Link>} />}</div>;
+  // A map opens on Offline maps. Its details stay here, and so do the pages of a PDF.
+  if (row.map && !params.get('details') && !(row.kind === 'pdf' && params.get('page'))) return <Navigate replace to={mapUrl(row.map)} />;
+  const mapFile = row.map && row.kind !== 'pdf';
   const framed = row.kind === 'zim' || row.kind === 'epub';
   const searchable = row.kind === 'zim' || row.fulltext === 'ready';
-  const pick = (h: any) => (h.path ? goPath(h.path, '', row.kind === 'zim' ? h.page : 0) : goPage(h.page || 1));
+  const pick = (h: any) => (h.map && h.place ? nav(hitUrl(h)) : h.path ? goPath(h.path, '', row.kind === 'zim' ? h.page : 0) : goPage(h.page || 1));
   const toc: any[] = detail?.toc || [];
   return (
     <div className="page">
       <PageHead back={{ to: '/library', label: 'Library' }} title={row.title} sub={[row.author, kindOf(row).label, row.size ? sizeLabel(row.size) : '', row.date].filter(Boolean).join(' · ')}
         actions={<>
+          {row.map && <Link className="btn primary" to={mapUrl(row.map)}><MapIcon size={16} /> Open on the map</Link>}
           <button className="btn" onClick={async () => { try { await api(`/library/${id}`, { method: 'PATCH', body: { favorite: !row.favorite } }); loadLibrary(); } catch (e) { toastError(e); } }} aria-pressed={row.favorite}><Star size={16} fill={row.favorite ? 'currentColor' : 'none'} /><span className="btn-label">Favorite</span></button>
           {searchable && <button className="btn" onClick={() => setAiOpen(true)} title="Ask the assistant about it"><Sparkles size={16} /><span className="btn-label">Ask</span></button>}
           <button className="btn" onClick={() => setEdit(true)}><Pencil size={16} /><span className="btn-label">Edit</span></button>
@@ -477,12 +485,12 @@ export function LibraryDetail() {
               <div className="col" style={{ gap: 6 }}>
                 <div className="search">
                   {looking ? <Loader2 size={16} className="spin" /> : <Search size={16} />}
-                  <input className="input" value={q} onChange={(e) => setQ(e.target.value)} placeholder={row.kind === 'zim' && row.fulltext !== 'ready' ? 'Search page titles' : 'Search inside'} aria-label="Search inside" />
+                  <input className="input" value={q} onChange={(e) => setQ(e.target.value)} placeholder={mapFile ? 'Search its places' : row.kind === 'zim' && row.fulltext !== 'ready' ? 'Search page titles' : 'Search inside'} aria-label="Search inside" />
                 </div>
                 <Hits one hits={hits} onPick={pick} />
               </div>
             )}
-            {row.kind === 'zim' && <FullText i={row} />}
+            {row.kind === 'zim' && !row.map && <FullText i={row} />}
             {toc.length > 0 && (
               <div className="card flush manual-toc">
                 <div className="small strong" style={{ padding: '10px 14px 6px' }}>Contents</div>
@@ -494,7 +502,7 @@ export function LibraryDetail() {
                 ))}
               </div>
             )}
-            {row.kind === 'zim' && <Browse base={`/library/${id}`} onPick={goPath} />}
+            {row.kind === 'zim' && !row.map && <Browse base={`/library/${id}`} onPick={goPath} />}
             {(row.description || row.notes || row.source_url) && (
               <div className="card small col" style={{ gap: 8 }}>
                 {row.description && <div className="muted">{row.description}</div>}
@@ -504,8 +512,9 @@ export function LibraryDetail() {
             )}
           </div>
           <div style={{ minWidth: 0 }}>
+            {mapFile && <Empty icon={<MapIcon size={22} />} title="This is a map" text="It is on Offline maps, with your places, your position and the route planner. It works without internet." action={<Link className="btn primary" to={mapUrl(row.map)}>Open on the map</Link>} />}
             {row.kind === 'pdf' && <PdfViewer url={fileUrl(id)} page={page} onPage={goPage} />}
-            {framed && path && <Reader key={id} item={row} spine={detail?.spine} path={path} hash={hash} pdfPage={Number(params.get('page')) || 1} onPath={goPath} />}
+            {framed && !row.map && path && <Reader key={id} item={row} spine={detail?.spine} path={path} hash={hash} pdfPage={Number(params.get('page')) || 1} onPath={goPath} />}
             {row.kind === 'html' && <Reader key={id} item={row} path="index.html" hash="" onPath={() => {}} />}
             {row.kind === 'text' && <TextView id={id} ready={row.status === 'ready'} page={params.get('page') ? page : 0} />}
             {row.kind === 'image' && <a className="doc-photo card flush" href={fileUrl(id)} target="_blank" rel="noreferrer"><img src={fileUrl(id)} alt={row.title} /></a>}

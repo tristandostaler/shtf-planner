@@ -1,11 +1,11 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { useSearchParams } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import * as maplibregl from 'maplibre-gl';
 import 'maplibre-gl/dist/maplibre-gl.css';
 // MapLibre loads its worker from a separate file; let Vite bundle it and hand over the URL.
 import workerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?worker&url';
 maplibregl.setWorkerUrl(workerUrl);
-import { Map as MapIcon, Star, Upload, Trash2, LocateFixed, Plus, Home, ZoomIn, ZoomOut, Globe, FileText, Layers, X, Crosshair, Maximize2, Minimize2, GripHorizontal, GripVertical, Download, Route as RouteIcon } from 'lucide-react';
+import { Map as MapIcon, Star, Upload, Trash2, LocateFixed, Plus, Home, ZoomIn, ZoomOut, Globe, FileText, Layers, X, Crosshair, Maximize2, Minimize2, GripHorizontal, GripVertical, Download, Route as RouteIcon, Library as LibraryIcon } from 'lucide-react';
 import * as C from '../../../shared/calculators.mjs';
 import { BASE } from '../lib/api';
 import { sizeLabel, uploadInPieces } from '../lib/upload';
@@ -52,6 +52,25 @@ maplibregl.addProtocol('ready-map', async (req, ctl) => {
   const part = await createImageBitmap(whole, p.sx, p.sy, p.s, p.s, { resizeWidth: 256, resizeHeight: 256, resizeQuality: 'medium' });
   whole.close();
   return { data: part as any };
+});
+
+/** A Kiwix map brings its own style, with labels and icons. Without it, the map is drawn like any other vector map. */
+const ownStyles = new Map<string, any>();
+maplibregl.addProtocol('ready-style', async (req, ctl) => {
+  const id = req.url.split('://')[1].split('?')[0];
+  try {
+    const r = await fetch(`${BASE}/api/maps/${id}/style${req.url.endsWith('?dark') ? '?dark=1' : ''}`, { credentials: 'same-origin', signal: ctl.signal });
+    if (!r.ok) throw new Error(`The map answered ${r.status}`);
+    const style = await r.json();
+    const abs = (u: string) => `${location.origin}${BASE}/api/maps/${id}/${u}`;
+    for (const k of ['glyphs', 'sprite']) if (style[k]) style[k] = abs(style[k]);
+    for (const src of Object.values<any>(style.sources)) src.tiles = src.tiles.map(abs);
+    return { data: style };
+  } catch (e) {
+    if (ctl.signal.aborted) throw e;
+    console.error(e);
+    return { data: vectorStyle(ownStyles.get(id)) };
+  }
 });
 
 function classify(id: string) {
@@ -126,6 +145,7 @@ function withCoverage(style: any, m: any): any {
 function styleFor(m: any): any {
   const background = document.documentElement.dataset.theme === 'dark' ? '#151a17' : '#ece9e1';
   if (isOnline(m)) return streetStyle(m, background);
+  if (m.styled) { ownStyles.set(String(m.id), m); return `ready-style://${m.id}${document.documentElement.dataset.theme === 'dark' ? '?dark' : ''}`; }
   if (m.format === 'pbf') return withCoverage(vectorStyle(m), m);
   const extra = { ...(m.bounds ? { bounds: m.bounds } : {}), ...(m.attribution ? { attribution: m.attribution } : {}) };
   const sources: any = { base: { type: 'raster', tiles: [pictureUrl(m.id)], tileSize: 256, minzoom: m.minzoom, maxzoom: m.maxzoom, ...extra } };
@@ -721,7 +741,7 @@ export default function MapsPage() {
 
   useEffect(() => {
     const lat = Number(sp.get('lat')), lon = Number(sp.get('lon'));
-    if (sp.get('lat') && Number.isFinite(lat) && Number.isFinite(lon)) { setFocus({ lat, lon, z: 14 }); if (!sp.get('place')) setPicked({ lat, lon, pin: true }); }
+    if (sp.get('lat') && Number.isFinite(lat) && Number.isFinite(lon)) { setFocus({ lat, lon, z: Number(sp.get('z')) || 14 }); if (!sp.get('place')) setPicked({ lat, lon, pin: true }); }
   }, [sp]);
   // The map to open on: one covering the place being shown, else the default map (Settings), else the first tile map.
   const defaultMap = String(s.default_map ?? '');
@@ -733,12 +753,19 @@ export default function MapsPage() {
       const lat = Number(sp.get('lat')), lon = Number(sp.get('lon'));
       const covering = sp.get('lat') ? tile.find((m: any) => m.bounds && lon >= m.bounds[0] && lon <= m.bounds[2] && lat >= m.bounds[1] && lat <= m.bounds[3]) : null;
       const chosen = maps.find((m: any) => String(m.id) === defaultMap);
-      setSel(covering || chosen || tile[0] || maps[0]);
+      setSel(covering || chosen || tile.find((m) => !m.library_id) || tile[0] || maps[0]);
       if (!opened.current && !covering && onlineMap(defaultMap)) setOnline(defaultMap);
     }
     if (!opened.current && !maps.length && onlineMap(defaultMap)) setOnline(defaultMap);
     if (maps.length || onlineMap(defaultMap)) opened.current = true;
   }, [maps]);
+  // Opened from the Library: the map asked for, as soon as it is in the list.
+  const askedMap = useRef<URLSearchParams | null>(null);
+  useEffect(() => { if (sp.get('map')) loadMaps(); }, [sp]);
+  useEffect(() => {
+    const m = askedMap.current !== sp && sp.get('map') && maps.find((x: any) => String(x.id) === sp.get('map'));
+    if (m) { askedMap.current = sp; setSel(m); setOnline(''); }
+  }, [sp, maps]);
   const makeDefault = (v: string, label: string) =>
     saveSettings({ default_map: v }).then(({ batch }) => toast(v ? `${label} is now the default map` : 'Default map: automatic', { batch })).catch(toastError);
   const DefaultStar = ({ v, label }: { v: string; label: string }) => {
@@ -814,7 +841,7 @@ export default function MapsPage() {
     } catch (e) { toastError(e); } finally { setProgress(null); if (fileRef.current) fileRef.current.value = ''; }
   };
   const remove = async (m: any) => {
-    if (!(await confirmDialog(`Delete the map "${m.name}"?`, { danger: true, ok: 'Delete', detail: `The ${sizeLabel(m.size)} file is removed from the server. This cannot be undone.` }))) return;
+    if (!(await confirmDialog(`Delete the map "${m.name}"?`, { danger: true, ok: 'Delete', detail: `The ${sizeLabel(m.size)} file is removed from the server${m.library_id ? ', and from the Library' : ''}. This cannot be undone.` }))) return;
     try { await api(`/maps/${m.id}`, { method: 'DELETE' }); await loadMaps(); toast('Map deleted'); } catch (e) { toastError(e); }
   };
   const view = online || sel;
@@ -896,7 +923,7 @@ export default function MapsPage() {
 
   return (
     <div className="page">
-      <PageHead eyebrow={<><MapIcon size={14} /> Plan</>} title="Offline maps" sub="Maps that work without internet: street, topographic, dark and satellite maps, saved as you browse them, and your own MBTiles, PMTiles and map PDFs, served by Ready. Meeting points and waypoints show on them, and so does your GPS position."
+      <PageHead eyebrow={<><MapIcon size={14} /> Plan</>} title="Offline maps" sub="Maps that work without internet: street, topographic, dark and satellite maps, saved as you browse them, maps from the Library, and your own MBTiles, PMTiles and map PDFs, served by Ready. Meeting points and waypoints show on them, and so does your GPS position."
         actions={<>
           <button className={`btn ${follow ? 'primary' : ''}`} onClick={() => setFollow(!follow)}><LocateFixed size={16} /> {follow ? (me ? [me.acc != null && `±${Math.round(me.acc)} m`, me.ha && me.at && ago(new Date(me.at).toISOString())].filter(Boolean).join(' · ') || 'Position shown' : 'Locating…') : 'Show my position'}</button>
           <button className="btn primary" onClick={() => fileRef.current?.click()} disabled={progress != null}><Upload size={16} /> Add map</button>
@@ -952,8 +979,9 @@ export default function MapsPage() {
                   <div className="icon-tile" style={{ width: 34, height: 34 }}>{m.kind === 'pdf' ? <FileText size={16} /> : <MapIcon size={16} />}</div>
                   <div className="grow" style={{ minWidth: 0 }}>
                     <div className="title ellipsis" title="Double-click the name to rename"><InlineEdit value={m.name} onSave={(v) => api(`/maps/${m.id}`, { method: 'PATCH', body: { name: v } }).then(loadMaps).catch(toastError)} /></div>
-                    <div className="meta"><span>{m.kind === 'pdf' ? (m.georef ? 'GeoPDF' : 'PDF') : `${m.kind} · ${m.format === 'pbf' ? 'vector' : m.format}`}</span>{m.kind !== 'pdf' && <span>zoom {m.minzoom}–{m.maxzoom}</span>}<span>{sizeLabel(m.size)}</span></div>
+                    <div className="meta"><span>{m.kind === 'pdf' ? (m.georef ? 'GeoPDF' : 'PDF') : `${m.kind === 'zim' ? 'Kiwix' : m.kind} · ${m.format === 'pbf' ? 'vector' : m.format}`}</span>{m.kind !== 'pdf' && <span>zoom {m.minzoom}–{m.maxzoom}</span>}<span>{sizeLabel(m.size)}</span></div>
                   </div>
+                  {m.library_id && <Link className="icon-btn" to={`/library/${m.library_id}?details=1`} onClick={(e) => e.stopPropagation()} aria-label={`${m.name} in the Library`} title="From the Library: see its details"><LibraryIcon size={15} /></Link>}
                   <DefaultStar v={String(m.id)} label={`"${m.name}"`} />
                   <button className="icon-btn" aria-label={`Delete ${m.name}`} onClick={(e) => { e.stopPropagation(); remove(m); }}><Trash2 size={15} /></button>
                 </div>
@@ -992,11 +1020,12 @@ export default function MapsPage() {
           <details className="card small">
             <summary className="strong" style={{ cursor: 'pointer' }}>Where to get maps</summary>
             <div className="col mt-8" style={{ gap: 8 }}>
+              <div><b>Maps of whole countries:</b> in the <Link to="/library">Library</Link>, tap <b>Add</b>, open <b>Kiwix catalog</b> and search for “map” and the country. Once downloaded, it is listed here, with street and place names. Some countries take several GB.</div>
               <div><b>Topographic map PDFs (US):</b> USGS US Topo and historical maps are free GeoPDFs from the USGS National Map / TopoView. Many park, forest and county evacuation maps are PDFs too.</div>
               <div><b>PMTiles extracts:</b> the Protomaps project offers a free daily OpenStreetMap build; the <code>pmtiles extract</code> command cuts out just your region (vector tiles).</div>
               <div><b>MBTiles:</b> QGIS (Processing → “Generate XYZ tiles (MBTiles)”) turns any map layer into a raster tile set; MOBAC and similar tools also export .mbtiles. Respect each tile provider's terms.</div>
               <div><b>Your own scans:</b> georeference a scanned paper map in QGIS and export it as a GeoPDF or MBTiles.</div>
-              <div className="muted">Vector tiles are drawn with a simple built-in style and no text labels (there are no fonts offline). Raster tiles and PDFs keep their own labels. Maps are stored in Ready's data folder ({maps.length ? sizeLabel(maps.reduce((t: number, m: any) => t + m.size, 0)) : '0 MB'} now) and are not in the JSON backup; under Home Assistant they are part of its backups, so mind their size.</div>
+              <div className="muted">Vector tiles are drawn with a simple built-in style and no text labels (there are no fonts offline), except those of Kiwix maps, which bring their own. Raster tiles and PDFs keep their own labels. Maps are stored in Ready's data folder ({maps.length ? sizeLabel(maps.reduce((t: number, m: any) => t + m.size, 0)) : '0 MB'} now) and are not in the JSON backup; under Home Assistant they are part of its backups, so mind their size.</div>
               <div className="muted">Your position needs a secure connection (https or localhost) and location permission. It stays on your device unless you turn on <b>Share my position</b>.</div>
             </div>
           </details>
