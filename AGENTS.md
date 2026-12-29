@@ -63,6 +63,7 @@ Several changes in one session can share one version bump; bump once before the 
 | `server/alertreads.mjs`, `shared/alertread.mjs` | "Mark as read" of live alerts, shared by all browsers and the phones (`POST /api/alerts/read`), forgotten when the alert ends. The keys are ported to the Android app as `alertReadKey` in `HubAlerts.kt`: change both |
 | `client/src/lib/routes.ts`, `route.worker.ts`, `components/RoutePlanner.tsx` | The planner on the Maps page: draws the map around a leg into a picture (online map, raster, vector, PDF), runs the router in a worker; the line over the map and its buttons |
 | `ready/` | Home Assistant app: `config.yaml`, `Dockerfile`, `ha-start.mjs` (entry point), `DOCS.md` (shown in Home Assistant), `CHANGELOG.md` |
+| `server/ha-storage.mjs`, `server/storage.mjs` | Moving the data to an SD card and back (Home Assistant only). `ready/ha-start.mjs` is the server's parent process: it mounts the card (option `sd_card`; allowed by `ready/apparmor.txt`), copies, switches `DATA_DIR` and restarts the server. `storage.mjs` is the server's side, over IPC. State is in `/data/storage.json` |
 | `scripts/mock-deepseek.mjs` | Offline stand-in for DeepSeek's platform and API |
 | `test/` | `node:test` suites; each run uses a throwaway database |
 
@@ -106,6 +107,7 @@ Use a throwaway `DATA_DIR` for manual testing; the default `./data/ready.db` is 
   select) so users can find it. Settings that belong to one page can also be edited there.
 - **Never use `<datalist>`:** Android's WebView (the Home Assistant app) draws it see-through and in the wrong place. Use `components/SuggestInput.tsx`.
 - **Dropdown values can change at runtime.** Supply categories, battery types and the other groups in `CHOICE_GROUPS` (`server/choices.mjs`) are edited by the household. Never compare against a hard-coded category: use `countsAs()` / `effective()` (server) or `countsAs()` / `choiceIcon()` (`client/src/lib/choices.ts`). Built-in starter content goes through `fitChoices()` in `templates.mjs`.
+- **New folder under `DATA_DIR`:** add it to `DATA_DIRS` in `server/ha-storage.mjs`, or it is left behind when the data moves to an SD card.
 - **New collection field:** add it to `collections` in `server/schema.mjs`. The column is added on next start, and the
   assistant learns it automatically through `schemaSummary()`.
 - **Undo:** every write goes through `crud` with a `batch` id. Keep it that way, so a user edit or a whole assistant

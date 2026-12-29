@@ -30,6 +30,25 @@ The **document vault** is stored in the same database, so Home Assistant backups
 there and can only be opened with your vault password. The JSON export does not include the vault.
 Member photos that are visible without a password are included in the JSON export; photos kept in the vault are not.
 
+### Use an SD card or USB drive
+
+Maps and library archives can fill the internal storage. Ready can keep all its data on a card or drive instead:
+
+1. Format the card on a computer as **ext4** (best: it copes with power cuts) or **exFAT**. FAT32 works, but not for files over 4 GB. Ready never erases a card, and other files on it are left alone.
+2. Put it in the machine that runs Home Assistant.
+3. In Home Assistant, open the app's **Configuration** tab, turn on **Show unused optional configuration options**, and choose the card under **SD card or USB drive**. Pick its partition: the name usually ends in `part1`. The disk Home Assistant runs on cannot be used. Save and restart the app.
+4. In Ready, open **Settings → Storage** and tap **Move everything to the card**.
+
+You can keep using Ready during the copy (let library downloads finish first). It closes for a few minutes at the end. The internal files are deleted once Ready runs from the card. If the app restarts during the copy, it goes on by itself. **Move back to internal storage** does the reverse; do that before you change or clear the option.
+
+Good to know:
+
+- The data is on the card in the folder `ready-planner`. Don't take the card out while the app is running.
+- **Backups:** Home Assistant backups cannot include the card. Ready keeps a copy of the database (your plan, chats and vault) in the app's config folder under `card-copy/`, renewed once a day, and that copy is in the backups. Maps, manuals and library files are not. If the vault is so large that the copy does not fit, **Storage** says so.
+- **Restoring a backup does not change the card.** To go back to the plan in the backup, clear the option, restart the app, and choose **Continue with that copy**.
+- **If the card is missing or broken**, Ready shows a page that says so and starts by itself when the card is back. You can also choose **Continue with that copy** there. If Home Assistant refuses to start the app because the device does not exist, clear the option first.
+- **After reinstalling Home Assistant**, choose the card again and tap **Use the data on the card** in **Settings → Storage**.
+
 ## Customize
 
 The **Customize** page (menu → Tools) lets you change the app's dropdown values (supply categories and what each counts toward, battery types, document and scenario categories, contact roles, meeting point kinds), the values new records start with, and the kit and scenario templates offered when you create a list or scenario. **Save as template** on a list or scenario makes a template from it. Every change can be undone on **Activity & undo**. The **Suggest** button in add and edit forms asks the assistant to fill in the empty fields; it needs the assistant to be set up.
@@ -141,6 +160,7 @@ If web searches keep failing, DuckDuckGo (the default) is probably blocking them
 | Option | Description |
 |---|---|
 | `passcode` | Only needed for direct access (below). Leave empty to use Ready only through Home Assistant. |
+| `sd_card` | The partition of an SD card or USB drive for Ready's data. See **Use an SD card or USB drive** above. |
 
 ### Direct access (optional)
 

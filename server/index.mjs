@@ -19,6 +19,7 @@ import * as maps from './maps.mjs';
 import * as manuals from './manuals.mjs';
 import * as library from './library.mjs';
 import * as preview from './library-preview.mjs';
+import * as storage from './storage.mjs';
 import * as ha from './ha.mjs';
 import * as officialAlerts from './official-alerts.mjs';
 import * as alertReads from './alertreads.mjs';
@@ -605,6 +606,12 @@ app.post('/api/official-alerts/refresh', wrap(async () => { await officialAlerts
 app.post('/api/alerts/read', wrap((req) => { alertReads.mark(req.body?.key, req.body?.read); return { read: alertReads.readKeys() }; }));
 app.post('/api/ha/poll', wrap(async () => { await ha.poll(); return ha.status(); }));
 
+// ---------------- where the data is (Home Assistant app: internal storage or an SD card) ----------------
+app.get('/api/storage', wrap(() => storage.ask('status')));
+app.post('/api/storage/move', wrap((req) => storage.ask('move', { to: req.body?.to, replace: req.body?.replace === true })));
+app.post('/api/storage/use', wrap(() => storage.ask('use', { to: 'card' })));
+app.post('/api/storage/cancel', wrap(() => storage.ask('cancel')));
+
 // ---------------- live sync (SSE) ----------------
 app.get('/api/events', (req, res) => {
   res.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-cache, no-transform', Connection: 'keep-alive', 'X-Accel-Buffering': 'no' });
@@ -784,7 +791,7 @@ if (existsSync(DIST)) {
 // Node ends any request that takes over 5 minutes to arrive; a multi-gigabyte vault upload can take longer.
 function allowLongUploads(server) { server.requestTimeout = 6 * 60 * 60 * 1000; return server; }
 if (INGRESS_PORT > 0 && INGRESS_PORT !== PORT) {
-  allowLongUploads(app.listen(INGRESS_PORT, '0.0.0.0', () => console.log(`  ▲ Home Assistant ingress listener on :${INGRESS_PORT} (only ${INGRESS_PROXY_IP} allowed)`)));
+  allowLongUploads(app.listen(INGRESS_PORT, '0.0.0.0', () => { console.log(`  ▲ Home Assistant ingress listener on :${INGRESS_PORT} (only ${INGRESS_PROXY_IP} allowed)`); storage.started(); }));
 }
 if (process.env.DIRECT_ACCESS === '0') {
   console.log(`  ▲ Ready — direct access is off; open it from the Home Assistant sidebar.`);

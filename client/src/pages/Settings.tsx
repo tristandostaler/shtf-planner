@@ -10,6 +10,7 @@ import { Link } from 'react-router-dom';
 import { SettingField } from './Household';
 import { BinderFields } from './Binder';
 import { SuggestInput } from '../components/SuggestInput';
+import { StorageCard } from '../components/StorageCard';
 import { ONLINE_MAPS, onlineMap } from '../../../shared/maptiles.mjs';
 
 const isLoopback = ['localhost', '127.0.0.1', '[::1]'].includes(location.hostname);
@@ -450,6 +451,8 @@ export default function SettingsPage() {
             <Seg value={s.units} onChange={(v) => saveSettings({ units: v })} options={[{ value: 'imperial', label: 'Imperial (gal)' }, { value: 'metric', label: 'Metric (L)' }]} />
           </div>
         </div>
+
+        <StorageCard />
 
         <div className="card col" style={{ gap: 14 }}>
           <h2>Your data</h2>

@@ -145,6 +145,8 @@ Home Assistant offers the update after its next store refresh. Push the tag befo
 
 **Where the data lives.** The database is stored in the app's config folder, `/app_configs/<repository>_ready_planner/ready.db` (`local_ready_planner` for a local app), which is mounted at `/config` in the container. Updates, restarts and rebuilds don't touch it, and Home Assistant backups include it. The app is briefly stopped during a backup so the SQLite copy is consistent.
 
+**SD card or USB drive (optional).** Choose the card's partition in the app's Configuration tab (`sd_card`), restart, and use **Settings → Storage** in Ready to move all the data there, or back. A daily copy of the database stays in the config folder for backups; maps, manuals and library files on the card are not backed up. Steps and limits are in `ready/DOCS.md`.
+
 **DeepSeek sign-in under Home Assistant.** Approve in the DeepSeek tab. That tab then tries to open `http://127.0.0.1:8787/oauth/callback?...` and shows an error, which is expected. Copy that address and paste it into Ready's **Finish sign-in** box. API keys work as usual.
 
 **Direct access (optional).** By default Ready is reachable only through Home Assistant. To also open it at `http://<home-assistant>:8787`, set a `passcode` in the app's Configuration tab and enter `8787` as the port in its Network section. Without a passcode the direct port stays off.

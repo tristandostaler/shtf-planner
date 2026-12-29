@@ -4,5 +4,11 @@ configuration:
     description: >-
       Only needed if you also enable the direct-access port below. Leave empty to use Ready only from
       the Home Assistant sidebar, where Home Assistant handles sign-in.
+  sd_card:
+    name: SD card or USB drive
+    description: >-
+      Optional, to keep Ready's data on a card or drive and free internal space. Choose its partition (the name
+      usually ends in part1), not the disk Home Assistant runs on, then restart the app and open Settings → Storage
+      in Ready to move your data. The card must be formatted as ext4 or exFAT; Ready does not erase it.
 network:
   8787/tcp: Direct access outside the Home Assistant UI (requires a passcode)

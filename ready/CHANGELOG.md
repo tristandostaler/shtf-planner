@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.61.0
+
+- **Keep Ready's data on an SD card or USB drive.** The new **Settings → Storage** moves everything (plan, vault, maps, manuals and library) to a card, uses it from then on, and can move it all back. You can keep using Ready while the files are copied; it closes for a few minutes at the end, and the old files are deleted only once Ready runs from the new place.
+- To set it up, put the card in, choose its partition under **SD card or USB drive** in the app's **Configuration** tab in Home Assistant (turn on **Show unused optional configuration options**), and restart the app. The card must be formatted as ext4 (best) or exFAT. Ready does not erase it.
+- If the card is missing, Ready says so and waits for it instead of starting empty. A daily copy of your plan stays inside Home Assistant, so you can go on without the card.
+- **Home Assistant backups do not include the maps, manuals and library while they are on the card.** They do include the daily copy of your plan.
+- Ready now asks Home Assistant for permission to mount drives, which it uses only for the one you choose.
+
 ## 1.60.0
 
 - **Zoom in on maps as close as you want.** On **Offline maps**, every map now zooms in until the screen shows only a metre or two. Past the closest detail a map has, its picture is enlarged, so it gets blurry but never stops or goes blank. Update the Android app to 1.53 for the same there.
