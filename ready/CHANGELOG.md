@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.62.0
+
+- **See each other on the map.** On **Offline maps**, under **People**, turn on **Share my position** and give your name: everyone who can open this Ready then sees you on their map, in a browser or the Android app, within a few seconds of each move. The circle around a person shows how precise their position is. Tap a person for their coordinates or to plan a route to them.
+- Sharing is off until you turn it on, on each device. Positions are as exact as the device gives them. Only the latest one is kept: it is not part of your plan, its exports or its history, and the assistant doesn't see it. It is deleted when you stop sharing, or after 24 hours without news.
+- A browser shares only while Ready is open, over https. The Android app also shares while it is closed: update it to 1.54.
+
 ## 1.61.0
 
 - **Keep Ready's data on an SD card or USB drive.** The new **Settings → Storage** moves everything (plan, vault, maps, manuals and library) to a card, uses it from then on, and can move it all back. You can keep using Ready while the files are copied; it closes for a few minutes at the end, and the old files are deleted only once Ready runs from the new place.

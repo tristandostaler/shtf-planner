@@ -4,6 +4,7 @@ import {
   LayoutDashboard, BellRing, Users, Siren, Package, ListChecks, FileText, BatteryCharging, Banknote, Radio, CalendarCheck,
   GraduationCap, ShoppingCart, Printer, History, Settings as SettingsIcon, Sparkles, Menu, WifiOff, Lock, Vault as VaultIcon, SlidersHorizontal, Map as MapIcon, Calculator, BookOpen, Library as LibraryIcon,
 } from 'lucide-react';
+import { resumeSharing } from './lib/people';
 import { bootstrap, connectLive, useStore, useDashboard } from './lib/store';
 import { canRead, useLiveAlerts } from './lib/liveAlerts';
 import { api, setUnauthorizedHandler, BASE } from './lib/api';
@@ -260,7 +261,7 @@ export default function App() {
   const [error, setError] = useState('');
   const start = () => {
     setError('');
-    bootstrap().then(() => { connectLive(); setLocked(false); }).catch((e) => { if (e.code === 'PASSCODE') setLocked(true); else setError(e.message); });
+    bootstrap().then(() => { connectLive(); resumeSharing(); setLocked(false); }).catch((e) => { if (e.code === 'PASSCODE') setLocked(true); else setError(e.message); });
   };
   useEffect(() => {
     setUnauthorizedHandler(() => setLocked(true));

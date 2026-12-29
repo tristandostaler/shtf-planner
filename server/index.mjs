@@ -23,6 +23,7 @@ import * as storage from './storage.mjs';
 import * as ha from './ha.mjs';
 import * as officialAlerts from './official-alerts.mjs';
 import * as alertReads from './alertreads.mjs';
+import * as people from './people.mjs';
 import { alertKey } from '../shared/alertread.mjs';
 import { exportChirp, importChirp } from './chirp.mjs';
 import { geocode } from './geocode.mjs';
@@ -263,6 +264,7 @@ app.post('/api/reset', wrap(() => {
     for (const n of COLLECTION_NAMES) getDb().exec(`DELETE FROM ${n}`);
     getDb().exec('DELETE FROM settings; DELETE FROM changelog; DELETE FROM chats; DELETE FROM photos;');
   });
+  people.clear();
   crud.bus.emit('change', { collections: [...COLLECTION_NAMES, 'settings'], source: 'reset' });
   return { ok: true };
 }));
@@ -612,6 +614,12 @@ app.post('/api/storage/move', wrap((req) => storage.ask('move', { to: req.body?.
 app.post('/api/storage/use', wrap(() => storage.ask('use', { to: 'card' })));
 app.post('/api/storage/cancel', wrap(() => storage.ask('cancel')));
 
+// ---------------- where people are ----------------
+// Each device that shares its position sends it here (server/people.mjs); browsers are told of each change in /api/events.
+app.get('/api/people', wrap((req, res) => { noStore(res); return { people: people.list() }; }));
+app.put('/api/people/:id', wrap((req, res) => { noStore(res); return { people: people.put(req.params.id, req.body || {}) }; }));
+app.delete('/api/people/:id', wrap((req, res) => { noStore(res); return { people: people.remove(req.params.id) }; }));
+
 // ---------------- live sync (SSE) ----------------
 app.get('/api/events', (req, res) => {
   res.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-cache, no-transform', Connection: 'keep-alive', 'X-Accel-Buffering': 'no' });
@@ -621,8 +629,10 @@ app.get('/api/events', (req, res) => {
   alive();
   const onChange = (e) => res.write(`event: change\ndata: ${JSON.stringify({ ...e, rev: crud.planRev() })}\n\n`);
   crud.bus.on('change', onChange);
+  const onPeople = (list) => res.write(`event: people\ndata: ${JSON.stringify(list)}\n\n`);
+  crud.bus.on('people', onPeople);
   const ping = setInterval(alive, 25000);
-  req.on('close', () => { clearInterval(ping); crud.bus.off('change', onChange); });
+  req.on('close', () => { clearInterval(ping); crud.bus.off('change', onChange); crud.bus.off('people', onPeople); });
 });
 
 /**

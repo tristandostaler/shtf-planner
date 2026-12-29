@@ -1,6 +1,7 @@
 import { useSyncExternalStore } from 'react';
 import { api, uid, BASE } from './api';
 import { loadVault } from './vault';
+import { gotPeople } from './people';
 
 export type Row = Record<string, any> & { id: number };
 type State = {
@@ -124,6 +125,10 @@ export function connectLive() {
   es.addEventListener('alive', (e: MessageEvent) => {
     heardAt = Date.now();
     try { catchUp(JSON.parse(e.data).rev); } catch {}
+  });
+  es.addEventListener('people', (e: MessageEvent) => {
+    heardAt = Date.now();
+    try { gotPeople(JSON.parse(e.data)); } catch {}
   });
   es.onerror = () => set({ offline: !navigator.onLine });
   es.onopen = () => { if (state.offline) { set({ offline: false }); bootstrap().catch(() => {}); } };

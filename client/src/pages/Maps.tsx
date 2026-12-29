@@ -23,9 +23,12 @@ import { ago } from '../components/CrisisLog';
 import { usePlanner, RouteLayer, RouteBar, RoutesCard, type Planner } from '../components/RoutePlanner';
 import { mapSource, pdfSource, streetSource } from '../lib/routes';
 import { api } from '../lib/api';
+import { ageText, isStale, myDevice, personColor, initials, usePeople, usePeopleUpdates, watchMe, type Person } from '../lib/people';
+import { PeopleCard } from '../components/PeopleCard';
 
 const WP_ICON: Record<string, string> = { water: '💧', cache: '📦', shelter: '⛺', medical: '⛑️', fuel: '⛽', food: '🍞', hazard: '⚠️', checkpoint: '🚩', other: '📍' };
 const MP_ICON: Record<string, string> = { home: '🏠', neighborhood: '🌳', town: '🏛️', 'out-of-area': '🛣️', 'evacuation-destination': '🏕️' };
+const personDetail = (p: Person) => [ageText(p), p.acc != null && `±${fmtNum((window as any).__units === 'imperial' ? p.acc * 3.28084 : p.acc, p.acc < 10 ? 1 : 0)} ${(window as any).__units === 'imperial' ? 'ft' : 'm'}`].filter(Boolean).join(' · ');
 /** An online map is shown by its id (ONLINE_MAPS); the household's own maps by their record. */
 const isOnline = (source: any): source is string => typeof source === 'string';
 /** Where the online maps open around home: the town and its surroundings. */
@@ -33,7 +36,7 @@ const HOME_ZOOM = 12;
 const HEIGHT_KEY = 'ready.map-height';
 const WIDTH_KEY = 'ready.map-width';
 
-type Place = { key: string; name: string; lat: number; lon: number; icon: string; collection?: string; row?: any };
+type Place = { key: string; name: string; lat: number; lon: number; icon: string; collection?: string; row?: any; person?: Person };
 const tileUrl = (id: number) => `${location.origin}${BASE}/api/maps/${id}/tiles/{z}/{x}/{y}`;
 /** Picture tiles: where the map has none at a zoom, the closest zoomed-out one, enlarged. */
 const pictureUrl = (id: number) => `ready-map://${id}/{z}/{x}/{y}`;
@@ -144,6 +147,47 @@ function markerEl(icon: string, label: string, cls = '') {
   return el;
 }
 
+/** Somebody who shares their position: their initials on their colour, grey when it is old news. */
+function drawPerson(el: HTMLElement, p: Person) {
+  const old = isStale(p);
+  el.classList.add('map-marker', 'map-person');
+  el.classList.toggle('old', old);
+  el.style.setProperty('--who', personColor(p.id));
+  const i = document.createElement('span'); i.textContent = initials(p.name);
+  const l = document.createElement('b'); l.textContent = old ? `${p.name} · ${ageText(p)}` : p.name;
+  el.replaceChildren(i, l);
+  el.title = `${p.name}, ${ageText(p)}`;
+}
+
+/** The small window shown when you tap a person on the map. */
+function personMenu(p: Person, onRoute: () => void, close: () => void) {
+  const el = document.createElement('div');
+  el.className = 'map-menu map-place';
+  const line = (cls: string, text: string) => { const d = document.createElement('div'); d.className = cls; d.textContent = text; el.append(d); };
+  line('strong', p.name);
+  line('tiny muted', personDetail(p));
+  line('tiny muted num', `${p.lat.toFixed(6)}, ${p.lon.toFixed(6)}`);
+  const row = document.createElement('div');
+  row.className = 'map-place-actions';
+  for (const [text, cls, fn] of [['Route to here', 'primary', onRoute], ['Close', 'ghost', () => {}]] as const) {
+    const b = document.createElement('button');
+    b.className = `btn sm ${cls}`; b.textContent = text;
+    b.addEventListener('click', (e) => { e.stopPropagation(); close(); fn(); });
+    row.append(b);
+  }
+  el.append(row);
+  return el;
+}
+
+/** The circles in which people are, as sure as their devices are of it. */
+function accuracyCircles(people: Person[]) {
+  return { type: 'FeatureCollection', features: people.filter((p) => p.acc).map((p) => {
+    const dLat = p.acc! / 111_320, dLon = dLat / Math.max(0.01, Math.cos((p.lat * Math.PI) / 180));
+    const ring = Array.from({ length: 49 }, (_, i) => { const a = ((i % 48) / 48) * 2 * Math.PI; return [p.lon + dLon * Math.cos(a), p.lat + dLat * Math.sin(a)]; });
+    return { type: 'Feature', properties: { color: isStale(p) ? '#6b7280' : personColor(p.id) }, geometry: { type: 'Polygon', coordinates: [ring] } };
+  }) } as any;
+}
+
 type AddKind = 'waypoint' | 'meeting' | 'home' | 'route';
 const ADD_LABEL: Record<AddKind, string> = { waypoint: '+ Waypoint here', meeting: 'Meeting point here', home: 'Set home here', route: 'Route to here' };
 
@@ -245,9 +289,10 @@ function SaveAreaDialog({ map, area, onClose }: { map: string; area: Area; onClo
   );
 }
 
-function TileMap({ planner, picker, source, home, places, me, pin, focus, onPick, onSelect, onAdd, onMove, onPlace }: { planner: Planner; picker: React.ReactNode; source: any; home: { lat: number; lon: number } | null; places: Place[]; me: any; /** The point searched for or opened by its coordinates. */ pin: { lat: number; lon: number } | null; focus: { lat: number; lon: number; z?: number; menu?: boolean; fit?: [[number, number], [number, number]] } | null; onPick: (p: { lat: number; lon: number }) => void; onSelect: (p: Place) => void; onAdd: (k: AddKind, p: { lat: number; lon: number }) => void; onMove: (place: Place, p: { lat: number; lon: number }) => void; onPlace: (a: PlaceAction, p: Place) => void }) {
+function TileMap({ planner, picker, source, home, places, people, me, pin, focus, onPick, onSelect, onAdd, onMove, onPlace }: { planner: Planner; picker: React.ReactNode; source: any; home: { lat: number; lon: number } | null; places: Place[]; people: Person[]; me: any; /** The point searched for or opened by its coordinates. */ pin: { lat: number; lon: number } | null; focus: { lat: number; lon: number; z?: number; menu?: boolean; fit?: [[number, number], [number, number]] } | null; onPick: (p: { lat: number; lon: number }) => void; onSelect: (p: Place) => void; onAdd: (k: AddKind, p: { lat: number; lon: number }) => void; onMove: (place: Place, p: { lat: number; lon: number }) => void; onPlace: (a: PlaceAction, p: Place) => void }) {
   const box = useRef<HTMLDivElement>(null);
   const map = useRef<maplibregl.Map | null>(null);
+  const styled = useRef<maplibregl.Map | null>(null); // the map whose style is ready for more layers
   const marks = useRef<maplibregl.Marker[]>([]);
   const meMark = useRef<maplibregl.Marker | null>(null);
   const pick = useRef(onPick); pick.current = onPick;
@@ -313,6 +358,7 @@ function TileMap({ planner, picker, source, home, places, me, pin, focus, onPick
     m.on('move', redraw);
     m.on('resize', redraw);
     if (!isOnline(source) && source.bounds && !focus) m.fitBounds([[source.bounds[0], source.bounds[1]], [source.bounds[2], source.bounds[3]]], { padding: 20, duration: 0, maxZoom: source.maxzoom });
+    m.once('style.load', () => { styled.current = m; });
     map.current = m;
     return () => { const c = m.getCenter(); last.current = isOnline(source) ? { center: [c.lng, c.lat], zoom: m.getZoom() } : null; stopTrying?.(); m.remove(); map.current = null; };
   }, [source]);
@@ -358,6 +404,48 @@ function TileMap({ planner, picker, source, home, places, me, pin, focus, onPick
     window.addEventListener('keydown', k);
     return () => window.removeEventListener('keydown', k);
   }, [moving]);
+  // People move all the time: their markers are moved, not made again.
+  const who = useRef(new Map<string, { mark: maplibregl.Marker; person: Person }>());
+  const whoPopup = useRef<{ id: string; popup: maplibregl.Popup } | null>(null);
+  useEffect(() => () => { who.current.clear(); whoPopup.current = null; }, [source]);
+  useEffect(() => {
+    const m = map.current; if (!m) return;
+    const menuOf = (p: Person, pop: maplibregl.Popup) => personMenu(p, () => act.current('route', { key: p.id, name: p.name, lat: p.lat, lon: p.lon, icon: '', person: p }), () => pop.remove());
+    for (const [id, w] of who.current) if (!people.some((p) => p.id === id)) { w.mark.remove(); who.current.delete(id); if (whoPopup.current?.id === id) whoPopup.current.popup.remove(); }
+    for (const p of people) {
+      const w = who.current.get(p.id);
+      if (w) { w.person = p; w.mark.setLngLat([p.lon, p.lat]); drawPerson(w.mark.getElement(), p); } else {
+        const el = document.createElement('div');
+        drawPerson(el, p);
+        el.addEventListener('click', (e) => {
+          e.stopPropagation();
+          const now = who.current.get(p.id)?.person;
+          if (!now || movingRef.current) return;
+          if (plan.current.open) { plan.current.tap({ lat: now.lat, lon: now.lon }); return; }
+          onSelect({ key: now.id, name: now.name, lat: now.lat, lon: now.lon, icon: '', person: now });
+          popup.current?.remove();
+          const pop = new maplibregl.Popup({ closeButton: false, closeOnClick: true, maxWidth: '300px', offset: 20, className: 'map-menu-popup' });
+          pop.setLngLat([now.lon, now.lat]).setDOMContent(menuOf(now, pop)).addTo(m);
+          pop.on('close', () => { if (whoPopup.current?.popup === pop) whoPopup.current = null; });
+          popup.current = pop; whoPopup.current = { id: now.id, popup: pop };
+        });
+        who.current.set(p.id, { person: p, mark: new maplibregl.Marker({ element: el }).setLngLat([p.lon, p.lat]).addTo(m) });
+      }
+      const open = whoPopup.current;
+      if (open?.id === p.id) open.popup.setLngLat([p.lon, p.lat]).setDOMContent(menuOf(p, open.popup));
+    }
+    const circles = () => {
+      const data = accuracyCircles(people), src = m.getSource('people') as maplibregl.GeoJSONSource | undefined;
+      if (src) { src.setData(data); return; }
+      m.addSource('people', { type: 'geojson', data });
+      m.addLayer({ id: 'people-fill', type: 'fill', source: 'people', paint: { 'fill-color': ['get', 'color'], 'fill-opacity': 0.15 } });
+      m.addLayer({ id: 'people-line', type: 'line', source: 'people', paint: { 'line-color': ['get', 'color'], 'line-width': 1.5 } });
+    };
+    // The style takes a moment to be ready; tiles still loading do not matter.
+    if (styled.current === m) { circles(); return; }
+    m.once('style.load', circles);
+    return () => { m.off('style.load', circles); };
+  }, [people, source]);
   useEffect(() => {
     const m = map.current; if (!m) return;
     if (!me) { meMark.current?.remove(); meMark.current = null; return; }
@@ -396,7 +484,7 @@ function TileMap({ planner, picker, source, home, places, me, pin, focus, onPick
 const PDF_MAX_ZOOM = 100;
 
 /** A map PDF rendered with pdf.js. GeoPDFs place markers and your GPS position on the page. */
-function PdfMap({ planner, picker, page, m, places, me, pin, focus, onPick }: { planner: Planner; picker: React.ReactNode; page: { current: (() => Promise<any>) | null }; m: any; places: Place[]; me: any; pin: { lat: number; lon: number } | null; focus: any; onPick: (p: { lat: number; lon: number } | null) => void }) {
+function PdfMap({ planner, picker, page, m, places, people, me, pin, focus, onPick }: { planner: Planner; picker: React.ReactNode; page: { current: (() => Promise<any>) | null }; m: any; places: Place[]; people: Person[]; me: any; pin: { lat: number; lon: number } | null; focus: any; onPick: (p: { lat: number; lon: number } | null) => void }) {
   const wrap = useRef<HTMLDivElement>(null);
   const canvas = useRef<HTMLCanvasElement>(null);
   const [zoom, setZoom] = useState(1);
@@ -500,6 +588,7 @@ function PdfMap({ planner, picker, page, m, places, me, pin, focus, onPick }: { 
         <div style={{ position: 'relative', width: vp ? Math.floor(vp.width) : '100%' }}>
           <canvas ref={canvas} />
           {g && vp && places.filter((p) => inside(p.lat, p.lon)).map((p) => { const q = toPx(p.lat, p.lon)!; return <div key={p.key} className="map-marker pdf" style={{ left: q.x, top: q.y }}><span>{p.icon}</span><b>{p.name}</b></div>; })}
+          {g && vp && people.filter((p) => inside(p.lat, p.lon)).map((p) => { const q = toPx(p.lat, p.lon)!; return <div key={p.id} className="map-person-at" style={{ left: q.x, top: q.y }}><div ref={(el) => { if (el) drawPerson(el, p); }} /></div>; })}
           {pinPx && <div className="map-marker pdf" style={{ left: pinPx.x, top: pinPx.y }}><span>📍</span><b>{pin!.lat.toFixed(5)}, {pin!.lon.toFixed(5)}</b></div>}
           {g && vp && planner.open && <RouteLayer planner={planner} toPx={(p) => toPx(p.lat, p.lon)!} toPos={toPos} />}
           {mePx && <div className="map-me pdf" style={{ left: mePx.x, top: mePx.y }} />}
@@ -662,32 +751,12 @@ export default function MapsPage() {
   };
   useEffect(() => {
     if (!follow) return;
-    let timer: any, stopped = false, found = false;
-    // The Home Assistant app gives pages no location: use where Home Assistant last saw this user's phone instead.
-    const fromHomeAssistant = async (reason: string) => {
-      try {
-        const p = await api('/ha/location');
-        if (stopped) return;
-        setMe({ ...p, ha: true });
-        if (!found) toast('This app does not share live GPS, so this is where Home Assistant last saw your phone', { ms: 6000 });
-        found = true;
-      } catch (e: any) {
-        if (stopped) return;
-        // Once found, a failed refresh keeps the last position; its age is on the button.
-        if (!found) { toastError(new Error(BASE && e?.code !== 'NOT_INGRESS' ? `${reason} ${e.message}` : reason)); setFollow(false); return; }
-      }
-      timer = setTimeout(() => fromHomeAssistant(reason), 30000);
-    };
-    let id: number | null = null;
-    if (!('geolocation' in navigator) || !window.isSecureContext) fromHomeAssistant('Location needs a secure connection (https or localhost).');
-    else {
-      id = navigator.geolocation.watchPosition((p) => setMe({ lat: p.coords.latitude, lon: p.coords.longitude, acc: p.coords.accuracy }), (e) => {
-        if (e.code !== 1) { toastError(new Error('No GPS position yet')); return; }
-        if (id != null) navigator.geolocation.clearWatch(id);
-        fromHomeAssistant('Location was refused. Allow it for this site in your browser and phone settings.');
-      }, { enableHighAccuracy: true, maximumAge: 5000, timeout: 30000 });
-    }
-    return () => { stopped = true; clearTimeout(timer); if (id != null) navigator.geolocation.clearWatch(id); };
+    let found = false;
+    return watchMe({
+      onFix: (p) => { if (p.ha && !found) toast('This app does not share live GPS, so this is where Home Assistant last saw your phone', { ms: 6000 }); found = true; setMe(p); },
+      onWaiting: (reason) => toastError(new Error(reason)),
+      onFail: (reason) => { toastError(new Error(reason)); setFollow(false); },
+    });
   }, [follow]);
 
   const isHome = (p: { key: string; lat: number; lon: number }) => p.key !== 'home' && s.home_lat != null && Math.abs(p.lat - s.home_lat) < 1e-6 && Math.abs(p.lon - s.home_lon) < 1e-6;
@@ -702,6 +771,15 @@ export default function MapsPage() {
     const atHome = s.home_lat != null && rows.some((p) => isHome(p));
     return [...(s.home_lat != null && !atHome ? [{ key: 'home', name: 'Home', lat: s.home_lat, lon: s.home_lon, icon: '🏠' }] : []), ...rows];
   }, [points, wps, s.home_lat, s.home_lon]);
+  const people = usePeople();
+  const others = useMemo(() => people.filter((p) => p.id !== myDevice()), [people]);
+  usePeopleUpdates();
+  useEffect(() => {
+    if (!selected?.person) return;
+    const p = others.find((x) => x.id === selected.key);
+    if (!p) setSelected(null);
+    else if (p !== selected.person) setSelected({ ...selected, name: p.name, lat: p.lat, lon: p.lon, person: p });
+  }, [others]);
   const setHome = (p: { lat: number; lon: number } | null, msg: string) =>
     saveSettings({ home_lat: p ? Number(p.lat.toFixed(6)) : null, home_lon: p ? Number(p.lon.toFixed(6)) : null }).then(({ batch }) => toast(msg, { batch })).catch(toastError);
   const linkedWp = (p: Place) => (p.collection === 'meeting_points' && p.row.waypoint_id != null ? wps.find((x: any) => x.id === p.row.waypoint_id) : null);
@@ -819,7 +897,7 @@ export default function MapsPage() {
     <div className="page">
       <PageHead eyebrow={<><MapIcon size={14} /> Plan</>} title="Offline maps" sub="Maps that work without internet: street, topographic, dark and satellite maps, saved as you browse them, and your own MBTiles, PMTiles and map PDFs, served by Ready. Meeting points and waypoints show on them, and so does your GPS position."
         actions={<>
-          <button className={`btn ${follow ? 'primary' : ''}`} onClick={() => setFollow(!follow)}><LocateFixed size={16} /> {follow ? (me ? [me.acc != null && `±${Math.round(me.acc)} m`, me.ha && me.at && ago(me.at)].filter(Boolean).join(' · ') || 'Position shown' : 'Locating…') : 'Show my position'}</button>
+          <button className={`btn ${follow ? 'primary' : ''}`} onClick={() => setFollow(!follow)}><LocateFixed size={16} /> {follow ? (me ? [me.acc != null && `±${Math.round(me.acc)} m`, me.ha && me.at && ago(new Date(me.at).toISOString())].filter(Boolean).join(' · ') || 'Position shown' : 'Locating…') : 'Show my position'}</button>
           <button className="btn primary" onClick={() => fileRef.current?.click()} disabled={progress != null}><Upload size={16} /> Add map</button>
           <input ref={fileRef} type="file" accept=".mbtiles,.pmtiles,.pdf,application/pdf" hidden onChange={(e) => onFiles(e.target.files)} />
         </>} />
@@ -829,8 +907,8 @@ export default function MapsPage() {
         <div className="col" style={{ gap: 16, minWidth: 0 }}>
           {!view && savingBar}
           {view ? <MapFrame above={savingBar} below={planner.open && src && <RouteBar planner={planner} me={me ? { lat: me.lat, lon: me.lon } : null} home={homeAt} />}>{isOnline(view) || view.kind !== 'pdf'
-            ? <TileMap planner={planner} picker={picker} source={view} home={homeAt} places={places} me={me} pin={pin} focus={focus} onPick={(p) => { setPicked(p); setSelected(null); }} onSelect={(p) => { setSelected(p); setPicked(null); }} onAdd={addAt} onMove={moveTo} onPlace={onPlace} />
-            : <PdfMap planner={planner} picker={picker} page={pdfPage} m={view} places={places} me={me} pin={pin} focus={focus} onPick={(p) => { setPicked(p); setSelected(null); }} />}
+            ? <TileMap planner={planner} picker={picker} source={view} home={homeAt} places={places} people={others} me={me} pin={pin} focus={focus} onPick={(p) => { setPicked(p); setSelected(null); }} onSelect={(p) => { setSelected(p); setPicked(null); }} onAdd={addAt} onMove={moveTo} onPlace={onPlace} />
+            : <PdfMap planner={planner} picker={picker} page={pdfPage} m={view} places={places} people={others} me={me} pin={pin} focus={focus} onPick={(p) => { setPicked(p); setSelected(null); }} />}
             {form}</MapFrame>
             : <div className="card"><Empty icon="🗺️" title="No offline maps yet" text="Add an .mbtiles or .pmtiles tile set or a map PDF (GeoPDFs from USGS, Avenza or QGIS show your position). See “Where to get maps” for free sources." action={<div className="row wrap"><button className="btn primary" onClick={() => fileRef.current?.click()}><Upload size={16} /> Add map</button><button className="btn" onClick={() => show('online')}><Globe size={16} /> Use the street map</button></div>} /></div>}
         </div>
@@ -841,9 +919,10 @@ export default function MapsPage() {
               <div className="row"><h3 className="grow">{selected ? <>{selected.icon} {selected.name}</> : picked?.pin ? 'Position' : 'Picked point'}</h3><button className="icon-btn" aria-label="Close" onClick={() => { setPicked(null); setSelected(null); }}><X size={16} /></button></div>
               <div className="small num">{pt.lat.toFixed(6)}, {pt.lon.toFixed(6)}</div>
               {ptMgrs && <div className="small num">MGRS {ptMgrs}</div>}
+              {selected?.person && <div className="small muted">{personDetail(selected.person)}{selected.person.alt != null ? ` · altitude ${fmtNum(imp ? selected.person.alt * 3.28084 : selected.person.alt, 0)} ${imp ? 'ft' : 'm'}` : ''}</div>}
               {fromHome && <div className="small muted">{imp ? `${fmtNum(fromHome.miles, 2)} mi` : `${fmtNum(fromHome.km, 2)} km`} from home, bearing {fromHome.bearing_true}° true{s.magnetic_declination != null ? ` (${C.magneticBearing({ bearing: fromHome.bearing_true, declination: s.magnetic_declination }).result}° magnetic)` : ''}</div>}
               <div className="row wrap" style={{ gap: 6 }}>
-                {selected?.key === 'home' ? <>
+                {selected?.person ? null : selected?.key === 'home' ? <>
                   <span className="tiny muted" style={{ width: '100%' }}>Home is your home location (Settings), not a waypoint. Tap it on the map and choose Move to move it, or use a meeting point or waypoint as home instead.</span>
                   <button className="btn sm ghost danger" onClick={() => { setHome(null, 'Home removed from the map'); setSelected(null); }} title="Clear the home location; distances from home and sunrise times need it">Remove home</button>
                 </> : selected?.row ? <>
@@ -860,6 +939,8 @@ export default function MapsPage() {
               </div>
             </div>
           )}
+
+          <PeopleCard me={me} detail={personDetail} onShare={() => setFollow(true)} onShow={(p) => { setSelected({ key: p.id, name: p.name, lat: p.lat, lon: p.lon, icon: '', person: p }); setPicked(null); setFocus({ lat: p.lat, lon: p.lon, z: 15 }); }} />
 
           <div className="card flush">
             <div className="card-head" style={{ padding: '16px 16px 4px' }}><h2><Layers size={17} style={{ verticalAlign: -3 }} /> Maps</h2></div>
@@ -915,7 +996,7 @@ export default function MapsPage() {
               <div><b>MBTiles:</b> QGIS (Processing → “Generate XYZ tiles (MBTiles)”) turns any map layer into a raster tile set; MOBAC and similar tools also export .mbtiles. Respect each tile provider's terms.</div>
               <div><b>Your own scans:</b> georeference a scanned paper map in QGIS and export it as a GeoPDF or MBTiles.</div>
               <div className="muted">Vector tiles are drawn with a simple built-in style and no text labels (there are no fonts offline). Raster tiles and PDFs keep their own labels. Maps are stored in Ready's data folder ({maps.length ? sizeLabel(maps.reduce((t: number, m: any) => t + m.size, 0)) : '0 MB'} now) and are not in the JSON backup; under Home Assistant they are part of its backups, so mind their size.</div>
-              <div className="muted">Your position needs a secure connection (https or localhost) and location permission; it stays on your device.</div>
+              <div className="muted">Your position needs a secure connection (https or localhost) and location permission. It stays on your device unless you turn on <b>Share my position</b>.</div>
             </div>
           </details>
         </div>
