@@ -69,6 +69,8 @@ The same page keeps **receipts and warranties**: **Add receipt or warranty** tak
 
 Not sure about an item? Tap **Preview** beside it to look inside before you download it. It opens in the same reader, straight from its web site, and nothing is saved until you tap **Download**. A preview needs internet, and the first page of a large archive can take several seconds.
 
+A few Kiwix archives are apps made of scripts, which Ready does not run (simulations, maps, some courses): use **Preview** before downloading to see whether one can be shown.
+
 Kiwix archives range from a few megabytes to over 100 GB, so check the size and the free space shown before you download. They are stored in the app's config folder under `library/`, and **Home Assistant backups leave them out**: after a restore, tap **Resume** beside each to download it again, or upload it again if it came from your device. PDFs and EPUBs are included in backups. Very old archives (before about 2021) use a compression Ready cannot read; download a newer edition.
 
 ## Stay or go, recovery and claims

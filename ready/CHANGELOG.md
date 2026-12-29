@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.64.0
+
+- **Video channels in the Library now play.** Kiwix archives of YouTube channels (Urban Prepper, Canadian Prepper and others) only said "Please enable JavaScript", in the preview and after downloading. Ready now lists their videos and plays them. Archives you already downloaded work too: no need to download them again.
+- **Project Gutenberg archives open** on their list of books instead of the same message.
+- A few archives are apps made entirely of scripts (PhET simulations, Kiwix maps, freeCodeCamp, LibreTexts). Ready never runs scripts from downloaded files, so it still cannot show them, but the **Preview** now says so clearly before you download. The free Kiwix app can open them.
+- Update the Android app to 1.57 for the same there.
+
 ## 1.63.1
 
 - **Saving a map area stops when the map service refuses.** After 20 refused tiles in a row, **Save this area offline** on **Offline maps** now stops and tells you, instead of asking for all the others and risking a longer block. The tiles already saved are kept: wait a few hours, then save the area again to get the rest.

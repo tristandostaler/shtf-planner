@@ -305,7 +305,10 @@ export class Zim {
    */
   documents() {
     if (this._docs !== undefined) return this._docs;
-    if (!this.modern || this.titles().n > 10) return (this._docs = null);
+    if (!this.modern) return (this._docs = null);
+    const videos = this.channel();
+    if (videos.length) return (this._docs = videos);
+    if (this.titles().n > 10) return (this._docs = null);
     const list = [];
     const add = (e, title, about = '', author = '') => { const r = e && this.resolve(e); if (r) list.push({ title, about, author, path: `${r.ns}/${r.path}`, mime: r.mime }); };
     // Collections made with Kiwix's nautilus keep their list in database.js.
@@ -332,6 +335,65 @@ export class Zim {
     return (this._docs = list.length ? list : null);
   }
 
+  /**
+   * The videos of a channel saved with Kiwix's youtube2zim: "videos/<id>/video.webm", described by "videos/<slug>.json",
+   * where the slug ends with the start of the id. "index/<slug>" has the title. Empty for other archives.
+   */
+  channel() {
+    if (!this.find('C', 'channel.json')) return [];
+    const files = [], slugs = new Map();
+    for (let i = this.lowerBound('C', 'videos/'); i < this.count && files.length < 5000; i++) {
+      const e = this.entry(i);
+      if (e.ns !== 'C' || !e.path.startsWith('videos/')) break;
+      const [, name, file] = e.path.split('/');
+      if (file) { if (e.redirect == null && /^(video|audio)\//.test(e.mime)) files.push({ id: name, e }); } else if (/\.json$/.test(name)) {
+        const slug = name.slice(0, -5), k = slug.slice(-4);
+        slugs.set(k, [...(slugs.get(k) || []), slug]);
+      }
+    }
+    return files.map(({ id, e }) => {
+      const near = slugs.get(id.slice(0, 4)) || [];
+      const slug = near.length < 2 ? near[0] : near.find((s) => this.content(this.find('C', `videos/${s}.json`), 1024 * 1024).toString('utf8').includes(`"${id}"`));
+      const title = slug ? this.find('C', `index/${slug}`)?.title : null;
+      return { title: title && !title.startsWith('index/') ? title : slug ? slug.slice(0, -5).replace(/[-_]+/g, ' ').trim() : id, about: '', author: '', path: `${e.ns}/${e.path}`, mime: e.mime };
+    }).sort((a, b) => a.title.localeCompare(b.title, 'en', { numeric: true }));
+  }
+
+  /**
+   * Null when the front page shows something by itself. Otherwise it is only a script, which Ready does not run:
+   * { path } is the page the archive offers instead (Project Gutenberg has one), or null.
+   */
+  front() {
+    if (this._front !== undefined) return this._front;
+    const m = this.main();
+    if (!m || !/^text\/html/.test(m.mime)) return (this._front = null);
+    let html;
+    try { html = this.content(m, 5 * 1024 * 1024).toString('utf8'); } catch (x) { if (x.pending) throw x; return (this._front = null); }
+    // The maps of maps2zim have a hidden error message in their page.
+    if (!needsScript(html) && !/^maps2zim/i.test(this.meta('Scraper') || '')) return (this._front = null);
+    for (const [, block] of html.matchAll(/<noscript\b[^>]*>([\s\S]*?)<\/noscript\s*>/gi)) {
+      for (const [, href] of block.matchAll(/<a\b[^>]*\shref\s*=\s*["']([^"'#?]+)/gi)) {
+        if (/^([a-z][a-z0-9+.-]*:|\/)/i.test(href)) continue;
+        let path;
+        try { path = decodeURIComponent(new URL(href, `http://x/${m.path.split('/').map(encodeURIComponent).join('/')}`).pathname.slice(1)); } catch { continue; }
+        let e = this.find(m.ns, path);
+        e = e && this.resolve(e);
+        if (e && e.index !== m.index && /^text\/html/.test(e.mime)) return (this._front = { path: `${e.ns}/${e.path}` });
+      }
+    }
+    return (this._front = { path: null });
+  }
+
+  /** The page to show for one that only sends the reader to the script: its plain copy where there is one. */
+  plain(e) {
+    const front = this.front();
+    if (!front?.path || !/^index\/[^/]+$/.test(e.path)) return null;
+    const dir = front.path.slice(2, front.path.lastIndexOf('/') + 1), name = e.path.slice(6);
+    const slug = e.title.normalize('NFKD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
+    const p = [name, `${name.split('_')[0]}_${slug}`].map((n) => this.find('C', `${dir}${n}.html`)).find(Boolean);
+    return p ? `${p.ns}/${p.path}` : null;
+  }
+
   /** Throws when the archive's pages use a compression Ready does not read. */
   checkReadable(samples = 8) {
     const seen = new Set();
@@ -341,6 +403,13 @@ export class Zim {
     for (let k = 0; k < samples && t.n; k++) look(t.at(Math.floor((k * (t.n - 1)) / 7)));
     if (!seen.size) throw err('This ZIM file has no pages');
   }
+}
+
+/** Whether a page is empty until its script has run. */
+export function needsScript(html) {
+  if (!/<script\b/i.test(html) || /<meta\b[^>]*http-equiv\s*=\s*["']?refresh/i.test(html)) return false;
+  const body = html.replace(/<!--[\s\S]*?-->/g, '').replace(/<(script|style|noscript|head|title)\b[\s\S]*?<\/\1\s*>/gi, '');
+  return !/<(a|img|picture|svg|video|audio|object|iframe|input|table)\b/i.test(body) && body.replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim().length < 80;
 }
 
 /** Reads the list in a nautilus database.js (`var DATABASE = [ {'ti': 'Name', 'fp': ['a.pdf']}, ];`) as data, never as code. */

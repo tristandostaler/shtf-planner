@@ -6,7 +6,7 @@ import { mkdtempSync, writeFileSync, existsSync, readdirSync, rmSync } from 'nod
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { spawn } from 'node:child_process';
-import { buildZim, buildEpub, sampleZim, png } from './lib/archives.mjs';
+import { buildZim, buildEpub, sampleZim, scriptZim, png } from './lib/archives.mjs';
 
 const dir = mkdtempSync(join(tmpdir(), 'ready-library-'));
 process.env.DATA_DIR = dir;
@@ -243,6 +243,48 @@ test('collections of PDFs made for a script are listed and searched by page with
   L.remove(it.id);
   const { parseDatabase } = await import('../server/zim.mjs');
   assert.deepEqual(parseDatabase('var DATABASE = [ {"ti": process.exit(1)} ]'), []);
+});
+
+test('archives whose front page is only a script show their videos, their plain version, or why they cannot be shown', async () => {
+  const L = await start();
+  const page = (it, path) => L.content(it.id, path).data.toString();
+  const v = await put(L, 'channel.zim', scriptZim('videos'));
+  assert.deepEqual([v.docs, v.fulltext], [4, 'ready']);
+  assert.deepEqual(L.titles(v.id).items.map((d) => [d.title, d.path]), [
+    ['How to store water', 'C/videos/ab-12345678/video.webm'], ['Make a BIGGER fire', 'C/videos/Zz_9bbbbbbb/video.webm'], ['Make a fire', 'C/videos/Zz_9aaaaaaa/video.webm'], ['no page here', 'C/videos/Qq11ccccccc/video.webm'],
+  ]);
+  assert.match(page(v, 'C/index.html'), /<a href="videos\/ab-12345678\/video\.webm"><b>🎬 How to store water/);
+  assert.doesNotMatch(page(v, 'C/index.html'), /JavaScript|<script/);
+  assert.equal(L.content(v.id, 'C/videos/ab-12345678/video.webm').mime, 'video/webm');
+  assert.equal(L.search('store water')[0].path, 'C/videos/ab-12345678/video.webm');
+  L.remove(v.id);
+
+  const b = await put(L, 'books.zim', scriptZim('books'));
+  assert.deepEqual(L.content(b.id, 'C/index.html'), { redirect: 'C/plain/books.html' });
+  assert.deepEqual(L.content(b.id, 'C/index/book_7'), { redirect: 'C/plain/book_the-art-of-fire.html' });
+  assert.match(page(b, 'C/index/x0'), /Extra 0/);
+  assert.match(page(b, 'C/7.html'), /dry tinder/);
+  L.remove(b.id);
+
+  const a = await put(L, 'app.zim', scriptZim('app'));
+  for (const p of ['C/index.html', 'C/sim.html']) assert.match(page(a, p), /Ready cannot show this item/);
+  assert.match(page(a, 'C/about.html'), /About these simulations/);
+  L.remove(a.id);
+  const { needsScript } = await import('../server/zim.mjs');
+  assert.equal(needsScript('<script>1</script><body><p>Short</p><a href="x">Next</a></body>'), false);
+  assert.equal(needsScript('<body><p>Short</p></body>'), false);
+});
+
+test('a video channel indexed before Ready knew its videos can still be searched', async () => {
+  const L = await start();
+  const v = await put(L, 'channel.zim', scriptZim('videos'));
+  const { DatabaseSync } = await import('node:sqlite');
+  const file = join(dir, 'library', readdirSync(join(dir, 'library')).find((f) => f.endsWith('.idx')));
+  rmSync(file);
+  const db = new DatabaseSync(file); db.exec("CREATE VIRTUAL TABLE t USING fts5(title, body, content='')"); db.close();
+  assert.equal(L.search('store water')[0].path, 'C/videos/ab-12345678/video.webm');
+  assert.match(L.readForAssistant(v.id, { path: 'C/videos/ab-12345678/video.webm' }).error, /no text/);
+  L.remove(v.id);
 });
 
 test('a file missing after a restore is noticed, not shown as readable', async () => {

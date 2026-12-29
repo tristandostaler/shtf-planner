@@ -93,3 +93,37 @@ export const sampleZim = (opts = {}) => buildZim([
   { ns: 'M', path: 'Language', mime: 'text/plain', data: 'eng' }, { ns: 'M', path: 'Illustration_48x48@1', mime: 'image/png', data: PNG },
   { ns: 'W', path: 'mainPage', redirect: 'C/Water' },
 ], { main: 'W/mainPage', clusters: { raw: { comp: 'none', wide: true } }, ...opts });
+
+const SHELL = (noscript) => `<!doctype html><html><head><title>Shell</title><script type="module" src="./assets/a.js"></script></head><body><div id="app"></div><noscript>${noscript}</noscript></body></html>`;
+const stub = (title, to) => `<html><head><title>${title}</title><meta http-equiv="refresh" content="0;URL='../index.html#/${to}'" /></head><body></body></html>`;
+const filler = (n, to) => Array.from({ length: n }, (_, i) => ({ ns: 'C', path: `index/x${i}`, title: `Extra ${i}`, front: true, data: stub(`Extra ${i}`, `${to}/x${i}`) }));
+
+/** Archives whose front page is only a script, as Kiwix makes them: 'videos' (a channel), 'books' (with a plain version) or 'app'. */
+export function scriptZim(kind) {
+  const main = { ns: 'C', path: 'index.html', title: 'Shell', front: true, data: SHELL(kind === 'books' ? '<p>JavaScript is off</p><a href="./plain/books.html">Plain version</a>' : '<p>Please enable JavaScript to view this ZIM.</p>') };
+  const parts = {
+    videos: [
+      { ns: 'C', path: 'channel.json', mime: 'application/json', data: '{}' },
+      ...[['how_to_store_water-ab-1', 'ab-12345678', 'How to store water'], ['make_a_fire-Zz_9', 'Zz_9aaaaaaa', 'Make a fire'], ['make_a_bigger_fire-Zz_9', 'Zz_9bbbbbbb', 'Make a BIGGER fire'], ['no_page_here-Qq11', 'Qq11ccccccc', null]].flatMap(([slug, id, title]) => [
+        { ns: 'C', path: `videos/${slug}.json`, mime: 'application/json', data: JSON.stringify({ id }, null, 2) },
+        { ns: 'C', path: `videos/${id}/video.webm`, mime: 'video/webm', data: `video ${id}`, cluster: 'raw' },
+        { ns: 'C', path: `videos/${id}/video.webp`, mime: 'image/webp', data: 'x' },
+        ...(title ? [{ ns: 'C', path: `index/${slug}`, title, front: true, data: stub(title, `watch/${slug}`) }] : []),
+      ]),
+      ...filler(9, 'watch'),
+    ],
+    books: [
+      { ns: 'C', path: 'index/book_7', title: 'The Art of Fire', front: true, data: stub('The Art of Fire', 'book/7') },
+      ...filler(10, 'book'),
+      { ns: 'C', path: 'plain/books.html', data: '<html><head></head><body><a href="book_the-art-of-fire.html">The Art of Fire</a></body></html>' },
+      { ns: 'C', path: 'plain/book_the-art-of-fire.html', data: '<html><head></head><body><h1>The Art of Fire</h1><a href="../7.html">Read</a></body></html>' },
+      { ns: 'C', path: '7.html', data: '<html><head></head><body>Gather dry tinder.</body></html>' },
+    ],
+    app: [
+      ...filler(11, 'page'),
+      { ns: 'C', path: 'sim.html', data: '<html><head><title>Sim</title></head><body style="background:black"><script src="s.js"></script></body></html>' },
+      { ns: 'C', path: 'about.html', data: '<html><head></head><body><p>About these simulations</p></body></html>' },
+    ],
+  }[kind];
+  return buildZim([main, ...parts, { ns: 'M', path: 'Title', mime: 'text/plain', data: `Script ${kind}` }, { ns: 'W', path: 'mainPage', redirect: 'C/index.html' }], { main: 'W/mainPage', clusters: { raw: { comp: 'none' } } });
+}

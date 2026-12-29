@@ -17,7 +17,7 @@ import { chunkedUploads } from './uploads.mjs';
 import { cleanName, extract, ftsQuery, isPdf, sniffType } from './manuals.mjs';
 import { htmlToText, quickText, documentText } from './textfiles.mjs';
 import { safeFetch, safeStream } from './web.mjs';
-import { Zim, isZim, isPage } from './zim.mjs';
+import { Zim, isZim, isPage, needsScript } from './zim.mjs';
 import { Epub } from './epub.mjs';
 import { SUGGESTIONS, parseKiwixFeed } from '../shared/library-catalog.mjs';
 
@@ -599,6 +599,9 @@ function listPage(z) {
   return `<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>${esc(z.meta('Title') || 'Contents')}</title><style>${READER_CSS}body{font-family:system-ui,sans-serif}ul{list-style:none;padding:0}li{padding:.7rem 0;border-top:1px solid #ddd}small{color:#666}</style><h1>${esc(z.meta('Title') || '')}</h1><p>${esc(z.meta('Description') || '')}</p><ul>${items.join('')}</ul>`;
 }
 
+/** Shown in place of a page that is only a script. */
+const scriptPage = (z) => `<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>${esc(z.meta('Title') || 'Cannot be shown')}</title><style>${READER_CSS}body{font-family:system-ui,sans-serif}</style><h1>${esc(z.meta('Title') || '')}</h1><p><b>Ready cannot show this item.</b></p><p>It is made as an app: its pages are drawn by scripts (JavaScript), and Ready never runs scripts from downloaded files, to keep your data safe. Downloading it will not change that.</p><p>To use it, open its file (.zim) in the free Kiwix app, from kiwix.org.</p>`;
+
 /**
  * A file inside an item, for the reader: { mime, data } | { mime, path, at, size } | { redirect: "C/Other" }.
  * `path` is "C/Water" in a ZIM archive, or a file of the EPUB. An HTML file is its own single page.
@@ -624,7 +627,15 @@ export function contentOf(kind, doc, path, { raw = false } = {}) {
   if (real !== path) return { redirect: real };
   // The front page of a collection is made by a script that is not run here: show the same list without it.
   if (doc.documents() && e.index === doc.main()?.index) return { mime: 'text/html; charset=utf-8', data: Buffer.from(listPage(doc)) };
-  if (/^text\/html/.test(e.mime)) return { mime: 'text/html; charset=utf-8', data: Buffer.from(preparePage(doc.content(e, 50 * 1024 * 1024).toString('utf8'))) };
+  if (/^text\/html/.test(e.mime)) {
+    const front = doc.documents() ? null : doc.front();
+    const isMain = e.index === doc.main()?.index;
+    const instead = front?.path && (isMain ? front.path : doc.plain(e));
+    if (instead) return { redirect: instead };
+    const html = doc.content(e, 50 * 1024 * 1024).toString('utf8');
+    if (front && (isMain || needsScript(html))) return { mime: 'text/html; charset=utf-8', data: Buffer.from(scriptPage(doc)) };
+    return { mime: 'text/html; charset=utf-8', data: Buffer.from(preparePage(html)) };
+  }
   if (!raw && !SHOWN.test(e.mime)) return { mime: 'text/html; charset=utf-8', data: Buffer.from(filePage(e, doc.documents?.()?.find((d) => d.path === `${e.ns}/${e.path}`)?.title)) };
   const mime = /^text\//.test(e.mime) && !/charset/.test(e.mime) ? `${e.mime}; charset=utf-8` : e.mime;
   const b = doc.blob(e.cluster, e.blob);
@@ -675,12 +686,15 @@ function strictFirst(q, limit, run) {
   return [...hits, ...run(ftsQuery(q)).filter((x) => !seen.has(JSON.stringify([x.doc, x.item_id, x.page]))).map((x) => ({ ...x, loose: true }))].slice(0, limit);
 }
 
+/** Whether an index is one of documents. One made before Ready knew the archive as a collection holds its pages instead. */
+const hasDocs = (fts) => !!fts.prepare("SELECT 1 FROM sqlite_master WHERE name = 'd'").get();
+
 function searchZim(r, q, limit) {
   const h = handle(r);
   const docs = h.doc.documents();
   if (docs) {
     const terms = words(q);
-    const find = r.fulltext === 'ready' && existsSync(indexOf(r.id)) && (h.fts ||= new DatabaseSync(indexOf(r.id), { readOnly: true })).prepare("SELECT doc, page, snippet(d, 1, '**', '**', '…', 28) AS snippet FROM d WHERE d MATCH ? ORDER BY bm25(d, 8.0, 1.0) LIMIT ?");
+    const find = r.fulltext === 'ready' && existsSync(indexOf(r.id)) && hasDocs(h.fts ||= new DatabaseSync(indexOf(r.id), { readOnly: true })) && h.fts.prepare("SELECT doc, page, snippet(d, 1, '**', '**', '…', 28) AS snippet FROM d WHERE d MATCH ? ORDER BY bm25(d, 8.0, 1.0) LIMIT ?");
     const hits = find ? strictFirst(q, limit, (m) => find.all(m, limit))
       : docs.map((d, doc) => ({ doc, page: 0, snippet: d.about })).filter((x) => terms.every((t) => `${docs[x.doc].title} ${docs[x.doc].about}`.toLowerCase().includes(t))).slice(0, limit);
     return hits.map((x) => ({ ...(x.loose ? { loose: true } : {}), path: docs[x.doc].path, ...(x.page ? { page: Number(x.page) } : {}), title: `${docs[x.doc].title}${x.page ? ` · page ${x.page}` : ''}`, snippet: String(x.snippet || '').replace(/\s+/g, ' ').trim() }));
@@ -770,6 +784,7 @@ export function readForAssistant(id, { page, path, part = 1 } = {}) {
       if (k < 0) return { ...base, documents: docs.slice(0, 200).map((d) => ({ path: d.path, title: d.title, author: d.author || undefined, about: d.about || undefined })) };
       if (r.fulltext !== 'ready') return { ...base, error: 'Its text is not indexed yet. The user can open it on the Library page.' };
       const open = fts || (handle(r).fts = new DatabaseSync(indexOf(r.id), { readOnly: true }));
+      if (!hasDocs(open)) return { ...base, path, document: docs[k].title, error: 'This file has no text you can read. The user can open it on the Library page.' };
       page = Math.max(1, Number(page) || 1);
       const rows = open.prepare('SELECT page, text FROM d WHERE doc = ? AND page BETWEEN ? AND ? ORDER BY page').all(k, page, page + 4);
       const last = open.prepare('SELECT max(page) m FROM d WHERE doc = ?').get(k).m;
