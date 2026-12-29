@@ -628,6 +628,7 @@ export function contentOf(kind, doc, path, { raw = false } = {}) {
   // The front page of a collection is made by a script that is not run here: show the same list without it.
   if (doc.documents() && e.index === doc.main()?.index) return { mime: 'text/html; charset=utf-8', data: Buffer.from(listPage(doc)) };
   if (/^text\/html/.test(e.mime)) {
+    if (doc.bookPageOf(e)) return { mime: 'text/html; charset=utf-8', data: Buffer.from(preparePage(doc.html(e, 50 * 1024 * 1024, { whole: true }), { book: true })) };
     const front = doc.documents() ? null : doc.front();
     const isMain = e.index === doc.main()?.index;
     const instead = front?.path && (isMain ? front.path : doc.plain(e));
@@ -713,7 +714,7 @@ function searchZim(r, q, limit) {
       const path = `${e.ns}/${e.path}`;
       const known = out.find((x) => x.path === path);
       let snippet = '';
-      try { snippet = excerpt(quickText(h.doc.content(e, 5 * 1024 * 1024).toString('utf8')), q); } catch {}
+      try { snippet = excerpt(quickText(h.doc.html(e, 5 * 1024 * 1024)), q); } catch {}
       if (known) known.snippet = snippet; else out.push({ path, title: e.title, snippet, ...(loose ? { loose } : {}) });
     }
   }
@@ -793,7 +794,7 @@ export function readForAssistant(id, { page, path, part = 1 } = {}) {
     }
     const e = path ? doc.lookup(path) : doc.main();
     if (!e || !isPage(e) || !/^text\//.test(e.mime)) throw err('That page is not in this archive. Use a path from search_library.', 404);
-    const body = htmlToText(doc.content(e, 20 * 1024 * 1024).toString('utf8'));
+    const body = htmlToText(doc.html(e, 20 * 1024 * 1024));
     return { ...base, path: `${e.ns}/${e.path}`, page_title: e.title, part, parts: Math.max(1, Math.ceil(body.length / SIZE)), text: body.slice((part - 1) * SIZE, part * SIZE) };
   }
   if (r.fulltext !== 'ready') return { ...base, error: r.status === 'indexing' ? 'Its text is still being read. Try again in a moment.' : 'This item has no text you can read. The user can open it on the Library page.' };

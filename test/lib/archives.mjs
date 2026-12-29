@@ -98,7 +98,7 @@ const SHELL = (noscript) => `<!doctype html><html><head><title>Shell</title><scr
 const stub = (title, to) => `<html><head><title>${title}</title><meta http-equiv="refresh" content="0;URL='../index.html#/${to}'" /></head><body></body></html>`;
 const filler = (n, to) => Array.from({ length: n }, (_, i) => ({ ns: 'C', path: `index/x${i}`, title: `Extra ${i}`, front: true, data: stub(`Extra ${i}`, `${to}/x${i}`) }));
 
-/** Archives whose front page is only a script, as Kiwix makes them: 'videos' (a channel), 'books' (with a plain version) or 'app'. */
+/** Archives whose front page is only a script, as Kiwix makes them: 'videos' (a channel), 'books' (with a plain version), 'app' or 'textbook' (LibreTexts). */
 export function scriptZim(kind) {
   const main = { ns: 'C', path: 'index.html', title: 'Shell', front: true, data: SHELL(kind === 'books' ? '<p>JavaScript is off</p><a href="./plain/books.html">Plain version</a>' : '<p>Please enable JavaScript to view this ZIM.</p>') };
   const parts = {
@@ -123,6 +123,22 @@ export function scriptZim(kind) {
       ...filler(11, 'page'),
       { ns: 'C', path: 'sim.html', data: '<html><head><title>Sim</title></head><body style="background:black"><script src="s.js"></script></body></html>' },
       { ns: 'C', path: 'about.html', data: '<html><head></head><body><p>About these simulations</p></body></html>' },
+    ],
+    textbook: [
+      { ns: 'C', path: 'content/shared.json', mime: 'application/json', data: JSON.stringify({ rootPagePath: '', libraryOnlineUrl: 'https://med.example.org', pages: [
+        ['1', 'Home', ''], ['2', 'Bookshelves', 'Bookshelves'], ['3', 'First Aid &amp; Care', 'Bookshelves/First_Aid'], ['4', '1: Burns', "Bookshelves/First_Aid/01:_Burns_(it's_hot)"], ['5', '2: Area \\(m^2\\)', 'Bookshelves/First_Aid/02:_Area'], ['6', 'Gone', 'Bookshelves/Gone'],
+      ].map(([id, title, path]) => ({ id, title, path })) }) },
+      ...Object.entries({
+        1: '<p>Welcome</p><a target="_blank" href="#/Bookshelves" rel="internal">Shelves</a>',
+        2: '', 3: '<p>Contents of the book</p>',
+        4: '<p>Cool the burn with water.</p><img src="content/pics/a%2520b.png"/><img src="content/data:image/png;base64,AAAA"/><a href="#/Bookshelves/First_Aid/02%3A_Area?anchor=skin">Area</a> <a href="#/Bookshelves/Gone">Gone</a> <a href="#note">Note</a><script>alert(1)</script>',
+        5: '<p id="skin">About \\(\\frac{9}{100}\\) of the skin</p>\\[A = \\sqrt{\\frac{h w}{3600}}\\]',
+      }).flatMap(([id, htmlBody]) => [
+        { ns: 'C', path: `content/page_content_${id}.json`, mime: 'application/json', data: JSON.stringify({ htmlBody }) },
+        { ns: 'C', path: `index/page_${id}`, title: `Page ${id}`, front: true, data: stub(`Page ${id}`, 'x') },
+      ]),
+      { ns: 'C', path: 'content/pics/a%20b.png', mime: 'image/png', data: PNG, cluster: 'raw' },
+      ...filler(9, 'y'),
     ],
   }[kind];
   return buildZim([main, ...parts, { ns: 'M', path: 'Title', mime: 'text/plain', data: `Script ${kind}` }, { ns: 'W', path: 'mainPage', redirect: 'C/index.html' }], { main: 'W/mainPage', clusters: { raw: { comp: 'none' } } });

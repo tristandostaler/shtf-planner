@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.65.0
+
+- **LibreTexts textbooks open in the Library.** The Kiwix archives of LibreTexts (medicine, biology, chemistry, workforce skills and more) now show their shelves, books and pages, with pictures, and their text can be searched. Look for "LibreTexts" in the Kiwix catalog under **Library → Add**.
+- Their formulas are shown as simple text, such as (a+b)/2 or H₂O. Complex ones, such as large tables of equations, can be harder to read. Interactive exercises and embedded videos are not shown.
+- If you downloaded a LibreTexts archive before this version, its pages open now, but to search their text you need to delete it and add it again.
+- Update the Android app to 1.58 for the same there.
+
 ## 1.64.0
 
 - **Video channels in the Library now play.** Kiwix archives of YouTube channels (Urban Prepper, Canadian Prepper and others) only said "Please enable JavaScript", in the preview and after downloading. Ready now lists their videos and plays them. Archives you already downloaded work too: no need to download them again.

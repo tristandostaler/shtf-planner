@@ -2,7 +2,7 @@
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
-import { mkdtempSync, writeFileSync, existsSync, readdirSync, rmSync } from 'node:fs';
+import { mkdtempSync, readFileSync, writeFileSync, existsSync, readdirSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { spawn } from 'node:child_process';
@@ -273,6 +273,35 @@ test('archives whose front page is only a script show their videos, their plain 
   const { needsScript } = await import('../server/zim.mjs');
   assert.equal(needsScript('<script>1</script><body><p>Short</p><a href="x">Next</a></body>'), false);
   assert.equal(needsScript('<body><p>Short</p></body>'), false);
+});
+
+test('LibreTexts archives are shown as ordinary pages, with their text searchable', async () => {
+  const L = await start();
+  const it = await put(L, 'med.zim', scriptZim('textbook'));
+  const page = (path) => L.content(it.id, path).data.toString();
+  assert.match(page('C/index.html'), /<h1>Home<\/h1><p>Welcome<\/p><a href="index\/page_2" rel="internal">Shelves/);
+  assert.match(page('C/index/page_2'), /<ul><li><a href="..\/index\/page_3">First Aid &#38; Care<\/a><\/li><\/ul>/, 'a shelf without text lists what is in it, but not what the archive lacks');
+  const burns = page('C/index/page_4');
+  assert.match(burns, /<p class="up"><a href="..\/index\/page_1">Home<\/a> › .*First Aid/);
+  assert.match(burns, /src="..\/content\/pics\/a%2520b.png"/);
+  assert.equal(L.content(it.id, 'C/content/pics/a%20b.png').mime, 'image/png');
+  assert.match(burns, /src="data:image/);
+  assert.match(burns, /<a href="..\/index\/page_5#skin">Area/);
+  assert.match(burns, /<a href="https:\/\/med.example.org\/Bookshelves\/Gone" target="_blank"[^>]*>Gone/);
+  assert.match(burns, /href="#note"/);
+  assert.match(burns, /2: Area <span class="tex">m<sup>2<\/sup><\/span><\/a> →/);
+  assert.doesNotMatch(burns, /<script/);
+  assert.match(page('C/index/page_5'), /<span class="tex">9\/100<\/span> of the skin.*A = √\(\(h w\)\/3600\)/s);
+  const hit = L.search('cool burn')[0];
+  assert.equal(hit.path, 'C/index/page_4');
+  assert.match(hit.snippet, /burn/);
+  assert.match(L.readForAssistant(it.id, { path: 'C/index/page_4' }).text, /Cool the burn/);
+  L.remove(it.id);
+});
+
+test('formulas become readable text', async () => {
+  const { tex } = await import('../server/textbooks.mjs');
+  for (const [from, to] of JSON.parse(readFileSync(new URL('./lib/formulas.json', import.meta.url), 'utf8'))) assert.equal(tex(from), to, from);
 });
 
 test('a video channel indexed before Ready knew its videos can still be searched', async () => {

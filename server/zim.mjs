@@ -6,6 +6,7 @@
 // A ZIM holds entries (pages, images, styles) sorted by namespace + path, and their contents packed in compressed
 // clusters. Archives since 2021 keep pages in namespace C, metadata in M, the main page in W and lists in X; older
 // ones use A (articles), I (images), - (layout) and M. Paths here always start with the namespace: "C/Water".
+import { Textbook, formulas } from './textbooks.mjs';
 import { openSync, readSync, closeSync, fstatSync } from 'node:fs';
 import * as zlib from 'node:zlib';
 
@@ -382,6 +383,38 @@ export class Zim {
       }
     }
     return (this._front = { path: null });
+  }
+
+  /** The page list of a LibreTexts archive, whose pages a script would draw. Null for other archives. */
+  book() {
+    if (this._book !== undefined) return this._book;
+    const e = this.find('C', 'content/shared.json');
+    if (!e) return (this._book = null);
+    const json = this.content(this.resolve(e), 64 * 1024 * 1024).toString('utf8');
+    try { return (this._book = new Textbook(json)); } catch { return (this._book = null); }
+  }
+
+  /** The page of a LibreTexts archive an entry stands for. */
+  bookPageOf(e) {
+    const main = e.index === this.main()?.index, id = /^index\/page_(\d+)$/.exec(e.path)?.[1];
+    const book = (main || id) && e.ns === 'C' && this.book();
+    return book ? (main ? book.root : book.pages[book.byId.get(id)]) || null : null;
+  }
+
+  /** The entry that holds the text of a page: itself, or the data of a LibreTexts page. */
+  textEntry(e) {
+    const p = this.bookPageOf(e), data = p && this.find('C', `content/page_content_${p.id}.json`);
+    return data ? this.resolve(data) : e;
+  }
+
+  /** HTML of a page with its text, for reading, indexing and searching. `whole`: with the title and links to other pages. */
+  html(e, max, { whole = false } = {}) {
+    const p = this.bookPageOf(e);
+    if (!p) return this.content(e, max).toString('utf8');
+    const data = this.textEntry(e);
+    let body = null;
+    if (data !== e) { const json = this.content(data, max).toString('utf8'); try { body = String(JSON.parse(json).htmlBody || ''); } catch {} }
+    return whole ? this.book().page(p, body, '../'.repeat(e.path.split('/').length - 1), (id) => !!this.find('C', `index/page_${id}`)) : formulas(body || '');
   }
 
   /** The page to show for one that only sends the reader to the script: its plain copy where there is one. */
