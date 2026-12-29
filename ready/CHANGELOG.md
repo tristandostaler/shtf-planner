@@ -1,11 +1,18 @@
 # Changelog
 
-## 1.65.0
+## 1.66.0
 
 - **Maps in the Library are now offline maps.** Download a map in the **Library** (search the Kiwix catalog for "maps" and your country) and it is in the list on **Offline maps**, with your places, your position and the route planner. Opening it in the Library opens it there. It works without internet and shows street and place names, in the light or dark look of the app.
 - Maps you already downloaded work too: no need to download them again. The same goes for MBTiles, PMTiles and GeoPDF map files added to the Library.
 - Searching the Library for a town finds it in your maps and opens the map there.
 - Rename or delete such a map in the Library: the **i** button on its card shows its details.
+- Update the Android app to 1.59 for the same there.
+
+## 1.65.0
+
+- **LibreTexts textbooks open in the Library.** The Kiwix archives of LibreTexts (medicine, biology, chemistry, workforce skills and more) now show their shelves, books and pages, with pictures, and their text can be searched. Look for "LibreTexts" in the Kiwix catalog under **Library → Add**.
+- Their formulas are shown as simple text, such as (a+b)/2 or H₂O. Complex ones, such as large tables of equations, can be harder to read. Interactive exercises and embedded videos are not shown.
+- If you downloaded a LibreTexts archive before this version, its pages open now, but to search their text you need to delete it and add it again.
 - Update the Android app to 1.58 for the same there.
 
 ## 1.64.0

@@ -57,7 +57,7 @@ function indexPages() {
   const TWO32 = 4294967296;
   for (let i = 0; i < n; i++) {
     const e = t.at(i);
-    if (e.redirect == null && /^text\/(html|plain)/.test(e.mime)) where[k++] = e.cluster * TWO32 + e.index;
+    if (e.redirect == null && /^text\/(html|plain)/.test(e.mime)) where[k++] = zim.textEntry(e).cluster * TWO32 + e.index;
     if (i % 20000 === 0) parentPort.postMessage({ progress: 0.05 * (i / n) });
   }
   where = where.subarray(0, k).sort();
@@ -72,7 +72,7 @@ function indexPages() {
     last = idx;
     const e = zim.entry(idx);
     let body = '';
-    try { body = quickText(zim.content(e, 20 * 1024 * 1024).toString('utf8')).slice(0, MAX_CHARS); } catch {}
+    try { body = quickText(zim.html(e, 20 * 1024 * 1024)).slice(0, MAX_CHARS); } catch {}
     ins.run(idx + 1, e.title, body);
     if (++done % 500 === 0) parentPort.postMessage({ progress: 0.05 + 0.93 * (i / k) });
     if (done % 5000 === 0) db.exec('COMMIT; BEGIN');
