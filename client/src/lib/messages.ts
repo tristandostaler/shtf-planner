@@ -2,6 +2,7 @@ import { useSyncExternalStore } from 'react';
 import { api, BASE } from './api';
 import { myDevice } from './people';
 import { personKey } from '../../../shared/messages.mjs';
+import { isReaction, reactionText, withReactions } from '../../../shared/richmessages.mjs';
 
 /** Messages between people (server/messages.mjs). This device keeps only whose it is and what was read. */
 export type Message = { rev: number; uid: string; from: string; to: string | null; time: number; text: string; via: 'hub' | 'mesh'; file: { id: string; name: string; mime: string; size: number; tag: string } | null };
@@ -20,8 +21,15 @@ export const useMessages = () => useSyncExternalStore((l) => { listeners.add(l);
 
 export const isMine = (m: Message, s = state) => personKey(m.from) === personKey(s.name);
 export const chatOf = (m: Message, s = state) => (!m.to ? FAMILY : personKey(isMine(m, s) ? m.to : m.from));
-export const unreadIn = (s: State, chat: string) => s.messages.filter((m) => !isMine(m, s) && chatOf(m, s) === chat && m.rev > (s.read[chat] || 0)).length;
-export const unreadCount = (s: State) => s.messages.filter((m) => !isMine(m, s) && m.rev > (s.read[chatOf(m, s)] || 0)).length;
+export const unreadIn = (s: State, chat: string) => s.messages.filter((m) => !isMine(m, s) && !isReaction(m) && chatOf(m, s) === chat && m.rev > (s.read[chat] || 0)).length;
+export const unreadCount = (s: State) => s.messages.filter((m) => !isMine(m, s) && !isReaction(m) && m.rev > (s.read[chatOf(m, s)] || 0)).length;
+export type Reaction = { emoji: string; from: string; message: Message };
+/** One conversation, oldest first, with what people reacted to each message. */
+export function conversation(s: State, chat: string) {
+  const all = s.messages.filter((m) => chatOf(m, s) === chat).sort((a, b) => a.time - b.time || a.rev - b.rev);
+  const radio = new Map(s.people.map((p) => [personKey(p.name), p.radio_name]));
+  return withReactions(all, chat !== FAMILY, (name: string) => [radio.get(personKey(name))].filter((x) => x && x !== name) as string[]) as { messages: Message[]; reactions: Map<Message, Map<string, Reaction>> };
+}
 export const fileUrl = (id: string) => `${BASE}/api/messages/files/${id}`;
 
 let loading: Promise<void> | null = null, again = false;
@@ -42,8 +50,8 @@ export function loadMessages(): Promise<void> {
         more = r.more;
       }
     } catch (e: any) {
-      // The server was reset: say again whose device this is.
-      if (e.status === 409) await chooseName(state.name).catch(() => {});
+      // The server does not know this device: say again whose it is, then ask once more. Not through chooseName, which waits for this very load.
+      if (e.status === 409) await register(state.name).then(() => { set({ messages: [] }); again = true; }, (x) => set({ error: x.message }));
       else set({ error: e.message });
     } finally { loading = null; }
     if (again) { again = false; await loadMessages(); }
@@ -51,11 +59,15 @@ export function loadMessages(): Promise<void> {
   return loading;
 }
 
-export async function chooseName(name: string) {
+async function register(name: string) {
   const r = await api(`/messages/devices/${myDevice()}`, { method: 'PUT', body: { name } });
   const other = personKey(name) !== personKey(state.name);
   set({ name: name.trim(), people: r.people, channel: r.channel, ...(other ? { messages: [], read: {}, loaded: false } : {}) });
   keep();
+}
+
+export async function chooseName(name: string) {
+  await register(name);
   await loadMessages();
 }
 
@@ -72,6 +84,9 @@ export async function sendMessage(to: string | null, body: { text?: string; file
   await api('/messages', { body: { device: myDevice(), to, time: lastTime, ...body } });
   await loadMessages();
 }
+
+/** `emoji`: null to take the reaction back. */
+export const react = (to: string | null, m: Message, emoji: string | null) => sendMessage(to, { text: reactionText(m, emoji, !!to) });
 
 export async function sendFile(to: string | null, blob: Blob, name: string) {
   const res = await fetch(`${BASE}/api/messages/files?name=${encodeURIComponent(name)}`, { method: 'POST', headers: { 'content-type': blob.type || 'application/octet-stream' }, body: blob, credentials: 'same-origin' });

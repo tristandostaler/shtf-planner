@@ -65,7 +65,10 @@ const KEY = 'ready.share-position'; // on this device only: { id, on, name, forg
 type Saved = { id: string; on: boolean; name: string; forget?: boolean };
 function read(): Saved {
   try { const v = JSON.parse(localStorage.getItem(KEY) || ''); if (v?.id) return v; } catch {}
-  return { id: uid(), on: false, name: '' };
+  // Kept from the start: messages also know this browser by it.
+  const v = { id: uid(), on: false, name: '' };
+  try { localStorage.setItem(KEY, JSON.stringify(v)); } catch {}
+  return v;
 }
 type State = { people: Person[]; saved: Saved; error: string };
 let state: State = { people: [], saved: read(), error: '' };

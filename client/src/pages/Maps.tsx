@@ -1,11 +1,11 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { Link, useSearchParams } from 'react-router-dom';
+import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import * as maplibregl from 'maplibre-gl';
 import 'maplibre-gl/dist/maplibre-gl.css';
 // MapLibre loads its worker from a separate file; let Vite bundle it and hand over the URL.
 import workerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?worker&url';
 maplibregl.setWorkerUrl(workerUrl);
-import { Map as MapIcon, Star, Upload, Trash2, LocateFixed, Plus, Home, ZoomIn, ZoomOut, Globe, FileText, Layers, X, Crosshair, Maximize2, Minimize2, GripHorizontal, GripVertical, Download, Route as RouteIcon, Library as LibraryIcon } from 'lucide-react';
+import { Map as MapIcon, Star, Upload, Trash2, LocateFixed, Plus, Home, ZoomIn, ZoomOut, Globe, FileText, Layers, X, Send, Crosshair, Maximize2, Minimize2, GripHorizontal, GripVertical, Download, Route as RouteIcon, Library as LibraryIcon } from 'lucide-react';
 import * as C from '../../../shared/calculators.mjs';
 import { BASE } from '../lib/api';
 import { sizeLabel, uploadInPieces } from '../lib/upload';
@@ -208,8 +208,8 @@ function accuracyCircles(people: Person[]) {
   }) } as any;
 }
 
-type AddKind = 'waypoint' | 'meeting' | 'home' | 'route';
-const ADD_LABEL: Record<AddKind, string> = { waypoint: '+ Waypoint here', meeting: 'Meeting point here', home: 'Set home here', route: 'Route to here' };
+type AddKind = 'waypoint' | 'meeting' | 'home' | 'route' | 'send';
+const ADD_LABEL: Record<AddKind, string> = { waypoint: '+ Waypoint here', meeting: 'Meeting point here', home: 'Set home here', route: 'Route to here', send: 'Send in Messages' };
 
 /** The menu shown where you click or right-click the map. */
 function addMenu(p: { lat: number; lon: number }, onAdd: (k: AddKind, p: { lat: number; lon: number }) => void, close: () => void) {
@@ -229,7 +229,7 @@ function addMenu(p: { lat: number; lon: number }, onAdd: (k: AddKind, p: { lat: 
   return el;
 }
 
-type PlaceAction = 'edit' | 'delete' | 'route';
+type PlaceAction = 'edit' | 'delete' | 'route' | 'send';
 
 /** The small window shown when you tap a place on the map. */
 function placeMenu(p: Place, onPlace: (a: PlaceAction | 'move', p: Place) => void, close: () => void) {
@@ -251,6 +251,7 @@ function placeMenu(p: Place, onPlace: (a: PlaceAction | 'move', p: Place) => voi
     row.append(b);
   };
   button('Route to here', '', () => onPlace('route', p));
+  button('Send in Messages', '', () => onPlace('send', p));
   // Home is a setting, not a record: it can be moved or removed, not edited.
   if (p.row) button('Edit', 'primary', () => onPlace('edit', p));
   button(p.row ? 'Delete' : 'Remove home', 'danger', () => onPlace('delete', p));
@@ -717,11 +718,14 @@ export default function MapsPage() {
   const points = useRows('meeting_points');
   const wps = useRows('waypoints');
   const [sp] = useSearchParams();
+  const go = useNavigate();
+  /** Puts a place in a new message, in the conversation this page was opened from when there is one. */
+  const send = (p: { lat: number; lon: number }, label = '') => go(`/messages?${new URLSearchParams({ lat: p.lat.toFixed(6), lon: p.lon.toFixed(6), label, ...(sp.get('chat') ? { chat: sp.get('chat')! } : {}) })}`);
   const gps = useGps();
   const [sel, setSel] = useState<any>(null);
   const [online, setOnline] = useState(''); // the online map shown, if any
   const [progress, setProgress] = useState<number | null>(null);
-  const [picked, setPicked] = useState<{ lat: number; lon: number; pin?: boolean } | null>(null);
+  const [picked, setPicked] = useState<{ lat: number; lon: number; pin?: boolean; label?: string } | null>(null);
   const [selected, setSelected] = useState<Place | null>(null);
   const [me, setMe] = useState<any>(null);
   const [follow, setFollow] = useState(false);
@@ -741,7 +745,7 @@ export default function MapsPage() {
 
   useEffect(() => {
     const lat = Number(sp.get('lat')), lon = Number(sp.get('lon'));
-    if (sp.get('lat') && Number.isFinite(lat) && Number.isFinite(lon)) { setFocus({ lat, lon, z: Number(sp.get('z')) || 14 }); if (!sp.get('place')) setPicked({ lat, lon, pin: true }); }
+    if (sp.get('lat') && Number.isFinite(lat) && Number.isFinite(lon)) { setFocus({ lat, lon, z: Number(sp.get('z')) || 14 }); if (!sp.get('place')) setPicked({ lat, lon, pin: true, label: sp.get('label') || undefined }); }
   }, [sp]);
   // The map to open on: one covering the place being shown, else the default map (Settings), else the first tile map.
   const defaultMap = String(s.default_map ?? '');
@@ -887,6 +891,7 @@ export default function MapsPage() {
   };
   const addAt = (k: AddKind, p: { lat: number; lon: number }) => {
     if (k === 'route') { routeTo(p); return; }
+    if (k === 'send') { send(p, pin && pin.lat === p.lat && pin.lon === p.lon ? pin.label : ''); return; }
     if (k === 'home') { saveSettings({ home_lat: round(p).lat, home_lon: round(p).lon }).then(({ batch }) => { toast('Home set', { batch }); setPicked(null); }).catch(toastError); return; }
     setEdit({ c: k === 'waypoint' ? 'waypoints' : 'meeting_points', r: round(p) });
   };
@@ -900,6 +905,7 @@ export default function MapsPage() {
   };
   const onPlace = (a: PlaceAction, p: Place) => {
     if (a === 'route') { routeTo(p); return; }
+    if (a === 'send') { send(p, p.name); return; }
     if (a === 'edit') { setEdit({ c: p.collection, r: p.row }); return; }
     setSelected(null);
     if (!p.row) { setHome(null, 'Home removed from the map'); return; }
@@ -931,6 +937,8 @@ export default function MapsPage() {
         </>} />
       {progress != null && <div className="card tight" style={{ marginBottom: 16 }}><div className="small">Uploading… {Math.round(progress * 100)} %{progress >= 1 ? ' — checking the file' : ''}</div><Bar value={progress} /></div>}
 
+      {sp.get('chat') && <div className="card tight row" role="status" style={{ marginBottom: 16, gap: 8 }}><Send size={16} /><span className="grow">Tap a place or any spot on the map, then <b>Send in Messages</b>.</span><Link className="btn sm ghost" to={`/messages?chat=${encodeURIComponent(sp.get('chat')!)}`}>Cancel</Link></div>}
+
       <div className="maps-layout">
         <div className="col" style={{ gap: 16, minWidth: 0 }}>
           {!view && savingBar}
@@ -944,7 +952,7 @@ export default function MapsPage() {
         <div className="col" style={{ gap: 16, minWidth: 0 }}>
           {pt && (
             <div className="card col" style={{ gap: 8 }}>
-              <div className="row"><h3 className="grow">{selected ? <>{selected.icon} {selected.name}</> : picked?.pin ? 'Position' : 'Picked point'}</h3><button className="icon-btn" aria-label="Close" onClick={() => { setPicked(null); setSelected(null); }}><X size={16} /></button></div>
+              <div className="row"><h3 className="grow">{selected ? <>{selected.icon} {selected.name}</> : picked?.label || (picked?.pin ? 'Position' : 'Picked point')}</h3><button className="icon-btn" aria-label="Close" onClick={() => { setPicked(null); setSelected(null); }}><X size={16} /></button></div>
               <div className="small num">{pt.lat.toFixed(6)}, {pt.lon.toFixed(6)}</div>
               {ptMgrs && <div className="small num">MGRS {ptMgrs}</div>}
               {selected?.person && <div className="small muted">{personDetail(selected.person)}{selected.person.alt != null ? ` · altitude ${fmtNum(imp ? selected.person.alt * 3.28084 : selected.person.alt, 0)} ${imp ? 'ft' : 'm'}` : ''}</div>}
@@ -959,11 +967,12 @@ export default function MapsPage() {
                   {selected.collection === 'meeting_points' && selected.row.waypoint_id != null && (() => { const w = wps.find((x: any) => x.id === selected.row.waypoint_id); return w ? <button className="btn sm ghost" onClick={() => setEdit({ c: 'waypoints', r: w })}>{WP_ICON[w.kind] || '📍'} Edit waypoint</button> : null; })()}
                   {selected.collection === 'waypoints' && <button className="btn sm ghost" onClick={() => setEdit({ c: 'meeting_points', r: { name: selected.row.name, waypoint_id: selected.row.id } })} title="Make this waypoint a meeting point (they stay linked)">Make meeting point</button>}
                 </> : <>
-                  <button className="btn sm primary" onClick={() => setEdit({ c: 'waypoints', r: { lat: Number(pt.lat.toFixed(6)), lon: Number(pt.lon.toFixed(6)) } })}><Plus size={14} /> Waypoint here</button>
+                  <button className="btn sm primary" onClick={() => setEdit({ c: 'waypoints', r: { lat: Number(pt.lat.toFixed(6)), lon: Number(pt.lon.toFixed(6)), ...(picked?.label ? { name: picked.label } : {}) } })}><Plus size={14} /> Waypoint here</button>
                   <button className="btn sm" onClick={() => setEdit({ c: 'meeting_points', r: { lat: Number(pt.lat.toFixed(6)), lon: Number(pt.lon.toFixed(6)) } })}>Meeting point here</button>
                   <button className="btn sm ghost" onClick={() => setHome(pt, 'Home set')}><Home size={14} /> Set home</button>
                 </>}
                 {src && <button className="btn sm" onClick={() => routeTo(pt)}><RouteIcon size={14} /> Route to here</button>}
+                {!selected?.person && <button className="btn sm" onClick={() => send(pt, selected?.name || picked?.label)}><Send size={14} /> Send in Messages</button>}
               </div>
             </div>
           )}
