@@ -30,9 +30,20 @@ export function conversation(s: State, chat: string) {
   const radio = new Map(s.people.map((p) => [personKey(p.name), p.radio_name]));
   return withReactions(all, chat !== FAMILY, (name: string) => [radio.get(personKey(name))].filter((x) => x && x !== name) as string[]) as { messages: Message[]; reactions: Map<Message, Map<string, Reaction>> };
 }
+/** Conversations with something unread, the latest first. */
+export function unreadChats(s: State) {
+  const chats = new Map<string, { id: string; name: string; count: number; last: Message }>();
+  for (const m of s.messages) {
+    const id = chatOf(m, s);
+    if (isMine(m, s) || isReaction(m) || m.rev <= (s.read[id] || 0)) continue;
+    const c = chats.get(id);
+    chats.set(id, { id, name: id === FAMILY ? 'Family' : m.from, count: (c?.count || 0) + 1, last: !c || m.time >= c.last.time ? m : c.last });
+  }
+  return [...chats.values()].sort((a, b) => b.last.time - a.last.time);
+}
 export const fileUrl = (id: string) => `${BASE}/api/messages/files/${id}`;
 
-let loading: Promise<void> | null = null, again = false;
+let loading: Promise<void> | null = null, again = false, toldAgain = false;
 /** Gets what is new. One at a time; asked during another, it runs once more. */
 export function loadMessages(): Promise<void> {
   if (!state.name) return Promise.resolve();
@@ -49,9 +60,10 @@ export function loadMessages(): Promise<void> {
         set({ messages, people: r.people, channel: r.channel, loaded: true, error: '' });
         more = r.more;
       }
+      toldAgain = false;
     } catch (e: any) {
-      // The server does not know this device: say again whose it is, then ask once more. Not through chooseName, which waits for this very load.
-      if (e.status === 409) await register(state.name).then(() => { set({ messages: [] }); again = true; }, (x) => set({ error: x.message }));
+      // The server does not know this device (any more): say again whose it is, once, and then ask again.
+      if (e.status === 409 && !toldAgain) { toldAgain = true; await register(state.name).then(() => { again = true; }, (x) => set({ error: x.message })); }
       else set({ error: e.message });
     } finally { loading = null; }
     if (again) { again = false; await loadMessages(); }
@@ -59,13 +71,13 @@ export function loadMessages(): Promise<void> {
   return loading;
 }
 
+/** Says whose device this is. Does not load: loadMessages itself uses it, and would wait for itself. */
 async function register(name: string) {
   const r = await api(`/messages/devices/${myDevice()}`, { method: 'PUT', body: { name } });
   const other = personKey(name) !== personKey(state.name);
   set({ name: name.trim(), people: r.people, channel: r.channel, ...(other ? { messages: [], read: {}, loaded: false } : {}) });
   keep();
 }
-
 export async function chooseName(name: string) {
   await register(name);
   await loadMessages();

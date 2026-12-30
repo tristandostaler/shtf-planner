@@ -1,13 +1,25 @@
 # Changelog
 
-## 1.70.0
+## 1.72.0
 
 - **Send places in Messages.** The pin button next to the message sends a waypoint, a meeting point, where you are, coordinates, or any spot you choose on the map, with or without a text ("Join me here"). Whoever gets it can open it on the map or save it as a waypoint.
 - **From the map too.** Tap a place or any spot on **Offline maps**, then **Send in Messages**. No waypoint is needed.
 - **Emojis and reactions.** The smiley button adds emojis to a message. The one under a message reacts to it; tap your reaction again to take it back. Between two people, you react to what the other wrote.
 - Coordinates that somebody types in a message open on the map.
-- Fixed: after reloading the page, Messages could stay on "Loading…" in browsers that never shared their position.
-- Update the Android app to 1.71 on every phone. Older versions show places and reactions as codes, such as "r:65e4:00".
+- Update the Android app to 1.72 on every phone. Older versions show places and reactions as codes, such as "r:65e4:00".
+
+## 1.71.0
+
+- **Phones can take the online maps from Ready.** The street, topographic, dark and satellite maps you look at or save in a browser are now also copied to Ready. With the Android app 1.72 or later, phones take those areas from Ready instead of the internet, also when the internet is down, and can copy a whole map at once: on the app's **Offline maps**, tap the map's name, then the download button next to a map.
+- Areas you saved before are sent when that browser next opens **Offline maps**. Leave the page open a while if you saved a lot.
+- The copy takes space on Ready's disk, and stops growing when less than 500 MB is free. To delete it, use **Clear Ready’s copy** under the list on **Offline maps**. Home Assistant backups leave it out.
+
+## 1.70.0
+
+- **Unread messages on the dashboard.** A card shows who wrote and the latest message of each conversation; tap one to open it. It goes away once you have read them in that browser.
+- Fixed: after the page was reloaded, a browser could stop getting messages and showed none as unread until you chose your name again.
+- On a phone, a red dot on **More** now also stands for unread messages, not only for alerts.
+- With the Android app 1.71 or later, phones also notify of messages when the app is closed and its reminders are off.
 
 ## 1.69.0
 

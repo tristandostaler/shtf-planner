@@ -169,7 +169,9 @@ function Shell() {
   const loc = useLocation();
   const nav = useNavigate();
   const offline = useStore((s) => s.offline);
-  const alertCount = useNavCounts()['/alerts'];
+  const counts = useNavCounts();
+  // What waits on pages behind More, which has no room for numbers.
+  const waiting = [[counts['/messages'], 'unread message'], [counts['/alerts'], 'alert']].filter(([n]) => n).map(([n, what]) => `${n} ${what}${n === 1 ? '' : 's'}`).join(', ');
   useTheme();
   useEffect(() => { window.scrollTo(0, 0); }, [loc.pathname]);
   useEffect(() => {
@@ -233,7 +235,7 @@ function Shell() {
         <Link to="/supplies" className={tab('/supplies') ? 'active' : ''}><Package size={21} />Supplies</Link>
         <button className="ai-tab" onClick={() => setAiOpen(true)}><span className="bubble"><Sparkles size={18} /></span>Assistant</button>
         <Link to="/lists" className={tab('/lists') ? 'active' : ''}><ListChecks size={21} />Lists</Link>
-        <Link to="/more" className={moreActive ? 'active' : ''}><span className="tab-icon"><Menu size={21} />{alertCount > 0 && <span className="dot" role="img" aria-label={`${alertCount} ${alertCount === 1 ? 'alert' : 'alerts'}`} />}</span>More</Link>
+        <Link to="/more" className={moreActive ? 'active' : ''}><span className="tab-icon"><Menu size={21} />{waiting && <span className="dot" role="img" aria-label={waiting} />}</span>More</Link>
       </nav>
     </div>
   );
