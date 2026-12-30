@@ -83,6 +83,17 @@ function migrate() {
       data BLOB NOT NULL,
       created_at TEXT DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
     );
+    CREATE TABLE IF NOT EXISTS message_devices (
+      id TEXT PRIMARY KEY, name TEXT NOT NULL, mesh_key TEXT, mesh_name TEXT, seen_at INTEGER NOT NULL
+    );
+    CREATE TABLE IF NOT EXISTS message_files (
+      id TEXT PRIMARY KEY, name TEXT NOT NULL, mime TEXT NOT NULL, size INTEGER NOT NULL, data BLOB NOT NULL, created_at INTEGER NOT NULL
+    );
+    CREATE TABLE IF NOT EXISTS messages (
+      rev INTEGER PRIMARY KEY, uid TEXT NOT NULL, from_name TEXT NOT NULL, from_key TEXT NOT NULL, to_name TEXT, to_key TEXT,
+      time INTEGER NOT NULL, text TEXT NOT NULL DEFAULT '', file_id TEXT, file_tag TEXT, via TEXT NOT NULL DEFAULT 'hub'
+    );
+    CREATE INDEX IF NOT EXISTS messages_uid ON messages(uid);
     CREATE TABLE IF NOT EXISTS vault_files (
       id INTEGER PRIMARY KEY AUTOINCREMENT,
       document_id INTEGER,

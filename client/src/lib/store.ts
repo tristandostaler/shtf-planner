@@ -2,6 +2,7 @@ import { useSyncExternalStore } from 'react';
 import { api, uid, BASE } from './api';
 import { loadVault } from './vault';
 import { gotPeople } from './people';
+import { loadMessages } from './messages';
 
 export type Row = Record<string, any> & { id: number };
 type State = {
@@ -105,6 +106,7 @@ async function catchUp(serverRev: string) {
 async function checkForChanges() {
   if (document.hidden || catching) return;
   try { await catchUp((await api('/changes')).rev); } catch {}
+  loadMessages();
 }
 
 let es: EventSource | null = null;
@@ -130,6 +132,7 @@ export function connectLive() {
     heardAt = Date.now();
     try { gotPeople(JSON.parse(e.data)); } catch {}
   });
+  es.addEventListener('messages', () => { heardAt = Date.now(); loadMessages(); });
   es.onerror = () => set({ offline: !navigator.onLine });
   es.onopen = () => { if (state.offline) { set({ offline: false }); bootstrap().catch(() => {}); } };
 }

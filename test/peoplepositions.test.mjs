@@ -70,3 +70,15 @@ test('forgotten when sharing stops, or after a day', (t) => {
   t.mock.timers.enable({ apis: ['Date'], now: Date.now() + FORGET_S * 1000 });
   assert.deepEqual(people.list(), []);
 });
+
+test('a position heard over MeshCore moves the same person', () => {
+  people.clear();
+  people.put('mesh-0123456789abcdef', { name: 'Kim', lat: 1, lon: 1, age: 300 });
+  assert.deepEqual(people.list().map((p) => p.id), ['mesh-0123456789abcdef']);
+  people.put('phone-kim0', { name: 'kim', lat: 2, lon: 2, age: 200 });
+  assert.deepEqual(people.list().map((p) => p.id), ['phone-kim0'], 'one person, once');
+  people.put('mesh-0123456789abcdef', { name: 'Kim', lat: 3, lon: 3, age: 10 });
+  people.put('mesh-0123456789abcdef', { name: 'Kim', lat: 4, lon: 4, age: 100 });
+  assert.deepEqual(people.list().map((p) => [p.id, p.lat]), [['phone-kim0', 3]]);
+  people.clear();
+});

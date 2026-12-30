@@ -87,6 +87,14 @@ Add MBTiles or PMTiles files, or a map PDF, on **Offline maps** (menu → Plan).
 
 **To see each other on the map**, each person turns on **Share my position** under **People** on **Offline maps** and gives a name. Everyone who can open Ready then sees them, in a browser or the Android app, with a circle that shows how precise the position is. Tap a person for their coordinates or to plan a route to them. A browser shares only while Ready is open; Ready's own Android app (1.54 or later) also shares while it is closed, and is the most precise. Inside the Home Assistant app, the position shared may be the last one Home Assistant knows, which can be older and less precise. Ready keeps only the latest position of each device, and deletes it when that person stops sharing or after 24 hours without news. Positions are not in the JSON export, but a Home Assistant backup can hold the latest ones.
 
+## Messages
+
+**Messages** (menu → Plan) is for writing to the whole family or to one person, with pictures and files up to 10 MB, from a browser or Ready's Android app (1.60 or later). Choose your name once on each device, the same one on all of yours. Ready has no accounts, so anyone who can open it can pick any name and read that person's messages.
+
+**Without internet:** the Android app can also send messages, positions and small pictures through a MeshCore radio. Connect the radio in the app, under **Messages**. Every phone gets the key of the family's channel from here. When a phone with a radio reaches Ready, what the family said over the radio appears here too. What you write in a browser goes to phones that can reach Ready, not over the radio.
+
+Ready keeps the latest 5,000 messages and 300 MB of files. They are in Home Assistant backups, not in the JSON export, and the assistant does not see them.
+
 ## Field tools and radio
 
 **Field tools** (menu → Tools) has offline calculators (water treatment, units, power and solar, rationing, coordinates and MGRS, sun and moon, vehicle range), an antenna builder with directions, and reference cards (add your own with **Add card** on the Reference tab). **Comms & radio** exports your contacts (vCard for phones and address books, CSV, text, Markdown, JSON), keeps your channel plan, imports and exports CHIRP CSV files for programming radios, and holds a check-in schedule. Check the licensing rules for your country before you transmit: in the US, GMRS and amateur radio need a license.

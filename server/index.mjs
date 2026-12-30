@@ -24,6 +24,7 @@ import * as ha from './ha.mjs';
 import * as officialAlerts from './official-alerts.mjs';
 import * as alertReads from './alertreads.mjs';
 import * as people from './people.mjs';
+import * as messages from './messages.mjs';
 import { alertKey } from '../shared/alertread.mjs';
 import { exportChirp, importChirp } from './chirp.mjs';
 import { geocode } from './geocode.mjs';
@@ -57,7 +58,7 @@ const app = express();
 app.disable('x-powered-by');
 // Vault uploads are streamed (below), so their bodies must not be parsed here, even when the file is JSON.
 const jsonBody = express.json({ limit: '20mb' });
-const rawBody = (req) => (req.method === 'POST' && (req.path === '/api/vault/files' || req.path === '/api/photos' || req.path === '/api/maps' || req.path === '/api/manuals' || req.path === '/api/manuals/docs' || req.path === '/api/chats/files' || req.path === '/api/snapshot/pdf')) || (req.method === 'PUT' && /^\/api\/(maps|library)\/uploads\//.test(req.path));
+const rawBody = (req) => (req.method === 'POST' && (req.path === '/api/vault/files' || req.path === '/api/photos' || req.path === '/api/messages/files' || req.path === '/api/maps' || req.path === '/api/manuals' || req.path === '/api/manuals/docs' || req.path === '/api/chats/files' || req.path === '/api/snapshot/pdf')) || (req.method === 'PUT' && /^\/api\/(maps|library)\/uploads\//.test(req.path));
 app.use((req, res, next) => (rawBody(req) ? next() : jsonBody(req, res, next)));
 app.use((req, res, next) => {
   if (viaIngress(req) && normIp(req.socket.remoteAddress) !== INGRESS_PROXY_IP) return res.status(403).type('text').send('Forbidden');
@@ -265,6 +266,7 @@ app.post('/api/reset', wrap(() => {
     getDb().exec('DELETE FROM settings; DELETE FROM changelog; DELETE FROM chats; DELETE FROM photos;');
   });
   people.clear();
+  messages.clear();
   crud.bus.emit('change', { collections: [...COLLECTION_NAMES, 'settings'], source: 'reset' });
   return { ok: true };
 }));
@@ -626,6 +628,24 @@ app.get('/api/people', wrap((req, res) => { noStore(res); return { people: peopl
 app.put('/api/people/:id', wrap((req, res) => { noStore(res); return { people: people.put(req.params.id, req.body || {}) }; }));
 app.delete('/api/people/:id', wrap((req, res) => { noStore(res); return { people: people.remove(req.params.id) }; }));
 
+// ---------------- messages between people ----------------
+// Kept by server/messages.mjs. /api/events and /api/alerts/stream only say that there is something new; each device then asks for its own.
+app.get('/api/messages', wrap((req, res) => { noStore(res); return messages.list(req.query.device, req.query); }));
+app.post('/api/messages', wrap((req) => messages.send(req.body?.device, req.body || {})));
+app.put('/api/messages/devices/:id', wrap((req, res) => { noStore(res); return messages.register(req.params.id, req.body || {}); }));
+app.delete('/api/messages/devices/:id', wrap((req) => messages.unregister(req.params.id)));
+app.post('/api/messages/channel/renew', wrap((req, res) => { noStore(res); return messages.renewChannel(); }));
+app.post('/api/messages/files', express.raw({ type: () => true, limit: messages.MAX_FILE_BYTES }), wrap((req) => messages.addFile(req.body, req.query.name, req.headers['content-type'])));
+app.get('/api/messages/files/:id', wrap((req, res) => {
+  const f = messages.getFile(req.params.id);
+  const picture = f.mime.startsWith('image/');
+  res.setHeader('Cache-Control', 'private, max-age=31536000, immutable');
+  res.setHeader('Content-Type', picture ? f.mime : 'application/octet-stream');
+  res.setHeader('Content-Security-Policy', "sandbox; default-src 'none'");
+  res.setHeader('Content-Disposition', `${picture ? 'inline' : 'attachment'}; filename*=UTF-8''${encodeURIComponent(f.name).replace(/['()*]/g, (c) => `%${c.charCodeAt(0).toString(16)}`)}`);
+  res.send(f.data);
+}));
+
 // ---------------- live sync (SSE) ----------------
 app.get('/api/events', (req, res) => {
   res.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-cache, no-transform', Connection: 'keep-alive', 'X-Accel-Buffering': 'no' });
@@ -637,8 +657,10 @@ app.get('/api/events', (req, res) => {
   crud.bus.on('change', onChange);
   const onPeople = (list) => res.write(`event: people\ndata: ${JSON.stringify(list)}\n\n`);
   crud.bus.on('people', onPeople);
+  const onMessages = (m) => res.write(`event: messages\ndata: ${JSON.stringify(m)}\n\n`);
+  crud.bus.on('messages', onMessages);
   const ping = setInterval(alive, 25000);
-  req.on('close', () => { clearInterval(ping); crud.bus.off('change', onChange); crud.bus.off('people', onPeople); });
+  req.on('close', () => { clearInterval(ping); crud.bus.off('change', onChange); crud.bus.off('people', onPeople); crud.bus.off('messages', onMessages); });
 });
 
 /**
@@ -654,9 +676,11 @@ app.get('/api/alerts/stream', (req, res) => {
   tell();
   const onChange = (e) => { if (e.collections?.some((c) => c === 'ha' || c === 'official_alerts' || c === 'alert_reads' || c === 'settings')) tell(); };
   crud.bus.on('change', onChange);
+  const onMessages = (m) => res.write(`event: messages\ndata: ${JSON.stringify(m)}\n\n`);
+  crud.bus.on('messages', onMessages);
   // Also catches alerts that end with time.
   const ping = setInterval(() => { tell(); res.write(': alive\n\n'); }, 55000);
-  req.on('close', () => { clearInterval(ping); crud.bus.off('change', onChange); });
+  req.on('close', () => { clearInterval(ping); crud.bus.off('change', onChange); crud.bus.off('messages', onMessages); });
 });
 
 // ---------------- DeepSeek ----------------

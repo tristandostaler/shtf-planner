@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.67.0
+
+- **Messages.** Write to the whole family or to one person, and send pictures and files up to 10 MB, on the new **Messages** page (menu → Plan) in a browser or in the Android app. Choose your name once per device; use the same name on all of yours.
+- **Without internet, by MeshCore radio.** With the Android app 1.60 and a MeshCore radio, phones also send each other messages, positions and small pictures by radio. What the family says over the radio appears here too, as soon as one of those phones reaches Ready. Ready gives every phone the same key for the family's channel, so there is nothing to type.
+- People who share their position by radio show on **Offline maps** as well, unless they chose to share by radio only.
+- Ready has no accounts: anyone who can open it can pick any name and read that person's messages.
+
 ## 1.66.0
 
 - **Maps in the Library are now offline maps.** Download a map in the **Library** (search the Kiwix catalog for "maps" and your country) and it is in the list on **Offline maps**, with your places, your position and the route planner. Opening it in the Library opens it there. It works without internet and shows street and place names, in the light or dark look of the app.

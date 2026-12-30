@@ -2,9 +2,10 @@ import { lazy, Suspense, useEffect, useState, useSyncExternalStore } from 'react
 import { BrowserRouter, NavLink, Route, Routes, useLocation, useNavigate, Link } from 'react-router-dom';
 import {
   LayoutDashboard, BellRing, Users, Siren, Package, ListChecks, FileText, BatteryCharging, Banknote, Radio, CalendarCheck,
-  GraduationCap, ShoppingCart, Printer, History, Settings as SettingsIcon, Sparkles, Menu, WifiOff, Lock, Vault as VaultIcon, SlidersHorizontal, Map as MapIcon, Calculator, BookOpen, Library as LibraryIcon,
+  GraduationCap, ShoppingCart, Printer, History, Settings as SettingsIcon, Sparkles, Menu, WifiOff, Lock, Vault as VaultIcon, SlidersHorizontal, Map as MapIcon, Calculator, BookOpen, Library as LibraryIcon, MessagesSquare,
 } from 'lucide-react';
 import { resumeSharing } from './lib/people';
+import { loadMessages, unreadCount, useMessages } from './lib/messages';
 import { bootstrap, connectLive, useStore, useDashboard } from './lib/store';
 import { canRead, useLiveAlerts } from './lib/liveAlerts';
 import { api, setUnauthorizedHandler, BASE } from './lib/api';
@@ -21,6 +22,7 @@ import VaultPage from './pages/Vault';
 import Power from './pages/Power';
 import Cash from './pages/Cash';
 import Comms from './pages/Comms';
+import Messages from './pages/Messages';
 import Tasks from './pages/Tasks';
 import Skills from './pages/Skills';
 import Shopping from './pages/Shopping';
@@ -44,6 +46,7 @@ export const NAV = [
     { to: '/scenarios', label: 'Scenarios', icon: Siren },
     { to: '/household', label: 'Household', icon: Users },
     { to: '/comms', label: 'Comms & radio', icon: Radio },
+    { to: '/messages', label: 'Messages', icon: MessagesSquare },
     { to: '/maps', label: 'Offline maps', icon: MapIcon },
   ] },
   { group: 'Stock', items: [
@@ -122,8 +125,9 @@ function useTheme() {
 export function useNavCounts(): Record<string, number> {
   const dash = useDashboard();
   const { unread } = useLiveAlerts();
+  const messages = unreadCount(useMessages());
   const count = (type: string) => (dash?.alerts || []).filter((a: any) => a.type === type).length;
-  return { '/alerts': unread.filter(canRead).length, '/tasks': count('overdue'), '/supplies': count('expired') };
+  return { '/alerts': unread.filter(canRead).length, '/tasks': count('overdue'), '/supplies': count('expired'), '/messages': messages };
 }
 
 function Sidebar() {
@@ -203,6 +207,7 @@ function Shell() {
           <Route path="/power" element={<Power />} />
           <Route path="/cash" element={<Cash />} />
           <Route path="/comms" element={<Comms />} />
+          <Route path="/messages" element={<Messages />} />
           <Route path="/tasks" element={<Tasks />} />
           <Route path="/skills" element={<Skills />} />
           <Route path="/shopping" element={<Shopping />} />
@@ -261,7 +266,7 @@ export default function App() {
   const [error, setError] = useState('');
   const start = () => {
     setError('');
-    bootstrap().then(() => { connectLive(); resumeSharing(); setLocked(false); }).catch((e) => { if (e.code === 'PASSCODE') setLocked(true); else setError(e.message); });
+    bootstrap().then(() => { connectLive(); resumeSharing(); loadMessages(); setLocked(false); }).catch((e) => { if (e.code === 'PASSCODE') setLocked(true); else setError(e.message); });
   };
   useEffect(() => {
     setUnauthorizedHandler(() => setLocked(true));

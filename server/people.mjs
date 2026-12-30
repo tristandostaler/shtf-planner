@@ -3,6 +3,7 @@
 import { bus } from './crud.mjs';
 import { getSecret, setSecret } from './db.mjs';
 import { FORGET_S } from '../shared/peoplepositions.mjs';
+import { personKey } from '../shared/messages.mjs';
 
 const STORE = 'people_positions';
 const SAVE_MS = 60_000; // positions come every few seconds; the disk is written at most once a minute
@@ -45,7 +46,12 @@ export function put(id, body = {}) {
   const num = (v, ok) => (typeof v === 'number' && Number.isFinite(v) && ok(v) ? v : null);
   const age = num(body.age, (v) => v >= 0) ?? 0;
   if (age >= FORGET_S) throw bad('This position is too old');
-  const all = load(), at = Date.now() - age * 1000, old = all.get(id);
+  const all = load(), at = Date.now() - age * 1000;
+  // `mesh-…`: a phone passes on where someone else said to be over MeshCore. It is that person's device, when it is known here.
+  const same = [...all.values()].filter((p) => p.id !== id && personKey(p.name) === personKey(name)).sort((a, b) => b.at - a.at);
+  if (id.startsWith('mesh-')) id = same[0]?.id ?? id;
+  else for (const p of same) if (p.id.startsWith('mesh-')) all.delete(p.id);
+  const old = all.get(id);
   // A late answer from a slow connection does not move anyone back.
   if (old && at < old.at - 1000) return list();
   const digits = (v) => Number(v.toFixed(7)); // about 1 cm

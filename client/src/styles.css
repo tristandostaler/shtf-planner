@@ -752,3 +752,29 @@ mark { background: color-mix(in srgb, var(--accent) 35%, transparent); color: in
 .person-row { width: 100%; text-align: left; font: inherit; color: inherit; background: none; border: 0 solid var(--border); border-top-width: 1px; cursor: pointer; }
 .person-row .title, .person-row .meta { display: flex; }
 .person-dot { display: grid; place-items: center; flex: none; width: 34px; height: 34px; border-radius: 50%; color: #fff; font-size: 12px; font-weight: 700; background: #6b7280; }
+
+/* Messages between people */
+.msg-page { display: grid; grid-template-columns: minmax(220px, 320px) minmax(0, 1fr); gap: 16px; height: max(420px, calc(100dvh - 230px)); }
+.msg-chats { overflow-y: auto; }
+.msg-chats .item-row { width: 100%; text-align: left; }
+.msg-chats .item-row.on { background: var(--accent-soft); }
+.msg-chats .meta .ellipsis { max-width: 100%; }
+.msg-chat { display: flex; flex-direction: column; min-height: 0; overflow: hidden; }
+.msg-none { display: grid; place-items: center; }
+.msg-back { display: none; }
+.msg-list { flex: 1; overflow-y: auto; display: flex; flex-direction: column; gap: 8px; padding: 14px; }
+.msg { align-self: flex-start; max-width: min(82%, 560px); padding: 8px 12px; border-radius: 14px; background: var(--surface-2); overflow-wrap: anywhere; }
+.msg.mine { align-self: flex-end; background: var(--accent-soft); }
+.msg-text { white-space: pre-wrap; }
+.msg img { display: block; max-width: 100%; max-height: 340px; border-radius: 8px; }
+.msg-from { font-size: 12.5px; font-weight: 600; color: var(--text-2); }
+.msg-time { font-size: 11.5px; color: var(--muted); margin-top: 2px; }
+.msg-day { align-self: center; font-size: 12px; color: var(--muted); padding: 6px 0; }
+.msg-compose { margin: 10px; align-items: center; }
+@media (max-width: 860px) {
+  .msg-page { grid-template-columns: minmax(0, 1fr); height: max(320px, calc(100dvh - 170px - var(--safe-b))); }
+  .msg-reading > .page-head { display: none; }
+  .msg-page:not(.reading) { height: auto; }
+  .msg-page.reading .msg-chats, .msg-page:not(.reading) .msg-none { display: none; }
+  .msg-back { display: inline-grid; }
+}
