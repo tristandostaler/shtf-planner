@@ -268,7 +268,9 @@ export async function profile() {
   if (!g) return null;
   try {
     const p = safeProfile(await accountGet('/auth-api/v0/users/current', g.token));
-    if (p) setSecret('deepseek_account', JSON.stringify({ ...g, user: p }));
+    // Not when the user signed out, or in to another account, while waiting.
+    const now = readGrant();
+    if (p && now?.token === g.token) setSecret('deepseek_account', JSON.stringify({ ...now, user: p }));
     return p;
   } catch (e) {
     if (e.code === 'TOKEN_INVALID') rejectAccountToken(g.token);

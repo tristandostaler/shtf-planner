@@ -62,7 +62,9 @@ app.disable('x-powered-by');
 // Vault uploads are streamed (below), so their bodies must not be parsed here, even when the file is JSON.
 const jsonBody = express.json({ limit: '20mb' });
 const rawBody = (req) => (req.method === 'POST' && (req.path === '/api/vault/files' || req.path === '/api/photos' || req.path === '/api/messages/files' || req.path === '/api/maps' || req.path === '/api/manuals' || req.path === '/api/manuals/docs' || req.path === '/api/chats/files' || req.path === '/api/snapshot/pdf')) || (req.method === 'PUT' && /^\/api\/(maps|library)\/uploads\//.test(req.path));
-app.use((req, res, next) => (rawBody(req) ? next() : jsonBody(req, res, next)));
+// A backup holds every photo, so it can be large. Only for who is signed in.
+const backupBody = express.json({ limit: '500mb' });
+app.use((req, res, next) => (rawBody(req) ? next() : (req.method === 'POST' && req.path === '/api/import' && authed(req) ? backupBody : jsonBody)(req, res, next)));
 app.use((req, res, next) => {
   if (viaIngress(req) && normIp(req.socket.remoteAddress) !== INGRESS_PROXY_IP) return res.status(403).type('text').send('Forbidden');
   res.setHeader('X-Content-Type-Options', 'nosniff');
@@ -92,20 +94,21 @@ function sessionSecret() {
 const sessionToken = () => createHmac('sha256', sessionSecret()).update(`ok:${PASSCODE}`).digest('hex');
 function readCookie(req, name) {
   const m = (req.headers.cookie || '').split(/;\s*/).find((c) => c.startsWith(`${name}=`));
-  return m ? decodeURIComponent(m.slice(name.length + 1)) : null;
+  try { return m ? decodeURIComponent(m.slice(name.length + 1)) : null; } catch { return null; }
 }
+/** Compares secrets in constant time, whatever their length and letters. */
+const sameSecret = (a, b) => timingSafeEqual(createHash('sha256').update(a).digest(), createHash('sha256').update(b).digest());
 function authed(req) {
   if (!PASSCODE || viaIngress(req)) return true;
   const c = readCookie(req, 'ready_session');
-  const t = sessionToken();
-  return !!c && c.length === t.length && timingSafeEqual(Buffer.from(c), Buffer.from(t));
+  return !!c && sameSecret(c, sessionToken());
 }
 
 app.get('/api/health', (req, res) => res.json({ ok: true }));
 app.get('/api/session', (req, res) => res.json({ required: !!PASSCODE && !viaIngress(req), authed: authed(req) }));
 app.post('/api/session', wrap(async (req, res) => {
   const p = String(req.body?.passcode || '');
-  const ok = PASSCODE && p.length === PASSCODE.length && timingSafeEqual(Buffer.from(p), Buffer.from(PASSCODE));
+  const ok = PASSCODE && sameSecret(p, PASSCODE);
   if (!ok) { await new Promise((r) => setTimeout(r, 800)); res.status(401); return { error: 'Wrong passcode' }; }
   res.setHeader('Set-Cookie', `ready_session=${sessionToken()}; HttpOnly; SameSite=Lax; Path=/; Max-Age=${60 * 60 * 24 * 180}`);
   return { ok: true };
@@ -138,7 +141,7 @@ app.put('/api/defaults/:collection', wrap((req) => { const ctx = userCtx(req); r
 
 app.get('/api/bootstrap', wrap(() => {
   const data = {};
-  for (const n of COLLECTION_NAMES) data[n] = crud.list(n, { limit: 5000 });
+  for (const n of COLLECTION_NAMES) data[n] = crud.list(n);
   // `at` lets phones without this Hub tell whose copy is newer.
   return { settings: crud.getSettings(), data, rev: crud.planRev(), at: Date.now() };
 }));
@@ -154,7 +157,7 @@ app.get('/api/standin', wrap((req, res) => {
 app.get('/api/android-app', wrap(() => androidApp.status()));
 app.post('/api/android-app', wrap(() => { androidApp.fetchLatest(); return androidApp.status(); }));
 
-app.get('/api/c/:collection', wrap((req) => crud.list(req.params.collection, { search: req.query.search, filter: req.query.filter ? JSON.parse(req.query.filter) : {}, limit: 5000 })));
+app.get('/api/c/:collection', wrap((req) => crud.list(req.params.collection, { search: req.query.search, filter: req.query.filter ? JSON.parse(req.query.filter) : {} })));
 const userCtx = (req) => ({ source: 'user', batch: /^[\w-]{8,64}$/.test(req.get('x-batch') || '') ? req.get('x-batch') : crud.newBatch() });
 // `x-create-once`: several phones may bring the same new record, each with the same batch; only the first one creates it.
 app.post('/api/c/:collection', wrap((req) => (req.get('x-create-once') && req.get('x-batch')
@@ -214,7 +217,7 @@ app.post('/api/onboarding', wrap((req) => {
 // ---------------- backup ----------------
 app.get('/api/export', wrap((req, res) => {
   const out = { app: 'ready-shtf-planner', version: 1, exported_at: new Date().toISOString(), settings: crud.getSettings(), data: {} };
-  for (const n of COLLECTION_NAMES) out.data[n] = crud.list(n, { limit: 100000 });
+  for (const n of COLLECTION_NAMES) out.data[n] = crud.list(n);
   out.photos = photos.exportPhotos();
   res.setHeader('Content-Disposition', `attachment; filename="ready-backup-${crud.today()}.json"`);
   return out;
@@ -266,7 +269,10 @@ app.get('/api/export/:collection.csv', wrap((req, res) => {
   const name = req.params.collection;
   const rows = crud.list(name, { limit: 100000 });
   const fields = ['id', ...Object.keys(collections[name]?.fields || {})];
-  const esc = (v) => (v == null ? '' : /[",\n]/.test(String(v)) ? `"${String(v).replace(/"/g, '""')}"` : String(v));
+  const esc = (value) => {
+    const v = value == null ? '' : typeof value === 'object' ? JSON.stringify(value) : String(value);
+    return /[",\r\n]/.test(v) ? `"${v.replace(/"/g, '""')}"` : v;
+  };
   res.setHeader('Content-Type', 'text/csv; charset=utf-8');
   res.setHeader('Content-Disposition', `attachment; filename="${name}-${crud.today()}.csv"`);
   res.send([fields.join(','), ...rows.map((r) => fields.map((f) => esc(r[f])).join(','))].join('\n'));
@@ -276,7 +282,7 @@ app.post('/api/import', wrap((req) => {
   const b = req.body;
   if (b?.app !== 'ready-shtf-planner' || !b.data) throw Object.assign(new Error('Not a Ready backup file'), { status: 400 });
   const ctx = { source: 'import', batch: crud.newBatch(), silent: true, restore: true };
-  tx(() => {
+  const restore = () => tx(() => {
     for (const n of COLLECTION_NAMES) getDb().exec(`DELETE FROM ${n}`);
     getDb().exec('DELETE FROM photos');
     photos.importPhotos(b.photos);
@@ -285,9 +291,16 @@ app.post('/api/import', wrap((req) => {
     applyCustomizations();
     // parents first so children validate
     const order = [...COLLECTION_NAMES].sort((a, b2) => (collections[a].parent ? 1 : 0) - (collections[b2].parent ? 1 : 0));
-    for (const n of order) for (const r of b.data[n] || []) crud.create(n, r, ctx);
+    for (const n of order) {
+      const p = collections[n].parent;
+      const parents = p && new Set((b.data[p.collection] || []).map((r) => Number(r.id)));
+      // Items whose list (or steps whose scenario) is gone were shown nowhere: older versions could leave some behind.
+      for (const r of b.data[n] || []) if (!parents || parents.has(Number(r?.[p.field]))) crud.create(n, r, ctx);
+    }
     getDb().exec('DELETE FROM changelog');
   });
+  // When it fails, everything is as before, so the dropdown values must be too.
+  try { restore(); } catch (e) { applyCustomizations(); throw e; }
   crud.bus.emit('change', { collections: [...COLLECTION_NAMES, 'settings'], source: 'import' });
   return { ok: true };
 }));

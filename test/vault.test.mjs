@@ -154,6 +154,25 @@ test('google drive: folder is synced into the vault, only changes are downloaded
   assert.ok(calc.hasDigitalBackup(doc));
 
   assert.equal(gdrive.status().lastResult.updated, 1);
+
+  // Renamed in Drive: the content is the same, so nothing is downloaded, but the vault follows the name.
+  downloads = 0;
+  drive.f2 = { ...drive.f2, name: 'home-policy.pdf' };
+  await gdrive.syncNow();
+  assert.equal(downloads, 0);
+  const renamed = vault.listFiles(vault.requireKey(token)).find((f) => f.id === policy.id);
+  assert.deepEqual([renamed.name, renamed.path], ['home-policy.pdf', 'Emergency docs/Insurance/home-policy.pdf']);
+  drive.f2 = { ...drive.f2, name: 'policy.pdf' };
+});
+
+test('google drive: disconnected in the middle of a sync stays disconnected', async () => {
+  const running = gdrive.syncNow();
+  const { getSecret, setSecret } = await import('../server/db.mjs');
+  const config = getSecret('gdrive_config');
+  gdrive.disconnect();
+  await running.catch(() => {});
+  assert.equal(getSecret('gdrive_state'), null);
+  setSecret('gdrive_config', config); // for the tests below
 });
 
 test('google drive: several folders, each with its own status', async () => {

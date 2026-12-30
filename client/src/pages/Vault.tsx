@@ -5,7 +5,7 @@ import { useRows } from '../lib/store';
 import { PageHead, Empty, Bar, toast, toastError, confirmDialog, Modal, Switch, SearchBox, Check } from '../components/ui';
 import { usePageContext } from '../App';
 import { choiceIcon } from '../lib/choices';
-import { relDate, groupBy, PRIORITY_ORDER } from '../lib/format';
+import { dateStr, relDate, groupBy, PRIORITY_ORDER } from '../lib/format';
 import {
   useVault, loadVault, setupVault, unlockVault, lockVault, changeVaultPassword, eraseVault, listVaultFiles, linkVaultFile, deleteVaultFile,
   uploadFiles, useUploadProgress, downloadVaultFile, viewVaultFile, connectDrive, disconnectDrive, addDriveFolder, removeDriveFolder, syncDrive, fmtBytes, type VaultFile,
@@ -128,7 +128,7 @@ function DriveCard() {
     try { await disconnectDrive(); await loadVault(); } catch (e) { toastError(e); }
   };
   const toggle = async (enabled: boolean) => { try { await connectDrive({ enabled }); await loadVault(); } catch (e) { toastError(e); } };
-  const when = (iso: string) => `${relDate(iso.slice(0, 10))} ${new Date(iso).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`;
+  const when = (iso: string) => `${relDate(dateStr(new Date(iso)))} ${new Date(iso).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`;
 
   const account = (
     <div className="col" style={{ gap: 12 }}>
@@ -301,7 +301,7 @@ function FileList({ docFilter, driveOnly }: { docFilter: number | null; driveOnl
               {f.path && f.path !== f.name && <span>{f.path}</span>}
               {f.from_drive ? <span><Cloud size={12} style={{ verticalAlign: -1 }} /> Google Drive</span> : <span>Uploaded</span>}
               {f.drive_missing && <span className="badge yellow">No longer in Drive</span>}
-              <span>{relDate(f.updated_at.slice(0, 10))}</span>
+              <span>{relDate(dateStr(new Date(f.updated_at)))}</span>
             </div>
           </div>
           <button className="btn sm" style={{ maxWidth: 240 }} onClick={() => setPicking(f)} title="Choose the checklist documents this file backs up">
@@ -416,7 +416,7 @@ export default function VaultPage() {
               <div className="k"><Link2 size={14} /> Documents backed up</div><div className="v">{linkedDocs}<small>/ {docs.length}</small></div><Bar thin value={docs.length ? linkedDocs / docs.length : 0} cls={docs.length && linkedDocs === docs.length ? 'green' : ''} />
               <div className="tiny muted">{unlinked ? 'Showing documents without a file · tap to clear' : linkedDocs < docs.length ? 'Tap to see what is missing' : 'All backed up'}</div>
             </button>
-            <button className={`card stat link ${driveOnly ? 'on' : ''}`} style={{ textAlign: 'left' }} aria-pressed={driveOnly} onClick={() => toggle('drive')}><div className="k"><Cloud size={14} /> From Google Drive</div><div className="v">{v.driveFiles}</div><div className="tiny muted">{v.drive?.connected ? `${v.drive.folders.length} folder${v.drive.folders.length === 1 ? '' : 's'}${v.drive.lastSuccessAt ? ` · synced ${relDate(v.drive.lastSuccessAt.slice(0, 10))}` : ''}` : 'Not connected'}{driveOnly ? ' · tap to clear' : ''}</div></button>
+            <button className={`card stat link ${driveOnly ? 'on' : ''}`} style={{ textAlign: 'left' }} aria-pressed={driveOnly} onClick={() => toggle('drive')}><div className="k"><Cloud size={14} /> From Google Drive</div><div className="v">{v.driveFiles}</div><div className="tiny muted">{v.drive?.connected ? `${v.drive.folders.length} folder${v.drive.folders.length === 1 ? '' : 's'}${v.drive.lastSuccessAt ? ` · synced ${relDate(dateStr(new Date(v.drive.lastSuccessAt)))}` : ''}` : 'Not connected'}{driveOnly ? ' · tap to clear' : ''}</div></button>
           </div>
 
           {filterDoc && (

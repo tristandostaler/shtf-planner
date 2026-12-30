@@ -2,7 +2,7 @@
 import { useEffect, useState } from 'react';
 import { NotebookPen, Check } from 'lucide-react';
 import { Link } from 'react-router-dom';
-import { fmtNum } from '../lib/format';
+import { fmtNum, parseNum } from '../lib/format';
 import { useRows, useSettings, createRow } from '../lib/store';
 import { toast, toastError } from './ui';
 import { RecordForm } from './RecordForm';
@@ -42,6 +42,7 @@ export function CrisisLog({ scenarioId, limit, title = 'Crisis log' }: { scenari
   const [place, setPlace] = useState('');
   const [channel, setChannel] = useState('');
   const [amount, setAmount] = useState('');
+  const [busy, setBusy] = useState(false);
   const [edit, setEdit] = useState<any>(null);
   const [now, setNow] = useState(() => new Date());
   useEffect(() => { const t = setInterval(() => setNow(new Date()), 30000); return () => clearInterval(t); }, []);
@@ -55,11 +56,17 @@ export function CrisisLog({ scenarioId, limit, title = 'Crisis log' }: { scenari
     try {
       const { batch } = await createRow('crisis_log', { scenario_id: scenarioId ?? null, ...data });
       toast('Logged', { batch });
-    } catch (e) { toastError(e); }
+      return true;
+    } catch (e) { toastError(e); return false; }
   };
   const submit = async () => {
-    if (!text.trim()) return;
-    await add({ kind, text: text.trim(), who: who.trim() || null, place: place.trim() || null, channel: channel.trim() || null, amount: RECOVERY_KINDS.includes(kind) && amount.trim() ? Number(amount.replace(',', '.')) || null : null });
+    if (!text.trim() || busy) return;
+    const cost = RECOVERY_KINDS.includes(kind) ? parseNum(amount, { money: true }) : null;
+    if (Number.isNaN(cost)) return toastError(new Error(`“${amount}” is not an amount. Write it like 1200.50`));
+    setBusy(true);
+    const ok = await add({ kind, text: text.trim(), who: who.trim() || null, place: place.trim() || null, channel: channel.trim() || null, amount: cost });
+    setBusy(false);
+    if (!ok) return; // what was typed stays, to try again
     setText(''); setWho(''); setPlace(''); setAmount('');
   };
   const checkIn = (name: string) => add({ kind: 'checkin', who: name, text: `${name} checked in`, channel: nx?.c.channel || null });
@@ -90,7 +97,7 @@ export function CrisisLog({ scenarioId, limit, title = 'Crisis log' }: { scenari
         {(kind === 'radio' || kind === 'checkin') && <SuggestInput className="input sm" options={channels.map((x: any) => ({ value: x.name }))} value={channel} onValue={setChannel} placeholder="channel" style={{ width: 110 }} aria-label="Channel" />}
         {RECOVERY_KINDS.includes(kind) && <input className="input sm" inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value)} placeholder={`amount (${s.currency})`} style={{ width: 120 }} aria-label="Amount" />}
         <span className="grow" />
-        <button className="btn sm primary" disabled={!text.trim()} onClick={submit}>Log it</button>
+        <button className="btn sm primary" disabled={!text.trim() || busy} onClick={submit}>Log it</button>
       </div>
 
       {shown.length === 0 ? <p className="small muted">Nothing logged yet. Note times, decisions and who checked in: it helps you keep track, and it's useful for insurance claims later.</p> : (

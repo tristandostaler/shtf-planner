@@ -232,12 +232,16 @@ async function runSync() {
   const started = new Date().toISOString();
   const result = { added: 0, updated: 0, unchanged: 0, skipped: [], missing: 0, failed: [] };
   const folderState = { ...(state().folders || {}) };
+  // The folders may change, or Drive be disconnected, while this runs.
+  const synced = (id) => !!config()?.folders.some((f) => f.id === id);
+  const save = (s) => { if (config()) saveState({ ...s, folders: Object.fromEntries(Object.entries(folderState).filter(([id]) => synced(id))) }); };
   try {
     const db = getDb();
     const known = new Map(db.prepare('SELECT drive_id, drive_version FROM vault_files WHERE drive_id IS NOT NULL').all().map((r) => [r.drive_id, r.drive_version]));
     const done = new Set(); // a file shared into two synced folders is copied once
     const renamed = {};
     for (const folder of cfg.folders) {
+      if (!synced(folder.id)) continue;
       let listing;
       try {
         // Listing an unshared folder returns nothing rather than an error, so check access first.
@@ -251,23 +255,25 @@ async function runSync() {
         continue;
       }
       for (const f of listing.files) {
+        if (!synced(folder.id)) break;
         if (done.has(f.id)) continue;
         done.add(f.id);
         const path = `${renamed[folder.id] || folder.name}/${f.path}`;
         const exp = EXPORTS[f.mimeType];
         if (f.mimeType.startsWith('application/vnd.google-apps.') && !exp) { result.skipped.push({ name: path, reason: 'not a file that can be downloaded' }); continue; }
         if (Number(f.size) > vault.MAX_FILE_BYTES) { result.skipped.push({ name: path, reason: limitText() }); continue; }
+        const name = exp && !f.name.toLowerCase().endsWith(exp[1]) ? `${f.name}${exp[1]}` : f.name;
+        const about = { name, mime: exp?.[0] || f.mimeType, path: exp ? `${path}${exp[1]}` : path, driveFolder: folder.id };
         const version = f.md5Checksum || f.modifiedTime || '';
         if (known.has(f.id) && known.get(f.id) === version) {
-          db.prepare('UPDATE vault_files SET drive_missing = 0, drive_folder = ? WHERE drive_id = ?').run(folder.id, f.id);
+          vault.describeDriveFile(f.id, about);
           result.unchanged++;
           continue;
         }
-        const name = exp && !f.name.toLowerCase().endsWith(exp[1]) ? `${f.name}${exp[1]}` : f.name;
         let writer;
         try {
           vault.checkSpace(Number(f.size) || 0);
-          writer = vault.createWriter({ name, mime: exp?.[0] || f.mimeType, source: 'gdrive', driveId: f.id, driveVersion: version, driveFolder: folder.id, path: exp ? `${path}${exp[1]}` : path });
+          writer = vault.createWriter({ ...about, source: 'gdrive', driveId: f.id, driveVersion: version });
           await download(cfg, f, exp?.[0], writer);
           writer.finish({ quiet: true });
         } catch (e) {
@@ -276,6 +282,10 @@ async function runSync() {
           continue;
         }
         if (known.has(f.id)) result.updated++; else result.added++;
+      }
+      if (!synced(folder.id)) {
+        db.prepare('UPDATE vault_files SET drive_missing = 1 WHERE drive_folder = ?').run(folder.id);
+        continue;
       }
       // Only a complete listing can tell what was removed from this folder.
       if (listing.complete) {
@@ -293,11 +303,11 @@ async function runSync() {
     result.skipped = result.skipped.slice(0, 50);
     const allFailed = result.failed.length === cfg.folders.length;
     const error = result.failed.length ? `${result.failed.length} of ${cfg.folders.length} folder${cfg.folders.length === 1 ? '' : 's'} could not be read` : null;
-    saveState({ last_sync_at: started, ...(allFailed ? {} : { last_success_at: new Date().toISOString() }), last_result: result, last_error: error, folders: folderState });
+    save({ last_sync_at: started, ...(allFailed ? {} : { last_success_at: new Date().toISOString() }), last_result: result, last_error: error });
     if (allFailed) throw Object.assign(err(result.failed[0].reason, 502), { stateSaved: true });
     return result;
   } catch (e) {
-    if (!e.stateSaved) saveState({ last_sync_at: started, last_error: e.message, folders: folderState });
+    if (!e.stateSaved) save({ last_sync_at: started, last_error: e.message });
     throw e;
   } finally {
     vault.notifyChange();

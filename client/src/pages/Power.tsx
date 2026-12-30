@@ -1,12 +1,13 @@
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { Plus, BatteryCharging, Sparkles, Fuel, Zap } from 'lucide-react';
-import { useRows, useSettings, createRow, updateRow, refresh, useDashboard } from '../lib/store';
+import { getState, useRows, useSettings, createRow, updateRow, refresh, useDashboard } from '../lib/store';
 import { api, uid } from '../lib/api';
 import { PageHead, Empty, Bar, toast, toastError } from '../components/ui';
 import { RecordForm } from '../components/RecordForm';
 import { SettingField } from './Household';
 import { fmtNum, fmtVolume, scoreBar } from '../lib/format';
+import { countsAs } from '../lib/choices';
 import { askAssistant, usePageContext } from '../App';
 import PowerStations from './PowerStations';
 import GeneratorSection from './Generator';
@@ -36,21 +37,23 @@ export default function Power() {
     return () => clearTimeout(t);
   }, [extraSolar, needs]);
 
+  // The household may have renamed the category.
+  const batteryCategory = () => (getState().meta?.choices?.inventory_category?.values || []).find((c: string) => countsAs(c) === 'batteries') || 'Batteries';
   const addStock = async (type: string, qty: number) => {
     try {
       const batch = uid();
-      const existing = inventory.find((i: any) => i.category === 'Batteries' && i.battery_type === type);
+      const existing = inventory.find((i: any) => countsAs(i.category) === 'batteries' && i.battery_type === type);
       if (existing) await updateRow('inventory', existing.id, { qty: (existing.qty || 0) + qty }, batch);
-      else await createRow('inventory', { name: `${type} batteries`, category: 'Batteries', battery_type: type, qty, unit: 'pcs' }, batch);
+      else await createRow('inventory', { name: `${type} batteries`, category: batteryCategory(), battery_type: type, qty, unit: 'pcs' }, batch);
       toast(`Recorded ${qty} × ${type} in stock`, { batch });
     } catch (e) { toastError(e); }
   };
   const setTarget = async (type: string, need: number) => {
     try {
       const batch = uid();
-      const existing = inventory.find((i: any) => i.category === 'Batteries' && i.battery_type === type);
+      const existing = inventory.find((i: any) => countsAs(i.category) === 'batteries' && i.battery_type === type);
       if (existing) await updateRow('inventory', existing.id, { target_qty: need }, batch);
-      else await createRow('inventory', { name: `${type} batteries`, category: 'Batteries', battery_type: type, qty: 0, target_qty: need, unit: 'pcs' }, batch);
+      else await createRow('inventory', { name: `${type} batteries`, category: batteryCategory(), battery_type: type, qty: 0, target_qty: need, unit: 'pcs' }, batch);
       toast(`Target for ${type} set to ${need}`, { batch });
     } catch (e) { toastError(e); }
   };

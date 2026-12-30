@@ -246,7 +246,7 @@
     const btn = gps((g) => { here = g; run(); }, '📍 Here');
     const t = (iso) => (iso ? new Date(iso).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : '—');
     const [box, run] = live(() => {
-      const date = dateIn.value || new Date().toISOString().slice(0, 10);
+      const date = dateIn.value || `${today.getFullYear()}-${pad(today.getMonth() + 1)}-${pad(today.getDate())}`;
       where.textContent = here ? `${here.lat.toFixed(3)}, ${here.lon.toFixed(3)}` : 'No location: use “Here”.';
       const moon = C.moonPhase({ date });
       const s = here ? safe(() => C.sunTimes({ ...here, date })).v : null;

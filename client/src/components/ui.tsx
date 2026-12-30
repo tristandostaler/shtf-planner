@@ -2,6 +2,7 @@ import { CSSProperties, ReactNode, useEffect, useLayoutEffect, useRef, useState,
 import { Check as CheckIcon, Minus, Plus, X, Search } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { undo } from '../lib/store';
+import { parseNum } from '../lib/format';
 
 // ---------- toasts ----------
 type Toast = { id: number; text: string; kind?: 'error' | 'ok'; batch?: string };
@@ -138,7 +139,7 @@ export function Stepper({ value, onChange, step = 1 }: { value: number; onChange
   return (
     <div className="stepper" onClick={(e) => e.stopPropagation()}>
       <button type="button" aria-label="Decrease" onClick={() => commit((value || 0) - step)}><Minus size={14} /></button>
-      <input inputMode="decimal" value={txt} onChange={(e) => setTxt(e.target.value)} onBlur={() => commit(Number(txt) || 0)}
+      <input inputMode="decimal" value={txt} onChange={(e) => setTxt(e.target.value)} onBlur={() => { const n = parseNum(txt) ?? 0; if (Number.isNaN(n)) setTxt(String(value ?? 0)); else commit(n); }}
         onKeyDown={(e) => e.key === 'Enter' && (e.target as HTMLInputElement).blur()} aria-label="Quantity" />
       <button type="button" aria-label="Increase" onClick={() => commit((value || 0) + step)}><Plus size={14} /></button>
     </div>

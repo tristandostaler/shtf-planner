@@ -10,6 +10,17 @@ import { sniffImage } from '../photos.mjs';
 
 const MAX_STEPS = 16;
 const HISTORY_LIMIT = 60;
+/** Longest tool result the model gets. Tools that return text page by page limit it themselves; escaping makes it longer. */
+const MAX_RESULT = 14000;
+const MAX_READ_RESULT = 26000;
+const READ_TOOLS = new Set(['read_attached_document', 'read_manual', 'read_equipment_document', 'read_library']);
+
+/** A tool result as saved for the model. A cut one says so, or the model would take it for complete. */
+export function resultText(name, out) {
+  const s = JSON.stringify(out);
+  const max = READ_TOOLS.has(name) ? MAX_READ_RESULT : MAX_RESULT;
+  return s.length <= max ? s : `${s.slice(0, max)}…[cut here: ${s.length - max} more characters. Ask for less at once to see the rest]`;
+}
 const MAX_INSTRUCTIONS = 8000; // same limit as the text box on the Settings page and in the Android app
 
 /** The household's own instructions, placed after the built-in rules, which keep priority. */
@@ -108,10 +119,13 @@ function userContent(m, withImages) {
 }
 
 export function loadHistory(chatId) {
-  const rows = getDb().prepare('SELECT * FROM chat_messages WHERE chat_id = ? ORDER BY id DESC LIMIT ?').all(chatId, HISTORY_LIMIT).reverse();
+  // Always from the last question on, however many tool calls its answer has taken so far.
+  const rows = getDb().prepare(`SELECT * FROM chat_messages WHERE chat_id = ?1 AND id >= min(
+      (SELECT min(id) FROM (SELECT id FROM chat_messages WHERE chat_id = ?1 ORDER BY id DESC LIMIT ?2)),
+      coalesce((SELECT max(id) FROM chat_messages WHERE chat_id = ?1 AND role = 'user'), 9e15)) ORDER BY id`).all(chatId, HISTORY_LIMIT);
   while (rows.length && rows[0].role !== 'user') rows.shift();
   const lastUser = rows.findLast((m) => m.role === 'user')?.id;
-  return rows.map((m) => {
+  return answerCalls(rows.map((m) => {
     if (m.role === 'assistant') {
       const toolCalls = m.tool_calls ? JSON.parse(m.tool_calls) : null;
       return {
@@ -123,7 +137,22 @@ export function loadHistory(chatId) {
     }
     if (m.role === 'tool') return { role: 'tool', tool_call_id: m.tool_call_id, content: m.content };
     return { role: 'user', content: userContent(m, m.id === lastUser) };
-  });
+  }));
+}
+
+/** Tool calls without a result (the server stopped in the middle) get one: a model refuses a history with open calls. */
+function answerCalls(messages) {
+  const answered = new Set(messages.filter((m) => m.role === 'tool').map((m) => m.tool_call_id));
+  const out = [];
+  let open = [];
+  const close = () => { out.push(...open); open = []; };
+  for (const m of messages) {
+    if (m.role !== 'tool') close();
+    out.push(m);
+    if (m.tool_calls) open = m.tool_calls.filter((c) => !answered.has(c.id)).map((c) => ({ role: 'tool', tool_call_id: c.id, content: '{"error":"Interrupted before it finished. Check whether it was done."}' }));
+  }
+  close();
+  return out;
 }
 
 function save(chatId, msg) {
@@ -284,7 +313,7 @@ export async function runTurn({ chatId, text, images = [], documents = [], pageC
           out = { error: e.message };
         }
       }
-      const content = JSON.stringify(out).slice(0, 14000);
+      const content = resultText(call.function.name, out);
       save(chatId, { role: 'tool', tool_call_id: call.id, content, meta: { name: call.function.name, label: toolLabel(call.function.name, args), error: out?.error || null, summary } });
       emit('tool', { id: call.id, name: call.function.name, label: toolLabel(call.function.name, args), status: out?.error ? 'error' : 'done', error: out?.error || null, summary });
     }

@@ -4,6 +4,7 @@ import { useSettings, saveSettings, bootstrap, useHa, useRows, loadHa, useMaps }
 import { useGps } from './Tools';
 import * as C from '../../../shared/calculators.mjs';
 import { api } from '../lib/api';
+import { parseNum } from '../lib/format';
 import { PageHead, Seg, Switch, toast, toastError, confirmDialog } from '../components/ui';
 import { usePageContext } from '../App';
 import { Link } from 'react-router-dom';
@@ -468,7 +469,7 @@ export default function SettingsPage() {
             <a className="btn ghost" href="api/export/documents.csv">Documents CSV</a>
           </div>
           <div className="row wrap" style={{ borderTop: '1px solid var(--border)', paddingTop: 14 }}>
-            <button className="btn ghost" onClick={() => saveSettings({ onboarded: false })}><RotateCcw size={16} /> Re-run setup wizard</button>
+            <button className="btn ghost" onClick={() => saveSettings({ onboarded: false }).catch(toastError)}><RotateCcw size={16} /> Re-run setup wizard</button>
             <span className="spacer" />
             <button className="btn danger" onClick={reset}><Trash2 size={16} /> Erase all data</button>
           </div>
@@ -484,7 +485,13 @@ export default function SettingsPage() {
 
 // ---------------------------------------------------------------- home location
 
-const numOrNull = (v: string) => (v.trim() === '' || !Number.isFinite(Number(v)) ? null : Number(v));
+/** A number field that keeps what is typed ("-", "4,") until it is a number; leaving it shows the value that counts. */
+function NumText({ value, onNum, ...rest }: { value: number | null | undefined; onNum: (v: number | null) => void } & Omit<React.InputHTMLAttributes<HTMLInputElement>, 'value'>) {
+  const [txt, setTxt] = useState(String(value ?? ''));
+  useEffect(() => { setTxt((t) => (Object.is(parseNum(t), value ?? null) ? t : String(value ?? ''))); }, [value]);
+  return <input {...rest} className="input" inputMode="text" value={txt} onBlur={() => setTxt(String(value ?? ''))}
+    onChange={(e) => { setTxt(e.target.value); const n = parseNum(e.target.value); if (!Number.isNaN(n)) onNum(n); }} />;
+}
 
 function HomeLocationCard() {
   const s = useSettings();
@@ -497,7 +504,8 @@ function HomeLocationCard() {
     try { const { batch } = await saveSettings(patch); toast(`${label} saved`, { batch }); } catch (e) { toastError(e); }
   };
   const commitLL = () => {
-    const a = numOrNull(String(lat)), b = numOrNull(String(lon));
+    const a = parseNum(lat), b = parseNum(lon);
+    if (Number.isNaN(a) || Number.isNaN(b)) return toastError(new Error('Write the latitude and longitude as numbers, like 45.5017 and -73.5673'));
     if ((a != null && Math.abs(a) > 90) || (b != null && Math.abs(b) > 180)) return toastError(new Error('Latitude is −90 to 90 and longitude −180 to 180'));
     if (a === (s.home_lat ?? null) && b === (s.home_lon ?? null)) return;
     save({ home_lat: a, home_lon: b }, 'Home location');
@@ -513,7 +521,7 @@ function HomeLocationCard() {
         <div className="field"><label htmlFor="s-home-lon">Longitude</label><input id="s-home-lon" className="input" inputMode="decimal" value={lon} placeholder="-73.56730" onChange={(e) => setLon(e.target.value)} onBlur={commitLL} onKeyDown={(e) => e.key === 'Enter' && (e.target as HTMLInputElement).blur()} /><span className="hint">West and south are negative.</span></div>
         <div className="field"><label htmlFor="s-decl">Magnetic declination</label>
           <div className="row" style={{ gap: 6 }}><input id="s-decl" className="input" inputMode="decimal" value={dec} placeholder="-14.2" onChange={(e) => setDec(e.target.value)}
-            onBlur={() => { const d = numOrNull(String(dec)); if (d != null && Math.abs(d) > 90) return toastError(new Error('Declination is between −90° and 90°')); if (d !== (s.magnetic_declination ?? null)) save({ magnetic_declination: d }, 'Declination'); }}
+            onBlur={() => { const d = parseNum(dec); if (Number.isNaN(d)) return toastError(new Error('Write the declination as a number, like -14.2')); if (d != null && Math.abs(d) > 90) return toastError(new Error('Declination is between −90° and 90°')); if (d !== (s.magnetic_declination ?? null)) save({ magnetic_declination: d }, 'Declination'); }}
             onKeyDown={(e) => e.key === 'Enter' && (e.target as HTMLInputElement).blur()} /><span className="muted small">°</span></div>
           <span className="hint">East positive, west negative. It is printed on topographic maps, or look it up at ngdc.noaa.gov/geomag.</span></div>
       </div>
@@ -630,11 +638,11 @@ function HomeAssistantCard() {
               <div className="row wrap" style={{ gap: 8, alignItems: 'flex-end' }}>
                 {l.kind === 'station_charge' && <div className="field"><label>Power station</label><select className="select" value={l.station_id ?? ''} onChange={(ev) => upd(i, { station_id: Number(ev.target.value) || null })}><option value="">Choose…</option>{stations.map((x: any) => <option key={x.id} value={x.id}>{x.name}</option>)}</select></div>}
                 {['temperature', 'level', 'other'].includes(l.kind) && <>
-                  <div className="field"><label>Alert below</label><input className="input" inputMode="decimal" value={l.min ?? ''} onChange={(ev) => upd(i, { min: numOrNull(ev.target.value) })} style={{ width: 100 }} /></div>
-                  <div className="field"><label>Alert above</label><input className="input" inputMode="decimal" value={l.max ?? ''} onChange={(ev) => upd(i, { max: numOrNull(ev.target.value) })} style={{ width: 100 }} placeholder={l.kind === 'temperature' ? 'e.g. -12' : ''} /></div>
+                  <div className="field"><label>Alert below</label><NumText value={l.min} onNum={(min) => upd(i, { min })} style={{ width: 100 }} /></div>
+                  <div className="field"><label>Alert above</label><NumText value={l.max} onNum={(max) => upd(i, { max })} style={{ width: 100 }} placeholder={l.kind === 'temperature' ? 'e.g. -12' : ''} /></div>
                 </>}
                 {l.kind === 'alarm' && <div className="field"><label>Alarm states</label><input className="input" value={l.alarm_states ?? 'on'} onChange={(ev) => upd(i, { alarm_states: ev.target.value })} style={{ width: 160 }} /></div>}
-                {l.kind === 'pressure' && <div className="field"><label>Alert when it falls by</label><div className="row" style={{ gap: 6 }}><input className="input" inputMode="decimal" value={l.drop ?? 4} onChange={(ev) => upd(i, { drop: numOrNull(ev.target.value) ?? undefined })} style={{ width: 70 }} /><span className="small muted">hPa in 3 h</span></div></div>}
+                {l.kind === 'pressure' && <div className="field"><label>Alert when it falls by</label><div className="row" style={{ gap: 6 }}><NumText value={l.drop ?? 4} onNum={(drop) => { if (drop != null) upd(i, { drop }); }} style={{ width: 70 }} /><span className="small muted">hPa in 3 h</span></div></div>}
                 {l.kind === 'grid' && <>
                   <div className="field"><label>Outage states</label><input className="input" value={l.outage_states ?? 'off, unavailable'} onChange={(ev) => upd(i, { outage_states: ev.target.value })} style={{ width: 160 }} /></div>
                   <div className="field"><label>Turn on crisis mode</label><select className="select" value={l.scenario_id ?? ''} onChange={(ev) => upd(i, { scenario_id: Number(ev.target.value) || null })}><option value="">No, alert only</option>{scenarios.map((x: any) => <option key={x.id} value={x.id}>{x.icon} {x.name}</option>)}</select></div>

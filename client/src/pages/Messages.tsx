@@ -248,7 +248,7 @@ function Chat({ id, name, place, setPlace, onBack }: { id: string; name: string;
   const run = async (what: () => Promise<void>) => { setBusy(true); try { await what(); } catch (e) { toastError(e); } finally { setBusy(false); } };
   const say = () => {
     const t = [text.trim(), place && placeText(place)].filter(Boolean).join('\n');
-    if (t && !busy) run(async () => { await sendMessage(to, { text: t }); setText(''); setPlace(null); setPanel(null); });
+    if (t && !busy) run(async () => { await sendMessage(to, { text: t }); setText((now) => (now === text ? '' : now)); setPlace(null); setPanel(null); });
   };
   const insert = (e: string) => {
     const f = field.current, a = f?.selectionStart ?? text.length, b = f?.selectionEnd ?? a;

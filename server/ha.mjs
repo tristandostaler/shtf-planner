@@ -52,11 +52,12 @@ async function call(path, conn = connection(), { timeout = 10000 } = {}) {
   try {
     res = await fetch(`${conn.base}${path}`, { headers: { authorization: `Bearer ${conn.token}`, 'content-type': 'application/json' }, signal: AbortSignal.timeout(timeout), redirect: 'error' });
   } catch (e) {
-    throw err(`Cannot reach Home Assistant: ${e.cause?.code || e.message}`, 502);
+    throw Object.assign(err(`Cannot reach Home Assistant: ${e.cause?.code || e.message}`, 502), { down: true });
   }
-  if (res.status === 401 || res.status === 403) throw err('Home Assistant refused the access token', 502);
+  if (res.status === 401 || res.status === 403) throw Object.assign(err('Home Assistant refused the access token', 502), { down: true });
   if (res.status === 404) return null;
-  if (!res.ok) throw err(`Home Assistant answered ${res.status}`, 502);
+  // 502 to 504 come from the proxy in front of a Home Assistant that is not running.
+  if (!res.ok) throw Object.assign(err(`Home Assistant answered ${res.status}`, 502), { down: res.status >= 502 && res.status <= 504 });
   return res.json();
 }
 
@@ -174,7 +175,12 @@ export async function poll({ fastOnly = false } = {}) {
     try {
       for (const l of fastOnly ? ls.filter(isFast) : ls) {
         let e;
-        try { e = cache[l.entity_id] ?? (cache[l.entity_id] = await call(`/states/${encodeURIComponent(l.entity_id)}`, conn)); } catch (x) { next[l.id] = { ok: false, error: x.message, at: new Date().toISOString() }; throw x; }
+        try { e = cache[l.entity_id] ?? (cache[l.entity_id] = await call(`/states/${encodeURIComponent(l.entity_id)}`, conn)); } catch (x) {
+          // One sensor that fails says nothing about the others, nor does it end its own alarm.
+          next[l.id] = l.kind === 'alarm' && readings[l.id]?.ok ? readings[l.id] : { ok: false, error: x.message, at: new Date().toISOString() };
+          if (x.down) throw x;
+          continue;
+        }
         if (!e) { next[l.id] = { ok: false, error: 'Entity not found', at: new Date().toISOString() }; continue; }
         if (l.kind === 'pressure') await warmPressure(l, conn, e.attributes?.unit_of_measurement);
         const state = String(e.state);

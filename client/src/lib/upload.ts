@@ -23,19 +23,21 @@ function putPiece(path: string, id: string, offset: number, blob: Blob, onProgre
  */
 export async function uploadInPieces(path: string, file: File, onProgress: (p: number) => void) {
   const { id } = await api(path, { method: 'POST', body: { name: file.name, size: file.size } });
-  let chunk = 8 * 1024 * 1024, offset = 0, failures = 0;
+  let chunk = 8 * 1024 * 1024, offset = 0, failures = 0, lost = false;
   try {
     while (offset < file.size) {
+      // After a dropped piece, ask first what arrived. When that fails too, it is one more failure.
       const piece = file.slice(offset, Math.min(file.size, offset + chunk));
       try {
+        if (lost) { offset = (await api(`${path}/${id}`)).received; lost = false; continue; }
         const r = await putPiece(path, id, offset, piece, (n) => onProgress((offset + n) / file.size));
         offset = r.received; failures = 0;
       } catch (e: any) {
         if (e.status === 413 && chunk > 256 * 1024) { chunk = Math.floor(chunk / 4); continue; }
         if (e.status && e.status !== 409 && e.status < 500) throw e;
         if (++failures > 5) throw e;
+        lost = true;
         await new Promise((r) => setTimeout(r, 1000 * failures));
-        offset = (await api(`${path}/${id}`)).received;
       }
     }
     onProgress(1);

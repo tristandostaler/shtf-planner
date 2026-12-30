@@ -179,7 +179,7 @@ export const WEB_TOOL_DEFS = [
 
 export const toolDefs = ({ web = true } = {}) => (web ? [...TOOL_DEFS, ...WEB_TOOL_DEFS] : TOOL_DEFS);
 
-const DOC_PIECE = 30000;
+const DOC_PIECE = 12000;
 
 /** Compact schema description for the system prompt. */
 export function schemaSummary() {
@@ -266,7 +266,7 @@ export function runTool(name, args, ctx) {
       const off = Math.max(0, Number(args.offset) || 0);
       const piece = d.text.slice(off, off + DOC_PIECE);
       const end = off + piece.length;
-      return { result: { id: d.id, name: d.name, offset: off, total_chars: d.text.length, text: piece, ...(end < d.text.length ? { next_offset: end } : {}) } };
+      return { result: { id: d.id, name: d.name, offset: off, total_chars: d.text.length, ...(end < d.text.length ? { next_offset: end } : {}), text: piece } };
     }
     case 'get_overview':
       return { result: compactOverview() };

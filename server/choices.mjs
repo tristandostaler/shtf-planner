@@ -174,6 +174,10 @@ export function editChoices(name, op, ctx = { source: 'user', batch: crud.newBat
           applyCustomizations();
           moved = moveRows(name, v, to, ctx);
           save();
+          // New records that start with it follow too.
+          const defaults = { ...(crud.getSettings().field_defaults || {}) };
+          const mine = g.fields.map(([c, f]) => `${c}.${f}`).filter((k) => defaults[k] === v);
+          if (mine.length) { for (const k of mine) defaults[k] = to; crud.setSettings({ field_defaults: defaults }, ctx); applyCustomizations(); }
           break;
         }
         case 'remove': {

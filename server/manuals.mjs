@@ -11,7 +11,7 @@
 // while a manual uses them or the activity log mentions them (so undo can bring a deleted manual back); pruneFiles()
 // removes the rest.
 import { createHash, randomBytes } from 'node:crypto';
-import { createWriteStream, existsSync, mkdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { createWriteStream, existsSync, mkdirSync, readFileSync, renameSync, rmSync, statfsSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { Worker } from 'node:worker_threads';
 import { getDb, tx, DATA_DIR } from './db.mjs';
@@ -106,6 +106,8 @@ function adopt(tmp, { name, size, sha256, mime = PDF }) {
   return { file: publicFile(fileRow(id)), duplicate: false, indexing: queueIndex(id) };
 }
 
+const diskFull = () => err('There is not enough free space on the server for this file', 507);
+const freeBytes = () => { try { const s = statfsSync(MANUALS_DIR); return s.bavail * s.bsize; } catch { return Infinity; } };
 const tmpPath = () => join(MANUALS_DIR, `upload-${process.pid}-${randomBytes(8).toString('hex')}.part`);
 
 /**
@@ -115,21 +117,25 @@ const tmpPath = () => join(MANUALS_DIR, `upload-${process.pid}-${randomBytes(8).
 export async function saveStream(stream, { name, declared = 0, doc = false } = {}) {
   if (declared > MAX_UPLOAD_BYTES) throw err(`Files can be at most ${MAX_UPLOAD_BYTES / 1024 / 1024} MB`, 413);
   mkdirSync(MANUALS_DIR, { recursive: true });
+  if (declared > freeBytes()) throw diskFull();
   const tmp = tmpPath();
   const out = createWriteStream(tmp, { mode: 0o600 });
   const hash = createHash('sha256');
   let size = 0;
   let head = Buffer.alloc(0);
   let mime = null;
+  // Without a listener, an error of the file (a full disk) would stop the whole server.
+  const failed = new Promise((_, reject) => out.on('error', (e) => reject(e.code === 'ENOSPC' ? diskFull() : e)));
+  failed.catch(() => {});
   try {
     for await (const chunk of stream) {
       size += chunk.length;
       if (size > MAX_UPLOAD_BYTES) throw err(`Files can be at most ${MAX_UPLOAD_BYTES / 1024 / 1024} MB`, 413);
       if (head.length < 1024) head = Buffer.concat([head, chunk.subarray(0, 1024 - head.length)]);
       hash.update(chunk);
-      if (!out.write(chunk)) await new Promise((r) => out.once('drain', r));
+      if (!out.write(chunk)) await Promise.race([new Promise((r) => out.once('drain', r)), failed]);
     }
-    await new Promise((resolve, reject) => out.end((e) => (e ? reject(e) : resolve())));
+    await Promise.race([new Promise((resolve) => out.end((e) => { if (!e) resolve(); })), failed]);
     if (!size) throw err('That file is empty');
     if (declared && size !== declared) throw err('The upload was cut off. Try again.');
     mime = doc ? sniffType(head, name) : isPdf(head) ? PDF : null;
@@ -181,7 +187,21 @@ async function readContent(row) {
   if (!TEXT_TYPES.includes(row.mime)) return null;
   if (statSync(path).size > MAX_TEXT_FILE) throw new Error('This file is too large to read as text');
   const { subject, text } = documentText(readFileSync(path), row.mime);
-  return { pages: [text], outline: [], title: subject };
+  return { pages: textPages(text), outline: [], title: subject };
+}
+
+const TEXT_PAGE = 8000;
+
+/** A long text in pages, so that all of it can be read in turn. Cut between paragraphs, lines or words; joined, they give the text again. */
+export function textPages(text) {
+  const pages = [];
+  while (text.length > TEXT_PAGE) {
+    const part = text.slice(0, TEXT_PAGE);
+    const at = ['\n\n', '\n', ' '].map((s) => { const i = part.lastIndexOf(s); return i < TEXT_PAGE / 2 ? 0 : i + s.length; }).find(Boolean) || TEXT_PAGE;
+    pages.push(text.slice(0, at));
+    text = text.slice(at);
+  }
+  return [...pages, text];
 }
 
 async function indexNow(id) {
@@ -227,6 +247,9 @@ export function queueIndex(id) {
 /** Index files left half-done by a restart. */
 export function resumeIndexing() {
   for (const { id } of getDb().prepare("SELECT id FROM manual_files WHERE status IN ('pending', 'indexing')").all()) queueIndex(id);
+  // Long texts used to be one page, of which only the start could be read.
+  for (const { id } of getDb().prepare(`SELECT f.id FROM manual_files f WHERE f.status = 'ready' AND f.pages = 1 AND f.mime IN (${TEXT_TYPES.map(() => '?').join(',')})
+    AND (SELECT length(text) FROM manual_text WHERE file_id = f.id AND page = 1) > ${TEXT_PAGE}`).all(...TEXT_TYPES)) queueIndex(id);
 }
 
 // ---------- reading & search ----------
@@ -272,7 +295,7 @@ export function readPages(fileId, from = 1, to = from, maxChars = 10000) {
     used += text.length;
   }
   if (next == null && to < last) next = to + 1;
-  return { pages, total_pages: last, ...(next && next <= last ? { next_page: next } : {}) };
+  return { total_pages: last, ...(next && next <= last ? { next_page: next } : {}), pages };
 }
 
 /** Words of a search, as an FTS5 query: each word quoted (so nothing is read as syntax), any may match. */
@@ -419,7 +442,7 @@ export function docText(docId) {
   const d = crud.get('equipment_docs', Number(docId));
   if (!d.file_id) return { text: '' };
   const rows = getDb().prepare('SELECT text FROM manual_text WHERE file_id = ? ORDER BY page').all(Number(d.file_id));
-  return { text: rows.map((r) => r.text).join('\n\n') };
+  return { text: rows.map((r) => r.text).join(fileRow(d.file_id)?.mime === PDF ? '\n\n' : '') };
 }
 
 // ---------- housekeeping ----------

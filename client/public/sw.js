@@ -1,7 +1,7 @@
 // App-shell cache so the planner opens instantly (and the last-loaded data stays readable) when offline.
 // Offline-map tiles and map PDFs go in their own cache-first store: map ids are never reused, so a cached
 // tile can't belong to a different map, and viewed areas keep working with the server unreachable.
-const CACHE = 'ready-shell-v2';
+const CACHE = 'ready-shell-v3';
 const TILES = 'ready-tiles-v1';
 // Library files and pages can be huge, and the reader shows them in a frame: they never go through the caches here.
 const LIBRARY_RE = /\/api\/library\/(\d+\/(file|content|cover|titles|text)|search|kiwix)(\/|$)/;
@@ -16,6 +16,8 @@ self.addEventListener('fetch', (e) => {
   const url = new URL(e.request.url);
   if (e.request.method !== 'GET' || url.origin !== location.origin) return;
   if (/\/api\/(events|changes|people)$/.test(url.pathname) || url.pathname.startsWith('/oauth') || url.pathname.startsWith('/api/tiles')) return;
+  // The vault and backups never stay in the browser: these answers are readable, whatever the vault does on the server.
+  if (/^\/api\/(vault|export)(\/|$)/.test(url.pathname)) return;
   if (LIBRARY_RE.test(url.pathname) || /\/get-app(\/|$)/.test(url.pathname)) return;
   if (MAP_RE.test(url.pathname) && !e.request.headers.has('range')) {
     e.respondWith(caches.open(TILES).then((c) => c.match(e.request).then((hit) => hit || fetch(e.request).then((r) => {

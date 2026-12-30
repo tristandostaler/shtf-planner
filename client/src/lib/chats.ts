@@ -66,7 +66,8 @@ export async function loadChat(id: number) {
   try {
     const r = await api(`/chats/${id}`);
     patch(id, { msgs: r.messages });
-  } catch {
+  } catch (e: any) {
+    if (e?.status !== 404) return; // out of reach for a moment: the conversation is still there
     if (active === id) setActive(null);
     forget(id);
   }

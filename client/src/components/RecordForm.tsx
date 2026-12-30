@@ -24,8 +24,11 @@ export const humanize = (k: string) => LABELS[k] || k.replace(/_/g, ' ').replace
 const pretty = (v: string) => (/[A-Z]/.test(v) ? v : v.replace(/[-_]/g, ' ').replace(/^./, (c) => c.toUpperCase()));
 const FULL = new Set(['text']);
 
-export function RecordForm({ collection, record, fields, title, onClose, onSaved, visible, defaults = {}, hints = {}, custom = {}, beforeSave, extra }: {
-  collection: string; record?: any; fields?: string[]; title?: string; onClose: () => void; onSaved?: (row: any) => void;
+export function RecordForm({ collection, record, shown, fields, title, onClose, onSaved, visible, defaults = {}, hints = {}, custom = {}, beforeSave, extra }: {
+  collection: string; record?: any; fields?: string[]; title?: string; onClose: () => void;
+  /** Values to start an existing record from in place of the stored ones. They are saved unless beforeSave puts the stored ones back. */
+  shown?: Record<string, any>;
+  onSaved?: (row: any) => void;
   visible?: (field: string, draft: any) => boolean; defaults?: Record<string, any>; hints?: Record<string, string>;
   /** Own editor for a field (e.g. a JSON value): gets the draft and a setter. */
   custom?: Record<string, (draft: any, set: (k: string, v: any) => void) => React.ReactNode>;
@@ -39,7 +42,7 @@ export function RecordForm({ collection, record, fields, title, onClose, onSaved
   const isNew = !record?.id;
   const keys = useMemo(() => fields || Object.keys(def.fields).filter((k) => k !== 'sort' && !(def.parent && def.parent.field === k)), [fields, def]);
   const [draft, setDraft] = useState<any>(() => {
-    if (!isNew) return { ...record };
+    if (!isNew) return { ...record, ...shown };
     const d: any = {};
     for (const [k, f] of Object.entries<any>(def.fields)) if (f.default !== undefined) d[k] = f.default;
     return { ...d, ...defaults, ...(record || {}) };
@@ -49,6 +52,7 @@ export function RecordForm({ collection, record, fields, title, onClose, onSaved
 
   const save = async (e?: React.FormEvent) => {
     e?.preventDefault();
+    if (busy) return;
     if (draft._posError) { toastError(new Error(draft._posError)); return; }
     setBusy(true);
     try {

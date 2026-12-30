@@ -1,5 +1,37 @@
 # Changelog
 
+## 1.73.2
+
+Fixes from a check of the whole app. Update the Android app to 1.78 too.
+
+**Backups and undo**
+- Restoring a backup no longer stops at one odd record, keeps the original dates, and takes large backups with photos (up to 500 MB). Backups and lists are complete, also with thousands of records.
+- Undo brings back more of what was changed, and renaming a dropdown value also renames it in your defaults for new records.
+
+**Forms**
+- Fast taps on + and − all count, and changes reach the server in the order you made them. If saving fails, what you typed stays instead of disappearing.
+- Numbers can be typed with a comma ("1,5"). A typing mistake in your home location shows an error instead of erasing it.
+- Sensor limits can be negative or have decimals.
+- "Today" is today where you are, not in London. In the evening it could be tomorrow.
+- Changing a medication without changing the count no longer restarts its countdown.
+- Running the setup wizard again starts from your current plan and only adds to it. It can also be cancelled.
+- Text you type in Messages while another message is being sent is kept.
+- Batteries still show under Power when you renamed their category.
+
+**Alerts and sensors**
+- One Home Assistant sensor that fails no longer hides the others.
+- After you move your home, alerts for the old place go away at once.
+
+**Files**
+- A full disk while a manual is saved shows an error instead of stopping Ready.
+- Files renamed or moved in Google Drive follow in the vault, and disconnecting during a sync works.
+- The assistant can read long documents, receipts and emails to the end. A conversation interrupted in the middle of a change can go on.
+- Uploads continue after a short loss of connection.
+
+**Security**
+- Many wrong vault passwords at the same moment now count one by one, so the lock cannot be avoided.
+- Vault files and exports are never kept in the browser's cache.
+
 ## 1.73.1
 
 - **Open map** in a message, and every other link to a place, now opens your default map (**Settings → Default map**, or the star next to a map). It used to open the first offline map that covers the place. If the place is outside your default map, an offline map that covers it still opens instead.

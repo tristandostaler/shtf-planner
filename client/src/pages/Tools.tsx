@@ -6,7 +6,7 @@ import { useSettings, useDashboard, useRows, saveSettings } from '../lib/store';
 import { api, BASE } from '../lib/api';
 import { PageHead, Seg, Switch, toast, toastError, Empty, Masonry } from '../components/ui';
 import { RecordForm } from '../components/RecordForm';
-import { fmtNum } from '../lib/format';
+import { fmtNum, dateStr, todayStr } from '../lib/format';
 import { REFERENCE, refHtml } from '../lib/reference';
 import { askAssistant, usePageContext } from '../App';
 
@@ -428,16 +428,16 @@ const localTime = (iso: string | null) => (iso ? new Date(iso).toLocaleTimeStrin
 function SunTool() {
   const s = useSettings();
   const gps = useGps();
-  const [date, setDate] = useState(() => new Date().toISOString().slice(0, 10));
+  const [date, setDate] = useState(todayStr);
   const [here, setHere] = useState<{ lat: number; lon: number } | null>(s.home_lat != null ? { lat: s.home_lat, lon: s.home_lon } : null);
   const sun = here ? safe(() => C.sunTimes({ ...here, date })).v : null;
   const moon = C.moonPhase({ date });
-  const week = here ? Array.from({ length: 7 }, (_, i) => { const d = new Date(`${date}T12:00:00`); d.setDate(d.getDate() + i); const ds = d.toISOString().slice(0, 10); return { ds, sun: C.sunTimes({ ...here, date: ds }), moon: C.moonPhase({ date: ds }) }; }) : [];
+  const week = here ? Array.from({ length: 7 }, (_, i) => { const d = new Date(`${date}T12:00:00`); d.setDate(d.getDate() + i); const ds = dateStr(d); return { ds, sun: C.sunTimes({ ...here, date: ds }), moon: C.moonPhase({ date: ds }) }; }) : [];
   return (
     <div className="split">
       <div className="card col" style={{ gap: 14 }}>
         <div className="row wrap" style={{ gap: 10 }}>
-          <input className="input" type="date" value={date} onChange={(e) => setDate(e.target.value)} style={{ maxWidth: 180 }} aria-label="Date" />
+          <input className="input" type="date" value={date} onChange={(e) => setDate(e.target.value || todayStr())} style={{ maxWidth: 180 }} aria-label="Date" />
           <span className="small muted grow">{here ? `${here.lat.toFixed(3)}, ${here.lon.toFixed(3)}` : 'No location yet'}</span>
           <button className="btn sm" disabled={gps.busy} onClick={() => gps.get().then(setHere).catch(toastError)}><LocateFixed size={14} /> Here</button>
         </div>

@@ -98,25 +98,35 @@ function config() {
 export async function refresh() {
   if (running) return running;
   running = (async () => {
-    const c = config();
-    const before = JSON.stringify(state.items) + state.error;
-    if (!c.ok) {
-      state = { source: c.source, at: null, items: [], error: c.source ? 'Set your home location in Settings' : null };
-    } else {
-      try {
-        const items = c.source === 'us'
-          ? parseNws(await getJson(`https://api.weather.gov/alerts/active?point=${c.lat},${c.lon}`, 'application/geo+json'))
-          : parseEccc(await getJson(`https://api.weather.gc.ca/collections/weather-alerts/items?f=json&limit=100&bbox=${c.lon - 0.01},${c.lat - 0.01},${c.lon + 0.01},${c.lat + 0.01}`, 'application/geo+json, application/json'), c);
-        state = { source: c.source, at: new Date().toISOString(), items, error: null };
-      } catch (e) {
-        // Keep the last good alerts (they may still be valid) and say why they are not fresh.
-        state = { ...state, source: c.source, error: `Could not get alerts: ${e.message}` };
-      }
-    }
-    lastKey = `${c.source}|${c.lat}|${c.lon}`;
-    if (JSON.stringify(state.items) + state.error !== before) crud.bus.emit('change', { collections: ['official_alerts'], source: 'alerts' });
+    // Again when the place or the source changed meanwhile.
+    do await fetchAlerts(); while (keyOf(config()) !== lastKey);
   })().finally(() => { running = null; });
   return running;
+}
+
+const keyOf = (c) => `${c.source}|${c.lat}|${c.lon}`;
+let itemsKey = null; // the source and place the alerts in `state` are for
+
+async function fetchAlerts() {
+  const c = config();
+  const key = keyOf(c);
+  const before = JSON.stringify(state.items) + state.error;
+  if (!c.ok) {
+    state = { source: c.source, at: null, items: [], error: c.source ? 'Set your home location in Settings' : null };
+  } else {
+    try {
+      const items = c.source === 'us'
+        ? parseNws(await getJson(`https://api.weather.gov/alerts/active?point=${c.lat},${c.lon}`, 'application/geo+json'))
+        : parseEccc(await getJson(`https://api.weather.gc.ca/collections/weather-alerts/items?f=json&limit=100&bbox=${c.lon - 0.01},${c.lat - 0.01},${c.lon + 0.01},${c.lat + 0.01}`, 'application/geo+json, application/json'), c);
+      state = { source: c.source, at: new Date().toISOString(), items, error: null };
+      itemsKey = key;
+    } catch (e) {
+      // Keep the last good alerts of this place (they may still be valid) and say why they are not fresh.
+      state = { ...(itemsKey === key ? state : { at: null, items: [] }), source: c.source, error: `Could not get alerts: ${e.message}` };
+    }
+  }
+  lastKey = key;
+  if (JSON.stringify(state.items) + state.error !== before) crud.bus.emit('change', { collections: ['official_alerts'], source: 'alerts' });
 }
 
 export function status() {
@@ -145,7 +155,7 @@ export function startPolling() {
   crud.bus.on('change', (e) => {
     if (!e?.collections?.includes('settings')) return;
     const c = config();
-    if (`${c.source}|${c.lat}|${c.lon}` !== lastKey) tick();
+    if (keyOf(c) !== lastKey) tick();
   });
 }
 

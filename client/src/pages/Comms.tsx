@@ -52,15 +52,30 @@ function ExportContacts({ count, iceCount, onClose }: { count: number; iceCount:
   );
 }
 
+/** A text setting saved when its box is left. Follows changes made elsewhere until something is typed here. */
+function useSettingText(key: string, saved: string) {
+  const current = useSettings()[key] || '';
+  const [value, setValue] = useState(current);
+  const edited = useRef(false);
+  useEffect(() => { if (!edited.current) setValue(current); }, [current]);
+  return {
+    value,
+    onChange: (e: React.ChangeEvent<HTMLTextAreaElement>) => { edited.current = true; setValue(e.target.value); },
+    onBlur: async () => {
+      if (!edited.current) return;
+      edited.current = false;
+      if (value === current) return;
+      try { const { batch } = await saveSettings({ [key]: value }); toast(saved, { batch }); } catch (e) { edited.current = true; setValue(value); toastError(e); }
+    },
+  };
+}
+
 function PaceCard({ p }: { p: (typeof PACE)[number] }) {
-  const s = useSettings();
-  const [v, setV] = useState(s[p.k] || '');
-  useEffect(() => { if (document.activeElement?.id !== p.k) setV(s[p.k] || ''); }, [s[p.k]]);
+  const field = useSettingText(p.k, `${p.name} method saved`);
   return (
     <div className="card col" style={{ gap: 10 }}>
       <div className="row"><div className={`icon-tile ${p.tone}`} style={{ fontFamily: 'var(--display)', fontWeight: 700 }}>{p.l}</div><div><div className="strong">{p.name}</div><div className="tiny muted">{p.hint}</div></div></div>
-      <textarea id={p.k} className="textarea" rows={2} style={{ minHeight: 60 }} value={v} onChange={(e) => setV(e.target.value)}
-        onBlur={async () => { if (v !== s[p.k]) { try { const { batch } = await saveSettings({ [p.k]: v }); toast(`${p.name} method saved`, { batch }); } catch (e) { toastError(e); } } }} aria-label={`${p.name} communication method`} />
+      <textarea id={p.k} className="textarea" rows={2} style={{ minHeight: 60 }} {...field} aria-label={`${p.name} communication method`} />
     </div>
   );
 }
@@ -70,7 +85,7 @@ export default function Comms() {
   const points = useRows('meeting_points');
   const s = useSettings();
   const [edit, setEdit] = useState<{ c: string; r: any } | null>(null);
-  const [notes, setNotes] = useState(s.comms_notes || '');
+  const notes = useSettingText('comms_notes', 'Notes saved');
   const channels = useRows('radio_channels');
   usePageContext(`Comms & radio page (${contacts.length} contacts, ${points.length} meeting points, ${channels.length} radio channels)`);
   const hasOOA = contacts.some((c: any) => c.role === 'out-of-area');
@@ -151,8 +166,7 @@ export default function Comms() {
 
       <div className="card mt-16">
         <h3>Comms notes</h3>
-        <textarea className="textarea mt-8" rows={4} value={notes} onChange={(e) => setNotes(e.target.value)} placeholder="e.g. If separated, turn radios on at the top of every hour for 5 minutes on GMRS channel 20. Leave a note on the fridge saying where you went."
-          onBlur={async () => { if (notes !== (s.comms_notes || '')) { try { const { batch } = await saveSettings({ comms_notes: notes }); toast('Notes saved', { batch }); } catch (e) { toastError(e); } } }} aria-label="Comms notes" />
+        <textarea className="textarea mt-8" rows={4} {...notes} placeholder="e.g. If separated, turn radios on at the top of every hour for 5 minutes on GMRS channel 20. Leave a note on the fridge saying where you went." aria-label="Comms notes" />
       </div>
 
       {/* Last: the channel list is long and keeps growing. */}

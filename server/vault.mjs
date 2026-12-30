@@ -137,7 +137,19 @@ export async function setup(password) {
   return newSession(priv);
 }
 
+// One at a time: tries sent together would all pass the check before the first is counted.
+let checking = Promise.resolve();
+
 async function verify(password) {
+  const p = checking.then(() => checkOnce(password));
+  checking = p.catch(() => {});
+  try { return await p; } catch (e) {
+    if (e.code === 'VAULT_PASSWORD') await new Promise((r) => setTimeout(r, 700));
+    throw e;
+  }
+}
+
+async function checkOnce(password) {
   const k = readKeys();
   if (!k) throw err('Set up the vault first', 409, 'VAULT_NOT_SET_UP');
   const now = Date.now();
@@ -146,7 +158,6 @@ async function verify(password) {
   if (!priv) {
     attempts.fails++;
     if (attempts.fails >= 5) attempts.until = Date.now() + Math.min(15 * 60_000, 30_000 * 2 ** (attempts.fails - 5));
-    await new Promise((r) => setTimeout(r, 700));
     throw err('Wrong vault password', 401, 'VAULT_PASSWORD');
   }
   attempts.fails = 0; attempts.until = 0;
@@ -311,6 +322,12 @@ export function createWriter({ name, mime, documentId = null, documentIds = null
     },
     abort,
   };
+}
+
+/** The name and place of a Drive file whose content did not change. Sealed again each time: without the password nothing tells whether they are new. */
+export function describeDriveFile(driveId, { name, mime, path, driveFolder }) {
+  const meta = seal(Buffer.from(JSON.stringify({ name: cleanName(name), mime: cleanMime(mime), ...(path ? { path: String(path).slice(0, 1000) } : {}) })), publicKey());
+  getDb().prepare('UPDATE vault_files SET meta = ?, drive_missing = 0, drive_folder = ? WHERE drive_id = ? AND complete = 1').run(meta, driveFolder, driveId);
 }
 
 /** Adds a file that is already in memory. */

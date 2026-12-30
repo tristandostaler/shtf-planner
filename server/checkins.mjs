@@ -2,6 +2,7 @@
 // [{ every: 'hour'|'day', minute, hour?, duration_min, channel, notes }], the shape the Comms page reads.
 
 const int = (v, lo, hi) => {
+  if (v == null || v === '') return null;
   const n = Math.round(Number(v));
   return Number.isFinite(n) && n >= lo && n <= hi ? n : null;
 };

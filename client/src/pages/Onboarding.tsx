@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { ArrowLeft, ArrowRight, Plus, X, Check as CheckIcon, Loader2 } from 'lucide-react';
-import { useMeta, bootstrap } from '../lib/store';
+import { getState, useMeta, useRows, useSettings, saveSettings, bootstrap } from '../lib/store';
 import { api } from '../lib/api';
 import { toastError, Seg } from '../components/ui';
 import { DeepSeekCard } from './Settings';
@@ -25,19 +25,25 @@ export default function Onboarding() {
   const meta = useMeta();
   const [step, setStep] = useState(0);
   const [busy, setBusy] = useState(false);
-  const [settings, setSettings] = useState<any>({ household_name: 'My Household', units: navigator.language === 'en-US' ? 'imperial' : 'metric', location: '', climate: 'temperate', housing: 'house', target_days: 14, cash_target: 500, monthly_expenses: 0, currency: navigator.language === 'en-US' ? 'USD' : 'USD' });
-  const [members, setMembers] = useState<any[]>([{ name: 'Me', kind: 'adult' }]);
+  // Run again from Settings: it starts from the plan as it is, and only adds what is chosen here.
+  const current = useSettings();
+  const already = useRows('members');
+  const [again] = useState(() => ['members', 'lists', 'inventory', 'scenarios'].some((n) => getState().data[n]?.length));
+  const [settings, setSettings] = useState<any>(again ? Object.fromEntries(['household_name', 'units', 'location', 'climate', 'housing', 'target_days', 'cash_target', 'monthly_expenses', 'currency'].map((k) => [k, current[k] ?? ''])) : { household_name: 'My Household', units: navigator.language === 'en-US' ? 'imperial' : 'metric', location: '', climate: 'temperate', housing: 'house', target_days: 14, cash_target: 500, monthly_expenses: 0, currency: navigator.language === 'en-US' ? 'USD' : 'USD' });
+  const [members, setMembers] = useState<any[]>(again ? [] : [{ name: 'Me', kind: 'adult' }]);
   const [newName, setNewName] = useState('');
   const [newKind, setNewKind] = useState('adult');
-  const [scen, setScen] = useState<Set<string>>(new Set(['power_outage', 'winter_storm', 'economic']));
-  const [perPersonBag, setPerPersonBag] = useState(true);
-  const [lists, setLists] = useState<Set<string>>(new Set(['car', 'first_aid', 'grab_and_go', 'power_kit']));
-  const [tonight, setTonight] = useState(true);
-  const [bundles, setBundles] = useState<Set<string>>(new Set(['documents', 'tasks', 'skills', 'inventory', 'devices']));
+  const [scen, setScen] = useState<Set<string>>(new Set(again ? [] : ['power_outage', 'winter_storm', 'economic']));
+  const [perPersonBag, setPerPersonBag] = useState(!again);
+  const [lists, setLists] = useState<Set<string>>(new Set(again ? [] : ['car', 'first_aid', 'grab_and_go', 'power_kit']));
+  const [tonight, setTonight] = useState(!again);
+  const [bundles, setBundles] = useState<Set<string>>(new Set(again ? [] : ['documents', 'tasks', 'skills', 'inventory', 'devices']));
   const S = (k: string, v: any) => setSettings((s: any) => ({ ...s, [k]: v }));
   const toggle = (set: Set<string>, setter: (s: Set<string>) => void, k: string) => { const n = new Set(set); n.has(k) ? n.delete(k) : n.add(k); setter(n); };
-  const people = members.filter((m) => !['dog', 'cat', 'other_pet'].includes(m.kind));
-  const hasPets = members.length > people.length;
+  const everyone = [...already, ...members];
+  const isPet = (m: any) => ['dog', 'cat', 'other_pet'].includes(m.kind);
+  const people = everyone.filter((m) => !isPet(m));
+  const hasPets = members.some(isPet);
   const hasInfant = members.some((m) => m.kind === 'infant');
 
   const finish = async () => {
@@ -73,6 +79,7 @@ export default function Onboarding() {
               <div>
                 <h1>Let’s get you ready.</h1>
                 <p className="muted mt-8">In a few steps Ready will build your plan: scenarios with action plans, go-bags, a documents-to-print checklist, supply targets sized to your household, and a maintenance schedule. You can change everything later — or ask the assistant to.</p>
+                {again && <p className="small mt-8">You already have a plan. Nothing in it is removed: your answers here change the settings shown, and what you pick is added to it.</p>}
               </div>
               <div className="form-grid">
                 <div className="field full"><label htmlFor="o-name">Household name</label><input id="o-name" className="input" value={settings.household_name} onChange={(e) => S('household_name', e.target.value)} /></div>
@@ -87,6 +94,11 @@ export default function Onboarding() {
             <div className="col" style={{ gap: 16 }}>
               <div><h1>Who are you planning for?</h1><p className="muted mt-8">Everyone in the household, including pets. This sizes your food, water and kits.</p></div>
               <div className="col" style={{ gap: 8 }}>
+                {already.map((m: any) => (
+                  <div key={`a${m.id}`} className="row card tight" style={{ boxShadow: 'none', background: 'var(--surface-2)' }}>
+                    <span style={{ fontSize: 22 }}>{KIND_EMOJI[m.kind]}</span><span className="grow">{m.name}</span><span className="tiny muted">already in your plan</span>
+                  </div>
+                ))}
                 {members.map((m, i) => (
                   <div key={i} className="row card tight" style={{ boxShadow: 'none', background: 'var(--surface-2)' }}>
                     <span style={{ fontSize: 22 }}>{KIND_EMOJI[m.kind]}</span>
@@ -127,7 +139,7 @@ export default function Onboarding() {
               <div><h1>Kits & checklists</h1><p className="muted mt-8">Starter lists you can check off as you pack. Everything is editable.</p></div>
               <Pick on={perPersonBag} onClick={() => setPerPersonBag(!perPersonBag)} icon="🎒" title={`72-hour go-bag for each person (${people.length})`} sub="The single most important kit." />
               <div className="grid c2" style={{ gap: 8 }}>
-                {meta.templates.lists.filter((t: any) => !t.hidden && t.key !== 'bob72' && t.key !== 'tonight' && t.key !== 'recovery' && (t.key !== 'pet' || hasPets) && (t.key !== 'baby' || hasInfant)).map((t: any) => <Pick key={t.key} on={lists.has(t.key) || (t.key === 'pet' && hasPets) || (t.key === 'baby' && hasInfant)} onClick={() => toggle(lists, setLists, t.key)} icon={t.icon} title={t.name} sub={`${t.items} items`} />)}
+                {meta.templates.lists.filter((t: any) => !t.hidden && t.key !== 'bob72' && t.key !== 'tonight' && t.key !== 'recovery' && (t.key !== 'pet' || everyone.some(isPet)) && (t.key !== 'baby' || everyone.some((m) => m.kind === 'infant'))).map((t: any) => <Pick key={t.key} on={lists.has(t.key) || (t.key === 'pet' && hasPets) || (t.key === 'baby' && hasInfant)} onClick={() => toggle(lists, setLists, t.key)} icon={t.icon} title={t.name} sub={`${t.items} items`} />)}
               </div>
               <h3 className="mt-8">Also set up</h3>
               <div className="grid c2" style={{ gap: 8 }}>
@@ -153,9 +165,10 @@ export default function Onboarding() {
         </div>
         <div className="row" style={{ marginTop: 16 }}>
           {step > 0 && <button className="btn ghost" onClick={() => setStep(step - 1)}><ArrowLeft size={16} /> Back</button>}
+          {again && <button className="btn ghost" disabled={busy} onClick={() => saveSettings({ onboarded: true }).catch(toastError)}>Cancel, keep my plan as it is</button>}
           <span className="spacer" />
           {step < STEPS.length - 1
-            ? <button className="btn primary lg" onClick={() => setStep(step + 1)} disabled={step === 1 && members.length === 0}>Continue <ArrowRight size={16} /></button>
+            ? <button className="btn primary lg" onClick={() => setStep(step + 1)} disabled={step === 1 && everyone.length === 0}>Continue <ArrowRight size={16} /></button>
             : <button className="btn primary lg" onClick={finish} disabled={busy}>{busy ? <Loader2 className="spin" size={16} /> : <CheckIcon size={16} />} Build my plan</button>}
         </div>
       </div>

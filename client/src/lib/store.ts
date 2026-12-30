@@ -47,7 +47,7 @@ const EMPTY: Row[] = [];
 export async function bootstrap() {
   try {
     const [meta, boot] = await Promise.all([api('/meta'), api('/bootstrap')]);
-    set({ meta, settings: boot.settings, data: boot.data, loaded: true, offline: false });
+    set({ meta, settings: boot.settings, data: Object.fromEntries(Object.entries<Row[]>(boot.data).map(([n, rows]) => [n, withPending(n, rows)])), loaded: true, offline: false });
     rev = boot.rev;
     refreshDashboard();
     loadVault();
@@ -86,7 +86,7 @@ export async function refresh(names: string[]) {
     if (n === 'ha') { await loadHa(); return; }
     if (!(n in state.data)) return;
     const rows = await api(`/c/${n}`);
-    set({ data: { ...state.data, [n]: rows } });
+    set({ data: { ...state.data, [n]: withPending(n, rows) } });
   }));
   refreshDashboard();
 }
@@ -160,6 +160,11 @@ function movePlaces(name: string, row: Row) {
   for (const p of state.data.meeting_points || []) if (p.waypoint_id === wid) patchLocal('meeting_points', p.id, at);
 }
 
+/** Changes of one record on their way to the server: sent in order, and shown over older answers until the last one is in. */
+type Pending = { count: number; changes: Record<string, any>; last: Promise<unknown> };
+const pending = new Map<string, Pending>();
+const withPending = (name: string, rows: Row[]) => (pending.size ? rows.map((r) => { const p = pending.get(`${name}/${r.id}`); return p ? { ...r, ...p.changes } : r; }) : rows);
+
 export async function createRow(name: string, data: Record<string, any>, batch = uid()) {
   const row = await api(`/c/${name}`, { body: data, batch });
   set({ data: { ...state.data, [name]: [...(state.data[name] || []), row] } });
@@ -169,14 +174,22 @@ export async function createRow(name: string, data: Record<string, any>, batch =
 
 export async function updateRow(name: string, id: number, changes: Record<string, any>, batch = uid()) {
   patchLocal(name, id, changes);
+  const key = `${name}/${id}`;
+  const p: Pending = pending.get(key) || { count: 0, changes: {}, last: Promise.resolve() };
+  pending.set(key, p);
+  p.count++;
+  p.changes = { ...p.changes, ...changes };
+  const sent = p.last.catch(() => {}).then(() => api(`/c/${name}/${id}`, { method: 'PATCH', body: changes, batch }));
+  p.last = sent;
+  const done = () => { if (--p.count === 0) pending.delete(key); return p.count === 0; };
   try {
-    const row = await api(`/c/${name}/${id}`, { method: 'PATCH', body: changes, batch });
-    patchLocal(name, id, row);
-    movePlaces(name, row);
+    const row = await sent;
+    if (done()) { patchLocal(name, id, row); movePlaces(name, row); }
     refreshDashboard();
     return { row, batch };
   } catch (e) {
-    refresh([name]);
+    done();
+    refresh([name]).catch(() => {});
     throw e;
   }
 }
@@ -202,8 +215,16 @@ export async function bulk(name: string, ops: { create?: any[]; update?: { id: n
 }
 
 export async function saveSettings(changes: Record<string, any>, batch = uid()) {
-  set({ settings: { ...state.settings, ...changes } });
-  const s = await api('/settings', { method: 'PATCH', body: changes, batch });
+  const before = state.settings;
+  set({ settings: { ...before, ...changes } });
+  let s;
+  try { s = await api('/settings', { method: 'PATCH', body: changes, batch }); } catch (e) {
+    // Not saved: show again what the server has, but for what changed since.
+    const now = { ...state.settings };
+    for (const k of Object.keys(changes)) if (now[k] === changes[k]) now[k] = before[k];
+    set({ settings: now });
+    throw e;
+  }
   set({ settings: s });
   refreshMeta();
   refreshDashboard();

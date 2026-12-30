@@ -110,12 +110,14 @@ function coerceValue(field, f, v) {
   }
 }
 
-export function coerce(name, data, { partial = false } = {}) {
+/** `restore`: a value that is no longer among the choices becomes the default, rather than stopping a whole backup. */
+export function coerce(name, data, { partial = false, restore = false } = {}) {
   const c = col(name);
   if (!data || typeof data !== 'object') throw new ValidationError('Record must be an object');
   const out = {};
   for (const [k, f] of Object.entries(c.fields)) {
-    let v = coerceValue(k, f, data[k]);
+    let v;
+    try { v = coerceValue(k, f, data[k]); } catch (e) { if (!restore || f.type !== 'enum') throw e; }
     if (v === undefined) {
       if (partial) continue;
       v = f.default !== undefined ? coerceValue(k, f, f.default) : null;
@@ -156,7 +158,10 @@ function describe(collection, op, row) {
 
 // ---------- reads ----------
 
-export function list(name, { filter = {}, search, limit = 1000, offset = 0 } = {}) {
+// Far more than a household has: figures and backups must never leave records out silently.
+const MAX_ROWS = 1_000_000;
+
+export function list(name, { filter = {}, search, limit = MAX_ROWS, offset = 0 } = {}) {
   const c = col(name);
   const where = [];
   const params = [];
@@ -175,7 +180,7 @@ export function list(name, { filter = {}, search, limit = 1000, offset = 0 } = {
   }
   const order = ORDER[name] || (c.fields.sort ? 'sort, id' : 'id');
   const sql = `SELECT * FROM ${name} ${where.length ? `WHERE ${where.join(' AND ')}` : ''} ORDER BY ${order} LIMIT ? OFFSET ?`;
-  return getDb().prepare(sql).all(...params, Math.min(Number(limit) || 1000, 5000), Number(offset) || 0).map((r) => rowOut(name, r));
+  return getDb().prepare(sql).all(...params, Math.min(Number(limit) || MAX_ROWS, MAX_ROWS), Number(offset) || 0).map((r) => rowOut(name, r));
 }
 
 export function get(name, id) {
@@ -211,12 +216,17 @@ function nextSort(name, data) {
 function linkPlace(name, row, before, ctx) {
   // Power stations and generators can point at the Supplies item that is the same unit.
   if ((name === 'power_stations' || name === 'generators') && row.inventory_id != null && !ctx.restore) {
-    if (!getDb().prepare('SELECT id FROM inventory WHERE id = ?').get(Number(row.inventory_id))) throw new ValidationError(`inventory_id ${row.inventory_id} does not exist in inventory`);
+    if (!getDb().prepare('SELECT id FROM inventory WHERE id = ?').get(Number(row.inventory_id))) {
+      // A link that broke before must not block other edits: it is cleared.
+      if (before?.inventory_id === row.inventory_id) row.inventory_id = null;
+      else throw new ValidationError(`inventory_id ${row.inventory_id} does not exist in inventory`);
+    }
   }
   if (name !== 'meeting_points' || ctx.restore) return null;
   const wid = row.waypoint_id !== undefined ? row.waypoint_id : before?.waypoint_id;
   if (wid == null) return null;
   const wp = getDb().prepare('SELECT id, lat, lon FROM waypoints WHERE id = ?').get(Number(wid));
+  if (!wp && before?.waypoint_id === wid) { row.waypoint_id = null; return null; }
   if (!wp) throw new ValidationError(`waypoint_id ${wid} does not exist in waypoints`);
   const newLink = !before || (row.waypoint_id !== undefined && row.waypoint_id !== before.waypoint_id);
   if (newLink) { row.lat = wp.lat; row.lon = wp.lon; return null; }
@@ -238,16 +248,17 @@ function followPlace(name, after, push, ctx) {
 
 export function create(name, data, ctx = { source: 'user', batch: newBatch() }) {
   return tx(() => {
-    let row = coerce(name, data);
+    let row = coerce(name, data, { restore: ctx.restore });
     if (normalizers[name]) row = normalizers[name](row, null);
     if (name === 'scenarios' && row.active && !row.activated_at) row.activated_at = new Date().toISOString();
     if (name === 'crisis_log' && !row.at) row.at = new Date().toISOString();
     // Medications count down from the day the quantity was counted.
-    if (name === 'medications' && !row.counted_on) row.counted_on = today();
+    if (name === 'medications' && !row.counted_on && !ctx.restore) row.counted_on = today();
     checkParent(name, row);
     const push = linkPlace(name, row, null, ctx);
     if (collections[name].fields.sort) row.sort = nextSort(name, row);
     if (data.id != null && ctx.restore) row.id = Number(data.id);
+    if (ctx.restore) for (const k of ['created_at', 'updated_at']) if (typeof data[k] === 'string' && !Number.isNaN(Date.parse(data[k]))) row[k] = data[k];
     const keys = Object.keys(row);
     const info = getDb().prepare(`INSERT INTO ${name} (${keys.join(',')}) VALUES (${keys.map(() => '?').join(',')})`).run(...keys.map((k) => row[k]));
     const created = get(name, Number(info.lastInsertRowid));
@@ -308,6 +319,11 @@ function childrenOf(name) {
   return Object.entries(collections).filter(([, c]) => c.parent?.collection === name).map(([n, c]) => [n, c.parent.field]);
 }
 
+/** Fields of other collections that point at a record without belonging to it: cleared when it goes. */
+const LINKS = { scenarios: [['lists', 'scenario_id']], inventory: [['power_stations', 'inventory_id'], ['generators', 'inventory_id']], waypoints: [['meeting_points', 'waypoint_id']] };
+const linksTo = (name) => LINKS[name] || [];
+const inUse = (name, id) => [...childrenOf(name), ...linksTo(name)].some(([c, field]) => getDb().prepare(`SELECT 1 FROM ${c} WHERE ${field} = ?`).get(Number(id)));
+
 export function remove(name, id, ctx = { source: 'user', batch: newBatch() }) {
   return tx(() => {
     const before = get(name, id);
@@ -319,27 +335,11 @@ export function remove(name, id, ctx = { source: 'user', batch: newBatch() }) {
         touched.push(child);
       }
     }
-    // Soft references (lists.scenario_id) are cleared, not cascaded.
-    if (name === 'scenarios') {
-      for (const row of getDb().prepare('SELECT * FROM lists WHERE scenario_id = ?').all(Number(id))) {
-        update('lists', row.id, { scenario_id: null }, { ...ctx, silent: true });
-        touched.push('lists');
-      }
-    }
-    // Deleting a Supplies item unlinks the power station or generator that pointed at it.
-    if (name === 'inventory') {
-      for (const c of ['power_stations', 'generators']) {
-        for (const row of getDb().prepare(`SELECT id FROM ${c} WHERE inventory_id = ?`).all(Number(id))) {
-          update(c, row.id, { inventory_id: null }, { ...ctx, silent: true });
-          touched.push(c);
-        }
-      }
-    }
-    // A meeting point keeps its coordinates when its waypoint goes; only the link is cleared.
-    if (name === 'waypoints') {
-      for (const row of getDb().prepare('SELECT id FROM meeting_points WHERE waypoint_id = ?').all(Number(id))) {
-        update('meeting_points', row.id, { waypoint_id: null }, { ...ctx, silent: true });
-        touched.push('meeting_points');
+    // A list keeps its items without its scenario, and a meeting point its coordinates without its waypoint; only the link is cleared.
+    for (const [c, field] of linksTo(name)) {
+      for (const row of getDb().prepare(`SELECT id FROM ${c} WHERE ${field} = ?`).all(Number(id))) {
+        update(c, row.id, { [field]: null }, { ...ctx, silent: true });
+        touched.push(c);
       }
     }
     getDb().prepare(`DELETE FROM ${name} WHERE id = ?`).run(Number(id));
@@ -405,9 +405,17 @@ export function undoBatch(batch) {
       const before = e.before ? JSON.parse(e.before) : null;
       if (e.collection === 'settings') { setSettings(before, ctx); continue; }
       const exists = getDb().prepare(`SELECT 1 FROM ${e.collection} WHERE id = ?`).get(e.record_id);
-      if (e.op === 'create') { if (exists) getDb().prepare(`DELETE FROM ${e.collection} WHERE id = ?`).run(e.record_id); }
+      if (e.op === 'create') {
+        if (!exists) continue;
+        // What was added to it or linked to it since goes or is unlinked with it, as when it is deleted; this can be undone too.
+        if (inUse(e.collection, e.record_id)) { remove(e.collection, e.record_id, ctx); for (const [c] of [...childrenOf(e.collection), ...linksTo(e.collection)]) touched.add(c); }
+        else getDb().prepare(`DELETE FROM ${e.collection} WHERE id = ?`).run(e.record_id);
+      }
       else if (e.op === 'update' && exists) {
-        const fields = Object.keys(collections[e.collection].fields);
+        // Only what this change touched: other fields may have been edited since.
+        const after = e.after ? JSON.parse(e.after) : {};
+        const fields = Object.keys(collections[e.collection].fields).filter((k) => toSql(before[k]) !== toSql(after[k]));
+        if (!fields.length) continue;
         getDb().prepare(`UPDATE ${e.collection} SET ${fields.map((k) => `${k} = ?`).join(', ')}, updated_at = strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id = ?`)
           .run(...fields.map((k) => toSql(before[k])), e.record_id);
       } else if (e.op === 'delete' && !exists) {

@@ -121,6 +121,20 @@ function HouseholdCardContacts({ contacts, s }: { contacts: any[]; s: any }) {
     hint={value.length ? `Printed first on every person's card, in this order. Add more per person by editing them above (up to ${CARD_CONTACTS_MAX} in all).` : `${autoHint(contacts, s)} Tap contacts to put them on every person's card.`} />;
 }
 
+/** The form of a medication shows what is left today. Saving keeps the count of the day it was made, unless the quantity, its day or the pace changed. */
+function recount(m: any) {
+  if (!m?.id || !(m.per_day > 0) || !m.counted_on) return {};
+  const left = medicationOnHand(m);
+  return {
+    shown: { qty: left },
+    beforeSave: async (payload: any) => {
+      if (payload.counted_on !== m.counted_on) return payload;
+      if (payload.qty === left && payload.per_day === m.per_day) return { ...payload, qty: m.qty };
+      return { ...payload, counted_on: todayStr() };
+    },
+  };
+}
+
 export default function Household() {
   const contacts = useRows('contacts');
   const members = useRows('members');
@@ -244,11 +258,11 @@ export default function Household() {
 
       {vehEdit && <RecordForm collection="vehicles" record={vehEdit.id ? vehEdit : undefined} onClose={() => setVehEdit(null)} />}
 
-      {medEdit && <RecordForm collection="medications" record={medEdit.record} defaults={medEdit.defaults || {}} onClose={() => setMedEdit(null)}
+      {medEdit && <RecordForm collection="medications" record={medEdit.record} {...recount(medEdit.record)} defaults={medEdit.defaults || {}} onClose={() => setMedEdit(null)}
         fields={['name', 'dose', 'qty', 'unit', 'per_day', 'counted_on', 'expiry_date', 'notes']}
         hints={{
           qty: medEdit.record?.id && medEdit.record.per_day > 0 && medEdit.record.counted_on
-            ? `About ${fmtNum(medicationOnHand(medEdit.record), 1)} left today. Enter what you count now to restart from today.`
+            ? 'What should be left today. Correct it if you count something else.'
             : 'How much you have now. It goes down by the amount taken per day.',
           per_day: 'Fractions work: 0.5 = one every 2 days.',
           counted_on: 'The quantity counts down from this day. Set to today when you change the quantity.',

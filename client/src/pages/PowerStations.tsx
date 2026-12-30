@@ -7,7 +7,7 @@ import { api, uid } from '../lib/api';
 import { Empty, Bar, Modal, toast, toastError } from '../components/ui';
 import { RecordForm } from '../components/RecordForm';
 import { SettingField } from './Household';
-import { fmtNum, fmtVolume, scoreBar, relDate, todayStr } from '../lib/format';
+import { fmtNum, fmtVolume, scoreBar, relDate, dateStr, todayStr } from '../lib/format';
 import { STATION_PRESETS, APPLIANCE_PRESETS, fmtWh } from '../lib/powerStations';
 
 const STATION_FIELDS = ['name', 'model', 'capacity_wh', 'output_w', 'surge_w', 'chemistry', 'quantity', 'usable_percent', 'charge_percent', 'solar_input_w', 'solar_panel_w', 'generator_charging', 'ac_charge_w', 'last_charged', 'recharge_every_days', 'location', 'inventory_id', 'notes'];
@@ -127,7 +127,7 @@ export default function PowerStations({ stored, sim, extraSolar, setExtraSolar, 
           ) : (
             <div className="rows">
               {stations.map((s: any) => {
-                const due = s.last_charged ? s.last_charged < new Date(Date.now() - (s.recharge_every_days || 90) * 864e5).toISOString().slice(0, 10) : true;
+                const due = s.last_charged ? s.last_charged < dateStr(new Date(Date.now() - (s.recharge_every_days || 90) * 864e5)) : true;
                 return (
                   <div key={s.id} className="item-row" style={{ cursor: 'pointer', flexWrap: 'wrap' }} onClick={() => setEdit({ collection: 'power_stations', record: s })}>
                     <div className="icon-tile" style={{ width: 34, height: 34 }}><BatteryFull size={16} /></div>

@@ -36,7 +36,26 @@ export function ageLabel(m: { birth_date?: string | null; age?: number | null })
   return `${y} yrs`;
 }
 
-export const todayStr = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
+/** The day of a moment where this browser is, as YYYY-MM-DD. Not toISOString(), which gives the day in UTC. */
+export const dateStr = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+export const todayStr = () => dateStr(new Date());
+
+/**
+ * A number as people type it, with a comma or a dot for decimals: null when empty, NaN when it cannot be read.
+ * `money`: three digits after the only separator are thousands ("1,200"), as amounts have two decimals at most.
+ */
+export function parseNum(text: unknown, { money = false } = {}): number | null {
+  let t = String(text ?? '').trim().replace(/[\s\u00a0\u202f'’]/g, '').replace('−', '-');
+  if (!t) return null;
+  const last = t[Math.max(t.lastIndexOf(','), t.lastIndexOf('.'))];
+  if (last) {
+    const other = last === ',' ? '.' : ',';
+    const thousands = t.split(last).length > 2 || (money && !t.includes(other) && /[.,]\d{3}$/.test(t));
+    t = t.split(other).join('');
+    t = thousands ? t.split(last).join('') : t.replace(last, '.');
+  }
+  return /^[+-]?(\d+\.?\d*|\.\d+)$/.test(t) ? Number(t) : NaN;
+}
 
 export function daysUntil(date?: string | null) {
   if (!date) return null;
