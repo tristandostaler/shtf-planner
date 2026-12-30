@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.69.0
+
+- **The family's key as a QR code.** On **Messages**, tap **Family key** (it was **MeshCore channel**), then **Show the QR code**. A phone that cannot reach Ready scans it in the Android app 1.70 or later, under **Messages → Nearby phones → Scan the key**, instead of typing the key. Phones that reach Ready still get the key by themselves. Show the code only to your family: whoever scans it can read what the family says by radio and between nearby phones.
+
 ## 1.68.0
 
 - **Hand out the Android app from Ready.** Under **Settings → Android app**, get a copy of the app once. From then on, phones on your network can install it from Ready by scanning a code, also when the internet is down. The copy is updated daily while there is internet. That page needs no passcode: it has only the app, and nothing of your plan.

@@ -91,7 +91,7 @@ Add MBTiles or PMTiles files, or a map PDF, on **Offline maps** (menu → Plan).
 
 **Messages** (menu → Plan) is for writing to the whole family or to one person, with pictures and files up to 10 MB, from a browser or Ready's Android app (1.60 or later). Choose your name once on each device, the same one on all of yours. Ready has no accounts, so anyone who can open it can pick any name and read that person's messages.
 
-**Without internet:** the Android app can also send messages, positions and small pictures through a MeshCore radio. Connect the radio in the app, under **Messages**. Every phone gets the key of the family's channel from here. When a phone with a radio reaches Ready, what the family said over the radio appears here too. What you write in a browser goes to phones that can reach Ready, not over the radio.
+**Without internet:** the Android app can also send messages, positions and small pictures through a MeshCore radio. Connect the radio in the app, under **Messages**. Every phone gets the family's key from here. For a phone that cannot reach Ready, open **Messages → Family key → Show the QR code** here and scan it in the app (1.70 or later) under **Messages → Nearby phones → Scan the key**. Show it only to your family: whoever has the key can read what is said by radio and between nearby phones. When a phone with a radio reaches Ready, what the family said over the radio appears here too. What you write in a browser goes to phones that can reach Ready, not over the radio.
 
 Ready keeps the latest 5,000 messages and 300 MB of files. They are in Home Assistant backups, not in the JSON export, and the assistant does not see them.
 
