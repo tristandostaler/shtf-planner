@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.71.0
+
+- **Phones can take the online maps from Ready.** The street, topographic, dark and satellite maps you look at or save in a browser are now also copied to Ready. With the Android app 1.72 or later, phones take those areas from Ready instead of the internet, also when the internet is down, and can copy a whole map at once: on the app's **Offline maps**, tap the map's name, then the download button next to a map.
+- Areas you saved before are sent when that browser next opens **Offline maps**. Leave the page open a while if you saved a lot.
+- The copy takes space on Ready's disk, and stops growing when less than 500 MB is free. To delete it, use **Clear Ready’s copy** under the list on **Offline maps**. Home Assistant backups leave it out.
+
 ## 1.70.0
 
 - **Unread messages on the dashboard.** A card shows who wrote and the latest message of each conversation; tap one to open it. It goes away once you have read them in that browser.

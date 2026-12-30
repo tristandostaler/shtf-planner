@@ -24,6 +24,41 @@ export const ONLINE_MAPS = [
 export const onlineMap = (id) => ONLINE_MAPS.find((m) => m.id === id);
 export const tileAddress = (template, z, x, y) => template.replace('{z}', z).replace('{x}', x).replace('{y}', y);
 
+// Tiles sent between browsers, Ready and phones: for each its zoom, column and row (4 bytes each), when it was saved
+// (ms, 8 bytes), then the size of its picture (4 bytes) and the picture; big-endian. A list of tiles has only the first
+// TILE_HEAD bytes of each. The Android app reads and writes the same (`HubTiles.kt`): change both.
+export const TILE_HEAD = 20;
+export function writeTileHead(view, at, t) {
+  view.setInt32(at, t.z); view.setInt32(at + 4, t.x); view.setInt32(at + 8, t.y);
+  view.setBigInt64(at + 12, BigInt(Math.floor(t.at)));
+}
+export function readTileHead(view, at) {
+  return { z: view.getInt32(at), x: view.getInt32(at + 4), y: view.getInt32(at + 8), at: Number(view.getBigInt64(at + 12)) };
+}
+/** Tiles as { z, x, y, at, data: Uint8Array } in one piece. */
+export function packTiles(list) {
+  const out = new Uint8Array(list.reduce((n, t) => n + TILE_HEAD + 4 + t.data.length, 0)), view = new DataView(out.buffer);
+  let p = 0;
+  for (const t of list) {
+    writeTileHead(view, p, t);
+    view.setInt32(p + TILE_HEAD, t.data.length);
+    out.set(t.data, p + TILE_HEAD + 4);
+    p += TILE_HEAD + 4 + t.data.length;
+  }
+  return out;
+}
+/** Throws when the piece is cut short. */
+export function unpackTiles(bytes) {
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength), out = [];
+  for (let p = 0; p < bytes.byteLength;) {
+    const head = readTileHead(view, p), size = view.getInt32(p + TILE_HEAD), from = p + TILE_HEAD + 4;
+    if (size < 0 || from + size > bytes.byteLength) throw new Error('Damaged');
+    out.push({ ...head, data: bytes.subarray(from, from + size) });
+    p = from + size;
+  }
+  return out;
+}
+
 export const OSM_MAX_ZOOM = 19;
 /** How far any map can be zoomed in (256 px tiles): past its own closest zoom, its pictures are enlarged. The Android app has the same one. */
 export const VIEW_MAX_ZOOM = 26;

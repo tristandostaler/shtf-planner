@@ -1,10 +1,11 @@
 import { useSyncExternalStore } from 'react';
 import * as maplibregl from 'maplibre-gl';
-import { ancestorPart, ONLINE_MAPS, onlineMap, REFUSALS_LIMIT, tileAddress } from '../../../shared/maptiles.mjs';
+import { ancestorPart, ONLINE_MAPS, onlineMap, packTiles, REFUSALS_LIMIT, TILE_HEAD, readTileHead, tileAddress } from '../../../shared/maptiles.mjs';
+import { api, BASE } from './api';
 
 // The online maps (street, topographic, dark, satellite: ONLINE_MAPS), kept on this device: every tile viewed is saved,
-// saved tiles show without internet, and a missing one is replaced by the closest zoomed-out tile, enlarged. Tiles stay in this browser's IndexedDB and are
-// never sent to Ready's server. IndexedDB rather than the service worker's cache, because it also works inside Home
+// saved tiles show without internet, and a missing one is replaced by the closest zoomed-out tile, enlarged. Tiles are in this browser's IndexedDB; a copy
+// goes to Ready's server, from which the family's phones take them (server/tilecache.mjs). IndexedDB rather than the service worker's cache, because it also works inside Home
 // Assistant and over plain http, where there is no service worker.
 
 const REFRESH_MS = 30 * 86400_000;
@@ -16,12 +17,12 @@ const PAUSE_MS = 15_000;
 /** Without data: the map has no picture there at that zoom. */
 type Tile = { data: ArrayBuffer; at: number };
 type Size = { bytes: number; count: number };
-/** `sizes` and `offline` by map id. */
-type State = { sizes: Record<string, Size>; offline: Record<string, boolean>; saving: { map: string; done: number; total: number } | null };
+/** `sizes`, `offline` and `hub` (what Ready's server has) by map id. */
+type State = { sizes: Record<string, Size>; offline: Record<string, boolean>; hub: Record<string, Size>; saving: { map: string; done: number; total: number } | null };
 
 // ---------------------------------------------------------------- state shown on the page
 
-let state: State = { sizes: {}, offline: {}, saving: null };
+let state: State = { sizes: {}, offline: {}, hub: {}, saving: null };
 const listeners = new Set<() => void>();
 const set = (p: Partial<State>) => {
   if ((Object.keys(p) as (keyof State)[]).every((k) => state[k] === p[k])) return;
@@ -90,6 +91,7 @@ async function put(key: string, tile: Tile) {
   meta.put(next, totalKey(map));
   await done;
   showSize(map, next);
+  toHub(key);
 }
 
 /** The size shown on the page, a few times a second at most: every change redraws the page, also while the map moves. */
@@ -123,6 +125,83 @@ export async function clearStreetMap(map: string) {
   for (const key of [...recent.keys()]) if (parseKey(key).map === map) recent.delete(key);
   delete changed[map];
   set({ sizes: { ...state.sizes, [map]: { bytes: 0, count: 0 } } });
+}
+
+// ---------------------------------------------------------------- the copy on Ready's server, for the phones
+
+type HubMap = Size & { id: string; rev: number; cleared: number };
+const SEND_BYTES = 2 * 1024 * 1024;
+const SEND_COUNT = 100;
+const unsent = new Set<string>();
+let sendTimer = 0, sending = false;
+function toHub(key: string) { unsent.add(key); sendSoon(3000); }
+function sendSoon(ms: number) { sendTimer ||= window.setTimeout(() => { sendTimer = 0; send(); }, ms); }
+
+/** Sends what was saved, a piece at a time. What could not be sent waits for the next try. */
+async function send() {
+  if (sending) return;
+  sending = true;
+  try {
+    while (unsent.size) {
+      const { map } = parseKey(unsent.values().next().value!);
+      const keys: string[] = [], tiles: { z: number; x: number; y: number; at: number; data: Uint8Array }[] = [];
+      let size = 0;
+      for (const key of unsent) {
+        const p = parseKey(key);
+        if (p.map !== map) continue;
+        const t = recent.get(key) ?? (await stored(key));
+        keys.push(key);
+        if (t) { tiles.push({ z: p.z, x: p.x, y: p.y, at: t.at, data: new Uint8Array(t.data) }); size += t.data.byteLength; }
+        if (size >= SEND_BYTES || keys.length >= SEND_COUNT) break;
+      }
+      // Taken off first: one saved again meanwhile is then sent again.
+      keys.forEach((k) => unsent.delete(k));
+      if (!tiles.length) continue;
+      try {
+        const r = await fetch(`${BASE}/api/tiles/${map}`, { method: 'PUT', headers: { 'content-type': 'application/octet-stream' }, body: packTiles(tiles) as BodyInit, credentials: 'same-origin' });
+        if (r.status === 400) continue; // not accepted, and never will be
+        if (!r.ok) throw new Error(`Ready answered ${r.status}`);
+      } catch (e) { keys.forEach((k) => unsent.add(k)); throw e; }
+    }
+    await loadHubTiles();
+  } catch { sendSoon(5 * 60_000); } finally { sending = false; }
+}
+
+export async function loadHubTiles(): Promise<HubMap[]> {
+  const list = await api<HubMap[]>('/tiles');
+  set({ hub: Object.fromEntries(list.map((m) => [m.id, { bytes: m.bytes, count: m.count }])) });
+  return list;
+}
+
+const clearedKey = (map: string) => `ready-tiles-cleared-${map}`;
+let compared = false;
+/** Once per visit: sends what this browser saved before and Ready does not have. */
+export async function shareSavedTiles() {
+  try {
+    const list = await loadHubTiles();
+    if (compared) return;
+    compared = true;
+    for (const { id, cleared } of list) {
+      // Cleared on Ready, and what was saved before that was gone through already: only what is saved from now on is sent.
+      if (cleared && localStorage.getItem(clearedKey(id)) === String(cleared)) continue;
+      const mine = await savedTileKeys(id);
+      if (mine.size) {
+        const r = await fetch(`${BASE}/api/tiles/${id}/index`, { credentials: 'same-origin' });
+        if (!r.ok) throw new Error(`Ready answered ${r.status}`);
+        const view = new DataView(await r.arrayBuffer());
+        for (let p = 0; p + TILE_HEAD <= view.byteLength; p += TILE_HEAD) { const t = readTileHead(view, p); mine.delete(`${t.z}/${t.x}/${t.y}`); }
+        for (const k of mine) { const [z, x, y] = k.split('/').map(Number); unsent.add(keyOf(id, z, x, y)); }
+      }
+      if (cleared) localStorage.setItem(clearedKey(id), String(cleared));
+    }
+    if (unsent.size) sendSoon(1000);
+  } catch { compared = false; /* storage is blocked, or Ready is out of reach: next visit */ }
+}
+
+export async function clearHubTiles(map: string) {
+  for (const k of [...unsent]) if (parseKey(k).map === map) unsent.delete(k);
+  await api(`/tiles/${map}`, { method: 'DELETE' });
+  await loadHubTiles();
 }
 
 // ---------------------------------------------------------------- download
