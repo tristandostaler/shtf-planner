@@ -22,9 +22,24 @@ export const isMine = (m: Message, s = state) => personKey(m.from) === personKey
 export const chatOf = (m: Message, s = state) => (!m.to ? FAMILY : personKey(isMine(m, s) ? m.to : m.from));
 export const unreadIn = (s: State, chat: string) => s.messages.filter((m) => !isMine(m, s) && chatOf(m, s) === chat && m.rev > (s.read[chat] || 0)).length;
 export const unreadCount = (s: State) => s.messages.filter((m) => !isMine(m, s) && m.rev > (s.read[chatOf(m, s)] || 0)).length;
+/** A place, as MeshCore apps write it: m:lat,lon|label|flags */
+export const placeOf = (text: string) => { const m = /^m:(-?[\d.]+),(-?[\d.]+)\|([^|]*)\|/.exec(text); return m ? { lat: Number(m[1]), lon: Number(m[2]), label: m[3] } : null; };
+/** What a message says, in one line. */
+export const summary = (m?: Message) => (!m ? '' : m.file ? (m.file.mime.startsWith('image/') ? 'Picture' : m.file.name) : placeOf(m.text) ? 'A place' : m.text);
+/** Conversations with something unread, the latest first. */
+export function unreadChats(s: State) {
+  const chats = new Map<string, { id: string; name: string; count: number; last: Message }>();
+  for (const m of s.messages) {
+    const id = chatOf(m, s);
+    if (isMine(m, s) || m.rev <= (s.read[id] || 0)) continue;
+    const c = chats.get(id);
+    chats.set(id, { id, name: id === FAMILY ? 'Family' : m.from, count: (c?.count || 0) + 1, last: !c || m.time >= c.last.time ? m : c.last });
+  }
+  return [...chats.values()].sort((a, b) => b.last.time - a.last.time);
+}
 export const fileUrl = (id: string) => `${BASE}/api/messages/files/${id}`;
 
-let loading: Promise<void> | null = null, again = false;
+let loading: Promise<void> | null = null, again = false, toldAgain = false;
 /** Gets what is new. One at a time; asked during another, it runs once more. */
 export function loadMessages(): Promise<void> {
   if (!state.name) return Promise.resolve();
@@ -41,9 +56,10 @@ export function loadMessages(): Promise<void> {
         set({ messages, people: r.people, channel: r.channel, loaded: true, error: '' });
         more = r.more;
       }
+      toldAgain = false;
     } catch (e: any) {
-      // The server was reset: say again whose device this is.
-      if (e.status === 409) await chooseName(state.name).catch(() => {});
+      // The server does not know this device (any more): say again whose it is, once, and then ask again.
+      if (e.status === 409 && !toldAgain) { toldAgain = true; await register(state.name).then(() => { again = true; }, (x) => set({ error: x.message })); }
       else set({ error: e.message });
     } finally { loading = null; }
     if (again) { again = false; await loadMessages(); }
@@ -51,11 +67,15 @@ export function loadMessages(): Promise<void> {
   return loading;
 }
 
-export async function chooseName(name: string) {
+/** Says whose device this is. Does not load: loadMessages itself uses it, and would wait for itself. */
+async function register(name: string) {
   const r = await api(`/messages/devices/${myDevice()}`, { method: 'PUT', body: { name } });
   const other = personKey(name) !== personKey(state.name);
   set({ name: name.trim(), people: r.people, channel: r.channel, ...(other ? { messages: [], read: {}, loaded: false } : {}) });
   keep();
+}
+export async function chooseName(name: string) {
+  await register(name);
   await loadMessages();
 }
 

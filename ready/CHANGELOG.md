@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.70.0
+
+- **Unread messages on the dashboard.** A card shows who wrote and the latest message of each conversation; tap one to open it. It goes away once you have read them in that browser.
+- Fixed: after the page was reloaded, a browser could stop getting messages and showed none as unread until you chose your name again.
+- On a phone, a red dot on **More** now also stands for unread messages, not only for alerts.
+- With the Android app 1.71 or later, phones also notify of messages when the app is closed and its reminders are off.
+
 ## 1.69.0
 
 - **The family's key as a QR code.** On **Messages**, tap **Family key** (it was **MeshCore channel**), then **Show the QR code**. A phone that cannot reach Ready scans it in the Android app 1.70 or later, under **Messages → Nearby phones → Scan the key**, instead of typing the key. Phones that reach Ready still get the key by themselves. Show the code only to your family: whoever scans it can read what the family says by radio and between nearby phones.

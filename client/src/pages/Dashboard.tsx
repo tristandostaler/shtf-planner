@@ -1,5 +1,5 @@
 import { Link, useNavigate } from 'react-router-dom';
-import { AlertTriangle, Check, ChevronDown, Clock, Info, Sparkles, ShoppingCart, Printer, Plus, ChevronRight, Droplets, Wheat, BatteryCharging, Banknote, ShieldAlert, BellRing } from 'lucide-react';
+import { AlertTriangle, Check, ChevronDown, Clock, Info, Sparkles, ShoppingCart, Printer, Plus, ChevronRight, Droplets, Wheat, BatteryCharging, Banknote, ShieldAlert, BellRing, MessagesSquare } from 'lucide-react';
 import { useDashboard, useSettings, useRows, refresh } from '../lib/store';
 import { api, uid } from '../lib/api';
 import { Ring, Bar, toast, toastError } from '../components/ui';
@@ -8,6 +8,7 @@ import { fmtVolume, fmtNum, fmtMoney, pct, scoreColor, scoreBar } from '../lib/f
 import { askAssistant, usePageContext } from '../App';
 import { useEffect, useState } from 'react';
 import { markRead } from '../lib/readAlerts';
+import { FAMILY, summary, unreadChats, useMessages } from '../lib/messages';
 import { byLevel, canRead, isLive, useLiveAlerts, useOfficialAlerts } from '../lib/liveAlerts';
 import * as C from '../../../shared/calculators.mjs';
 import { NextCheckin } from './Comms';
@@ -105,6 +106,26 @@ function LiveAlerts() {
   );
 }
 
+/** Who wrote something this browser has not shown yet, with the latest of each conversation. */
+function UnreadMessages() {
+  const chats = unreadChats(useMessages());
+  if (!chats.length) return null;
+  return (
+    <div className="card" role="region" aria-label="Unread messages" style={{ marginBottom: 16, borderColor: 'var(--accent)' }}>
+      <div className="card-head"><h2 className="row" style={{ gap: 8 }}><MessagesSquare size={18} color="var(--accent)" /> Unread messages</h2><span className="badge red">{chats.reduce((n, c) => n + c.count, 0)}</span></div>
+      <div className="col" style={{ gap: 2 }}>
+        {chats.map((c) => (
+          <Link key={c.id} className="alert-row" to={`/messages?chat=${encodeURIComponent(c.id)}`}>
+            <div className="grow" style={{ minWidth: 0 }}><div className="strong small">{c.name}</div><div className="tiny muted ellipsis">{c.id === FAMILY ? `${c.last.from}: ` : ''}{summary(c.last)}</div></div>
+            {chats.length > 1 && <span className="badge red">{c.count}</span>}
+            <ChevronRight size={16} />
+          </Link>
+        ))}
+      </div>
+    </div>
+  );
+}
+
 function LevelIcon({ level }: { level: string }) {
   return level === 'danger' ? <AlertTriangle size={16} color="var(--red)" /> : level === 'warn' ? <Clock size={16} color="var(--yellow)" /> : <Info size={16} color="var(--blue)" />;
 }
@@ -154,6 +175,7 @@ export default function Dashboard() {
       {active.length > 0 && <div style={{ marginBottom: 16 }}><CrisisLog scenarioId={active[0].id} limit={5} /></div>}
 
       <LiveAlerts />
+      <UnreadMessages />
 
       <div className="card hero">
         <Ring value={r.overall} size={148} stroke={12} color={scoreColor(r.overall)}>

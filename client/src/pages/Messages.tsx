@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { ArrowLeft, Copy, FileDown, KeyRound, MapPin, MessagesSquare, Paperclip, QrCode, Send, Users } from 'lucide-react';
-import { Link } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import { usePageContext } from '../App';
 import { confirmDialog, Empty, Modal, PageHead, toast, toastError } from '../components/ui';
 import { Qr } from '../components/Qr';
@@ -9,21 +9,20 @@ import { useRows, useSettings } from '../lib/store';
 import { initials, personColor, useSharing } from '../lib/people';
 import { sizeLabel } from '../lib/upload';
 import { IMAGE_ACCEPT, isImage, toJpegCanvas } from '../lib/images';
-import { chatOf, chooseName, FAMILY, fileUrl, isMine, loadMessages, markRead, renewChannel, sendFile, sendMessage, unreadIn, useMessages, type Message } from '../lib/messages';
+import { chatOf, chooseName, FAMILY, fileUrl, isMine, loadMessages, markRead, placeOf, renewChannel, sendFile, sendMessage, summary, unreadIn, useMessages, type Message } from '../lib/messages';
 import { familyKeyCode, personKey } from '../../../shared/messages.mjs';
 
 const PETS = ['dog', 'cat', 'other_pet'];
 const day = (t: number) => new Date(t * 1000).toLocaleDateString([], { weekday: 'long', month: 'long', day: 'numeric' });
 const hour = (t: number) => new Date(t * 1000).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
-/** A place, as MeshCore apps write it: m:lat,lon|label|flags */
-const placeOf = (text: string) => { const m = /^m:(-?[\d.]+),(-?[\d.]+)\|([^|]*)\|/.exec(text); return m ? { lat: Number(m[1]), lon: Number(m[2]), label: m[3] } : null; };
-const summary = (m?: Message) => (!m ? '' : m.file ? (m.file.mime.startsWith('image/') ? 'Picture' : m.file.name) : placeOf(m.text) ? 'A place' : m.text);
 
 export default function Messages() {
   // Only the page: what people write to each other is not for the assistant.
   usePageContext('Messages page (messages between people; the assistant cannot read or send them)');
   const s = useMessages();
-  const [open, setOpen] = useState<string | null>(null);
+  // The dashboard links to one conversation.
+  const [params] = useSearchParams();
+  const [open, setOpen] = useState<string | null>(params.get('chat'));
   const [mesh, setMesh] = useState(false);
   const [code, setCode] = useState(false);
   const [renaming, setRenaming] = useState(false);
