@@ -55,13 +55,16 @@ test('the assistant cannot set or change photo links', () => {
 
 test('pruning keeps photos in use or in the activity log', () => {
   const d = db.getDb();
-  const used = photos.addPhoto(PNG).id;
+  // Four different pictures: the same one is only kept once.
+  let n = 10;
+  const other = () => Buffer.concat([PNG, Buffer.from([n++])]);
+  const used = photos.addPhoto(other()).id;
   crud.create('members', { name: 'Cy', photo_id: used }, { ...ctx(), nolog: true });
-  const logged = photos.addPhoto(PNG).id;
+  const logged = photos.addPhoto(other()).id;
   const m = crud.create('members', { name: 'Di', photo_id: logged }, ctx());
   crud.update('members', m.id, { photo_id: null }, ctx()); // still in the log, so undo can bring it back
-  const orphan = photos.addPhoto(PNG).id;
-  const fresh = photos.addPhoto(PNG).id;
+  const orphan = photos.addPhoto(other()).id;
+  const fresh = photos.addPhoto(other()).id;
   d.prepare(`UPDATE photos SET created_at = '2000-01-01T00:00:00.000Z' WHERE id IN (?, ?, ?)`).run(used, logged, orphan);
   photos.prunePhotos();
   const left = new Set(d.prepare('SELECT id FROM photos').all().map((r) => r.id));

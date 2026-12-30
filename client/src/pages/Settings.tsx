@@ -10,6 +10,7 @@ import { Link } from 'react-router-dom';
 import { SettingField } from './Household';
 import { BinderFields } from './Binder';
 import { SuggestInput } from '../components/SuggestInput';
+import { AndroidAppCard } from '../components/AndroidAppCard';
 import { StorageCard } from '../components/StorageCard';
 import { ONLINE_MAPS, onlineMap } from '../../../shared/maptiles.mjs';
 
@@ -451,6 +452,8 @@ export default function SettingsPage() {
             <Seg value={s.units} onChange={(v) => saveSettings({ units: v })} options={[{ value: 'imperial', label: 'Imperial (gal)' }, { value: 'metric', label: 'Metric (L)' }]} />
           </div>
         </div>
+
+        <AndroidAppCard />
 
         <StorageCard />
 

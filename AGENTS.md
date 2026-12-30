@@ -49,6 +49,7 @@ Several changes in one session can share one version bump; bump once before the 
 | `server/textbooks.mjs` | Pages of LibreTexts archives, made from their JSON (`Zim.html()`), and TeX formulas as text. Ported to the Android app as `Textbook.kt`: change both, and keep `test/lib/formulas.json` the same as its copy there |
 | `server/library-preview.mjs` | Looking inside an item before downloading it: a file read on its site with HTTP ranges, under the same `Zim` and `Epub` readers. Those are synchronous: a missing piece throws an error with `pending`, is fetched, and the call runs again, so they must stay free of side effects and pass such errors on. Android's is `RemoteFile.kt` |
 | `server/zim-map.mjs` | Maps inside Kiwix archives (maps2zim): tiles, style, fonts and places. A map in the library is also an offline map: `library.mjs` hands them to `maps.mjs` (`setShelf`), where their id is `LIBRARY_MAPS` (1,000,000,000) + the library id; renaming or deleting one goes to the library. Ported to the Android app as `ZimMap.kt` (there `VectorTilePainter.kt` draws the tiles): change both |
+| `server/android-app.mjs`, `components/AndroidAppCard.tsx` | A copy of the Android app (APK) from its GitHub releases, checked by SHA-256, for phones on the network. `/get-app` is before the passcode on purpose: never add anything of the plan to it |
 | `server/library-worker.mjs` | Full-text index of one archive in a worker thread, in its own SQLite file `<id>.idx` |
 | `shared/library-catalog.mjs` | Library categories, suggestions (names and sizes checked against the live Kiwix catalog) and the catalog parser. Ported as `LibraryCatalog.kt` |
 | `server/textfiles.mjs` | Text of saved emails (.eml, MIME parts), HTML and text files, for indexing receipts and warranties |
@@ -116,6 +117,7 @@ Use a throwaway `DATA_DIR` for manual testing; the default `./data/ready.db` is 
   assistant learns it automatically through `schemaSummary()`.
 - **Undo:** every write goes through `crud` with a `batch` id. Keep it that way, so a user edit or a whole assistant
   turn can be undone as one step.
+- **A phone can stand in for this server** (Android: `StandIn.kt`). Phones then share their unsent changes, so the same change can arrive from several of them: `crud.createOnce` (header `x-create-once`, by batch) makes a new record once, `/api/history/:batch` tells a phone whether a change arrived already, and `addPhoto` keeps the same picture once. `/api/standin` gives the key by which the phones know each other; `at` in the bootstrap tells whose copy is newer. Keep those working, and `updated_at` changing with every write.
 - **Assistant tools:** add the definition to `TOOL_DEFS` (or `WEB_TOOL_DEFS`) and a case in `runTool` in
   `server/ai/tools.mjs`, plus a label in `TOOL_LABELS` in `agent.mjs`. `runTool` may return a promise.
 - **Local network stays blocked.** Any outbound request made on the assistant's behalf must go through

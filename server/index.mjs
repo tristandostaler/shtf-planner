@@ -13,6 +13,7 @@ import * as ds from './deepseek/auth.mjs';
 import { runTurn, chatMessagesForClient, rewindChat, replaceMessage, storeImages, storeDocuments, suggestFields } from './ai/agent.mjs';
 import { saveAttachedDocument } from './ai/tools.mjs';
 import * as vault from './vault.mjs';
+import * as androidApp from './android-app.mjs';
 import * as photos from './photos.mjs';
 import * as gdrive from './gdrive.mjs';
 import * as maps from './maps.mjs';
@@ -107,6 +108,23 @@ app.post('/api/session', wrap(async (req, res) => {
   res.setHeader('Set-Cookie', `ready_session=${sessionToken()}; HttpOnly; SameSite=Lax; Path=/; Max-Age=${60 * 60 * 24 * 180}`);
   return { ok: true };
 }));
+
+// ---------------- the Android app, for phones without it ----------------
+// Before the passcode on purpose: the app is public, and a new phone has no session yet. Only once somebody fetched it (POST /api/android-app).
+const androidApk = (req, res, next) => { const a = androidApp.apk(); if (!a) return next(); req.apk = a; next(); };
+app.get('/get-app', androidApk, (req, res, next) => {
+  if (!req.apk) return next();
+  res.setHeader('Cache-Control', 'no-store');
+  res.setHeader('Content-Security-Policy', "default-src 'none'; style-src 'unsafe-inline'");
+  res.type('html').send(androidApp.page(req.apk, viaIngress(req) || !req.headers.host ? '' : `${req.protocol}://${req.headers.host}`));
+});
+app.get('/get-app/:name', androidApk, (req, res, next) => {
+  if (!req.apk || !/\.apk$/i.test(req.params.name)) return next();
+  res.setHeader('Content-Type', 'application/vnd.android.package-archive');
+  res.setHeader('Content-Disposition', `attachment; filename="Ready-${req.apk.version}.apk"`);
+  res.sendFile(req.apk.path, { cacheControl: false }, (e) => { if (e && !res.headersSent) next(e); });
+});
+
 app.use('/api', (req, res, next) => (authed(req) ? next() : res.status(401).json({ error: 'Passcode required', code: 'PASSCODE' })));
 
 // ---------------- data ----------------
@@ -119,14 +137,26 @@ app.put('/api/defaults/:collection', wrap((req) => { const ctx = userCtx(req); r
 app.get('/api/bootstrap', wrap(() => {
   const data = {};
   for (const n of COLLECTION_NAMES) data[n] = crud.list(n, { limit: 5000 });
-  return { settings: crud.getSettings(), data, rev: crud.planRev() };
+  // `at` lets phones without this Hub tell whose copy is newer.
+  return { settings: crud.getSettings(), data, rev: crud.planRev(), at: Date.now() };
 }));
 // Has anything changed since `rev`? Asked by the Android app, and by browsers whose live connection is not getting through.
 app.get('/api/changes', wrap(() => ({ rev: crud.planRev() })));
+// The key by which phones of this Hub know each other when one of them stands in for it.
+app.get('/api/standin', wrap((req, res) => {
+  res.setHeader('Cache-Control', 'no-store');
+  let key = getSecret('standin_key');
+  if (!key) { key = randomBytes(32).toString('hex'); setSecret('standin_key', key); }
+  return { key };
+}));
+app.get('/api/android-app', wrap(() => androidApp.status()));
+app.post('/api/android-app', wrap(() => { androidApp.fetchLatest(); return androidApp.status(); }));
 
 app.get('/api/c/:collection', wrap((req) => crud.list(req.params.collection, { search: req.query.search, filter: req.query.filter ? JSON.parse(req.query.filter) : {}, limit: 5000 })));
 const userCtx = (req) => ({ source: 'user', batch: /^[\w-]{8,64}$/.test(req.get('x-batch') || '') ? req.get('x-batch') : crud.newBatch() });
-app.post('/api/c/:collection', wrap((req) => crud.create(req.params.collection, req.body, userCtx(req))));
+// `x-create-once`: several phones may bring the same new record, each with the same batch; only the first one creates it.
+app.post('/api/c/:collection', wrap((req) => (req.get('x-create-once') && req.get('x-batch')
+  ? crud.createOnce(req.params.collection, req.body, userCtx(req)) : crud.create(req.params.collection, req.body, userCtx(req)))));
 app.patch('/api/c/:collection/:id', wrap((req) => crud.update(req.params.collection, req.params.id, req.body, userCtx(req))));
 app.delete('/api/c/:collection/:id', wrap((req) => crud.remove(req.params.collection, req.params.id, userCtx(req))));
 app.post('/api/c/:collection/bulk', wrap((req) => {
@@ -840,6 +870,7 @@ if (process.env.DIRECT_ACCESS === '0') {
   console.log(`\n  ▲ Ready — SHTF planner running at http://${loop ? 'localhost' : HOST}:${PORT}\n`);
   if (!loop && !PASSCODE) console.warn('  ⚠  Listening on the network without APP_PASSCODE. Anyone on your network can read your plan and use your DeepSeek credits.\n');
 }));
+if (process.env.APP_SYNC !== '0') androidApp.startRefresh();
 if (process.env.GDRIVE_SYNC !== '0') gdrive.startScheduler();
 alertReads.watch();
 if (process.env.HA_SYNC !== '0') ha.startPolling();

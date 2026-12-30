@@ -97,6 +97,7 @@ npm test             # server tests (throwaway database)
 | `HA_SYNC` | on | Set to `0` to stop reading Home Assistant sensors |
 | `ALERTS_POLL_MINUTES` | `10` | How often official alerts are checked (when turned on in Settings) |
 | `ALERTS_SYNC` | on | Set to `0` to never check official alerts |
+| `APP_SYNC` | on | Set to `0` to not update the copy of the Android app daily |
 
 ### Manuals
 
@@ -129,6 +130,14 @@ HOST=0.0.0.0 APP_PASSCODE='choose-something-long' npm start
 ```
 
 Open `http://<computer-ip>:8787` on the phone and use "Add to Home Screen". Opened this way the DeepSeek sign-in uses the paste step described under Home Assistant below, or you can sign in once from the computer itself. This is plain HTTP on your home network, so only do it on a network you trust. Keep it on your own machine or home network; don't expose it to the internet.
+
+### Hand out the Android app
+
+[Ready for Android](https://github.com/tristandostaler/Ready-Android/releases/latest) works offline and keeps its own copy of the plan. **Settings → Android app** gets a copy of it from GitHub (checked against GitHub's checksum) and keeps it up to date once a day. Phones on your network then install it from this server, also without internet: scan the code shown there, or open `/get-app` in the phone's browser. That page needs no passcode, because a new phone has none: it has only the app, and nothing of your plan. Set `APP_SYNC=0` to turn the daily update off.
+
+### When the server is out of reach
+
+With the Android app 1.69 or later, one of the phones can stand in for the server (in the app: **More → Stand-in Hub**). The others find it on the home network or as a nearby phone, and their plans stay the same: supplies, lists, tasks, places, settings and photos. When the server is back, whichever phone reaches it first brings all the changes, and each arrives once. Every phone must have synced with version 1.68 or later once before that, to get the key by which they know each other. Browsers cannot use a stand-in.
 
 ## Run it in Home Assistant
 

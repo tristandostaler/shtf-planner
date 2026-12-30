@@ -258,6 +258,17 @@ export function create(name, data, ctx = { source: 'user', batch: newBatch() }) 
   });
 }
 
+/**
+ * Creates a record unless this batch already did: then gives that one as it is now, or 410 when it was deleted since. For changes that reach the server more
+ * than once: from several phones that shared them while the server was away, or again after an answer that got lost.
+ */
+export function createOnce(name, data, ctx) {
+  col(name);
+  const made = getDb().prepare("SELECT record_id FROM changelog WHERE batch = ? AND collection = ? AND op = 'create' ORDER BY id LIMIT 1").get(ctx.batch, name);
+  if (!made) return create(name, data, ctx);
+  try { return get(name, made.record_id); } catch { throw Object.assign(new Error('That was added before, and deleted since'), { status: 410, code: 'DELETED' }); }
+}
+
 export function update(name, id, changes, ctx = { source: 'user', batch: newBatch() }) {
   return tx(() => {
     const before = get(name, id);
@@ -397,7 +408,7 @@ export function undoBatch(batch) {
       if (e.op === 'create') { if (exists) getDb().prepare(`DELETE FROM ${e.collection} WHERE id = ?`).run(e.record_id); }
       else if (e.op === 'update' && exists) {
         const fields = Object.keys(collections[e.collection].fields);
-        getDb().prepare(`UPDATE ${e.collection} SET ${fields.map((k) => `${k} = ?`).join(', ')} WHERE id = ?`)
+        getDb().prepare(`UPDATE ${e.collection} SET ${fields.map((k) => `${k} = ?`).join(', ')}, updated_at = strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id = ?`)
           .run(...fields.map((k) => toSql(before[k])), e.record_id);
       } else if (e.op === 'delete' && !exists) {
         const keys = ['id', 'created_at', ...Object.keys(collections[e.collection].fields)];

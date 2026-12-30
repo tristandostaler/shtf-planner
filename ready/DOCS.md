@@ -123,6 +123,12 @@ In the Home Assistant Android app, which cannot open the print dialog, **Save PD
 
 Ready runs on your Home Assistant, so it is unreachable when Home Assistant is off or the home network is down. On **Print binder**, use **Offline copy for phones** to save the whole plan as one file that opens in any browser without Ready. It includes the reference cards and the Field tools calculators. Pick **Markdown** or **Plain text** next to the button for a copy to keep in a notes app or open on a basic device (those leave out the calculators). Keep it on every phone, and save a new copy after big changes. It contains your household's personal and medical details.
 
+**A phone can stand in for Ready** (Android app 1.69 or later): someone taps **More → Stand-in Hub → Stand in for the Hub** in the app, and the family's phones keep their plans the same through that phone, over the home network or directly from phone to phone. When Ready is back, the changes arrive here by themselves, each of them once. Each phone must have synced with Ready 1.68 or later once before you need this. Browsers cannot use a stand-in.
+
+## The Android app
+
+**Settings → Android app** keeps a copy of Ready's Android app here, so that phones can install it without internet. Get the copy once; it is then updated daily. Inside Home Assistant, the download works on phones that are signed in to Home Assistant. For other phones, turn on [direct access](#direct-access-optional) and scan the code shown on that card at the direct address: the page it opens needs no passcode, and has only the app.
+
 ## Official alerts
 
 On the **Alerts** page (menu → Overview) or in **Settings → Home location**, choose the US National Weather Service or Environment Canada to get official weather and emergency alerts for your home every 10 minutes. They show at the top of the dashboard, with those of your Home Assistant sensors, and in full on the **Alerts** page, next to the current reading of each sensor. **Mark as read** makes one step back, for the whole household, until it changes or comes back. Ready sends only your home location, rounded to about 1 km, to that service. The Ready Android app (version 1.38 or later) can also follow the alerts for where the phone is.

@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.68.0
+
+- **Hand out the Android app from Ready.** Under **Settings → Android app**, get a copy of the app once. From then on, phones on your network can install it from Ready by scanning a code, also when the internet is down. The copy is updated daily while there is internet. That page needs no passcode: it has only the app, and nothing of your plan.
+- **When Ready is out of reach, a phone can stand in for it.** With the Android app 1.69 or later, someone taps **Stand in for the Hub** on their phone, and the family's phones keep their plans the same through it, over the home network or directly from phone to phone. Once Ready is back, the changes arrive here, each of them once. Update Ready and let every phone sync with it once before you need this.
+- The same picture sent by several phones is kept once.
+
 ## 1.67.0
 
 - **Messages.** Write to the whole family or to one person, and send pictures and files up to 10 MB, on the new **Messages** page (menu → Plan) in a browser or in the Android app. Choose your name once per device; use the same name on all of yours.

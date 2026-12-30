@@ -28,6 +28,9 @@ export function addPhoto(buf) {
   if (buf.length > MAX_PHOTO_BYTES) throw err(`Photos can be at most ${MAX_PHOTO_BYTES / 1024 / 1024} MB`, 413);
   const mime = sniffImage(buf);
   if (!mime) throw err('Use a JPEG, PNG, WebP or GIF picture');
+  // The same picture, from another phone or sent again: one photo. Counts as new, so that it is not pruned before its record says that it uses it.
+  const same = getDb().prepare('SELECT id FROM photos WHERE length(data) = ? AND data = ? LIMIT 1').get(buf.length, buf);
+  if (same) { getDb().prepare("UPDATE photos SET created_at = strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id = ?").run(same.id); return { id: same.id, mime, size: buf.length }; }
   const id = Number(getDb().prepare('INSERT INTO photos(mime, data) VALUES (?, ?)').run(mime, buf).lastInsertRowid);
   return { id, mime, size: buf.length };
 }
