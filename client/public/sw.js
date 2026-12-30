@@ -15,7 +15,7 @@ self.addEventListener('activate', (e) => {
 self.addEventListener('fetch', (e) => {
   const url = new URL(e.request.url);
   if (e.request.method !== 'GET' || url.origin !== location.origin) return;
-  if (/\/api\/(events|changes|people)$/.test(url.pathname) || url.pathname.startsWith('/oauth')) return;
+  if (/\/api\/(events|changes|people)$/.test(url.pathname) || url.pathname.startsWith('/oauth') || url.pathname.startsWith('/api/tiles')) return;
   if (LIBRARY_RE.test(url.pathname) || /\/get-app(\/|$)/.test(url.pathname)) return;
   if (MAP_RE.test(url.pathname) && !e.request.headers.has('range')) {
     e.respondWith(caches.open(TILES).then((c) => c.match(e.request).then((hit) => hit || fetch(e.request).then((r) => {

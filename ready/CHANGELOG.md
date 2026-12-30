@@ -1,10 +1,16 @@
 # Changelog
 
-## 1.71.0
+## 1.72.0
 
 - **Notifications of messages in your browser.** Open **Messages** and tap **Turn on notifications**, once in each browser. They come while Ready is open, also in the background. With your own https address they can also come when Ready is closed; that needs internet. On an iPhone or iPad, first add Ready to the Home Screen. Browsers only allow notifications on a secure (https) address.
 - **What you read on one device is read on all of them.** Unread messages, and their notifications in an open Ready, go away on every browser with your name, and on phones with the Android app 1.72 or later.
 - Somebody who uses Messages for the first time no longer sees everything the family wrote before as unread.
+
+## 1.71.0
+
+- **Phones can take the online maps from Ready.** The street, topographic, dark and satellite maps you look at or save in a browser are now also copied to Ready. With the Android app 1.72 or later, phones take those areas from Ready instead of the internet, also when the internet is down, and can copy a whole map at once: on the app's **Offline maps**, tap the map's name, then the download button next to a map.
+- Areas you saved before are sent when that browser next opens **Offline maps**. Leave the page open a while if you saved a lot.
+- The copy takes space on Ready's disk, and stops growing when less than 500 MB is free. To delete it, use **Clear Ready’s copy** under the list on **Offline maps**. Home Assistant backups leave it out.
 
 ## 1.70.0
 

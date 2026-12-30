@@ -17,6 +17,7 @@ import * as androidApp from './android-app.mjs';
 import * as photos from './photos.mjs';
 import * as gdrive from './gdrive.mjs';
 import * as maps from './maps.mjs';
+import * as tilecache from './tilecache.mjs';
 import * as manuals from './manuals.mjs';
 import * as library from './library.mjs';
 import * as preview from './library-preview.mjs';
@@ -435,6 +436,20 @@ app.get('/api/maps/:id/file', wrap((req, res) => {
   if (row.kind !== 'pdf') throw Object.assign(new Error('Only PDF maps can be opened as a file'), { status: 400 });
   res.setHeader('Content-Security-Policy', "sandbox; default-src 'none'");
   return new Promise((resolve, reject) => res.sendFile(path, { headers: { 'Content-Type': 'application/pdf', 'Cache-Control': 'private, max-age=86400' } }, (e) => (e && !res.headersSent ? reject(e) : resolve())));
+}));
+
+// ---------------- the online maps' tiles that browsers saved, for the phones ----------------
+app.get('/api/tiles', wrap(() => tilecache.listTileMaps()));
+app.put('/api/tiles/:map', express.raw({ type: 'application/octet-stream', limit: tilecache.MAX_PACK_BYTES }), wrap((req) => tilecache.addTiles(req.params.map, req.body)));
+app.delete('/api/tiles/:map', wrap((req) => tilecache.clearTiles(req.params.map)));
+const packed = (res, body) => { res.set({ 'Content-Type': 'application/octet-stream', 'Cache-Control': 'no-store' }).end(body); };
+app.get('/api/tiles/:map/index', wrap((req, res) => packed(res, tilecache.tileIndex(req.params.map))));
+app.post('/api/tiles/:map/get', wrap((req, res) => packed(res, tilecache.packedTiles(req.params.map, req.body?.tiles))));
+app.get('/api/tiles/:map/:z/:x/:y', wrap((req, res) => {
+  const t = tilecache.readTile(req.params.map, req.params.z, req.params.x, req.params.y);
+  if (!t) throw Object.assign(new Error('Not saved here'), { status: 404 });
+  if (!t.data.length) { res.status(204).end(); return; } // the map has no picture there
+  res.set({ 'Content-Type': t.data[0] === 0x89 ? 'image/png' : t.data[0] === 0xff ? 'image/jpeg' : 'image/webp', 'Cache-Control': 'no-store' }).end(t.data);
 }));
 
 // ---------------- receipts & warranties ----------------

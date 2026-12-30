@@ -10,7 +10,7 @@ import { spawnSync } from 'node:child_process';
 import { DatabaseSync } from 'node:sqlite';
 
 /** Folders under DATA_DIR that hold files. A new one must be added here, or it is left behind by a move. */
-export const DATA_DIRS = ['maps', 'manuals', 'library', 'android-app'];
+export const DATA_DIRS = ['maps', 'manuals', 'library', 'android-app', 'tiles'];
 const DB = 'ready.db';
 const DB_FILES = [DB, `${DB}-wal`, `${DB}-shm`];
 export const CARD_FOLDER = 'ready-planner';

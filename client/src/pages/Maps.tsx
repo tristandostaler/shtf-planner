@@ -9,7 +9,7 @@ import { Map as MapIcon, Star, Upload, Trash2, LocateFixed, Plus, Home, ZoomIn, 
 import * as C from '../../../shared/calculators.mjs';
 import { BASE } from '../lib/api';
 import { sizeLabel, uploadInPieces } from '../lib/upload';
-import { streetStyle, keepFilled, useStreetMap, loadStreetMapSize, savedTileKeys, clearStreetMap, saveTiles, cancelSaving } from '../lib/streetMap';
+import { streetStyle, keepFilled, useStreetMap, loadStreetMapSize, savedTileKeys, clearStreetMap, saveTiles, cancelSaving, shareSavedTiles, clearHubTiles } from '../lib/streetMap';
 import { AREA_TILE_LIMIT, ONLINE_MAPS, VIEW_MAX_ZOOM, ancestorPart, onlineMap, countTiles, defaultRange, listTiles, zoomDetail } from '../../../shared/maptiles.mjs';
 import { useMaps, useRows, useSettings, saveSettings, loadMaps, updateRow, deleteRow } from '../lib/store';
 import { Modal, PageHead, Empty, toast, toastError, confirmDialog, InlineEdit, Bar } from '../components/ui';
@@ -292,7 +292,7 @@ function SaveAreaDialog({ map, area, onClose }: { map: string; area: Area; onClo
       <button className="btn primary" disabled={!fresh || !count || tooMany} onClick={save}><Download size={15} /> Save</button>
     </>}>
       <div className="col" style={{ gap: 12 }}>
-        <p className="small muted">Saves the area on screen of the map you are viewing ({name}), on this device only. Pick the zoom levels: lower ones cover a big area with little detail, higher ones add detail but many more tiles.</p>
+        <p className="small muted">Saves the area on screen of the map you are viewing ({name}), on this device, with a copy on Ready for the phones. Pick the zoom levels: lower ones cover a big area with little detail, higher ones add detail but many more tiles.</p>
         <div className="field"><label htmlFor="area-lo">From zoom <b className="num">{lo}</b></label>
           <input id="area-lo" type="range" min={0} max={maxzoom} value={lo} onChange={(e) => { const v = Number(e.target.value); setRange([v, Math.max(v, hi)]); }} /></div>
         <div className="field"><label htmlFor="area-hi">To zoom <b className="num">{hi}</b></label>
@@ -728,12 +728,17 @@ export default function MapsPage() {
   const [edit, setEdit] = useState<any>(null);
   const [focus, setFocus] = useState<any>(null);
   const street = useStreetMap();
-  useEffect(() => { loadStreetMapSize(); }, []);
+  useEffect(() => { loadStreetMapSize(); shareSavedTiles(); }, []);
   const savedSize = (map: string) => street.sizes[map]?.bytes || 0;
   const clearStreet = async (map: string) => {
     const { name } = onlineMap(map)!;
     if (!(await confirmDialog(`Clear what is saved of “${name}”?`, { danger: true, ok: 'Clear', detail: `Deletes the ${sizeLabel(savedSize(map))} of this map saved in this browser, from browsing and from saved areas. It downloads again when you view the map online. Your other maps and places are kept.` }))) return;
     try { await clearStreetMap(map); toast(`${name}: saved areas cleared`); } catch (e) { toastError(e); }
+  };
+  const clearHub = async (map: string) => {
+    const { name } = onlineMap(map)!;
+    if (!(await confirmDialog(`Clear Ready’s copy of “${name}”?`, { danger: true, ok: 'Clear', detail: `Deletes the ${sizeLabel(street.hub[map]?.bytes || 0)} of this map kept on Ready for the phones. What is saved in browsers and on phones stays. Areas saved or refreshed from now on are copied to Ready again.` }))) return;
+    try { await clearHubTiles(map); toast(`${name}: Ready’s copy cleared`); } catch (e) { toastError(e); }
   };
   const fileRef = useRef<HTMLInputElement>(null);
   usePageContext(`Offline maps page (${maps.length} maps, ${wps.length} waypoints${online || sel ? `, viewing "${online ? onlineMap(online)!.name : sel.name}"` : ''})`);
@@ -995,8 +1000,9 @@ export default function MapsPage() {
                 </div>
               ))}
               {online && <div className="col small" style={{ gap: 8, padding: '4px 16px 14px' }}>
-                <span className="muted">Areas you view stay available without internet, and are refreshed monthly. To save more at once, use the <Download size={13} style={{ verticalAlign: -2 }} aria-label="download" /> button on the map. New areas come from {onlineMap(online)!.by}, which sees the area you look at. Each map is saved separately. What is saved stays in this browser; it is not shared with your other devices.</span>
-                <div><button className="btn sm ghost danger" onClick={() => clearStreet(online)} disabled={!!street.saving || !street.sizes[online]?.count}><Trash2 size={14} /> Clear saved areas of this map</button></div>
+                <span className="muted">Areas you view stay available without internet, and are refreshed monthly. To save more at once, use the <Download size={13} style={{ verticalAlign: -2 }} aria-label="download" /> button on the map. New areas come from {onlineMap(online)!.by}, which sees the area you look at. Each map is saved separately. What is saved here is also copied to Ready{street.hub[online]?.count ? ` (${sizeLabel(street.hub[online].bytes)} from all browsers)` : ''}, where the Android app can take it, without internet too.</span>
+                <div><button className="btn sm ghost danger" onClick={() => clearStreet(online)} disabled={!!street.saving || !street.sizes[online]?.count}><Trash2 size={14} /> Clear saved areas of this map</button>
+                  {!!street.hub[online]?.count && <button className="btn sm ghost danger" onClick={() => clearHub(online)}><Trash2 size={14} /> Clear Ready’s copy</button>}</div>
               </div>}
             </div>
           </div>
