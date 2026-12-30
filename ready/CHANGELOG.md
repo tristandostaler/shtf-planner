@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.73.1
+
+- **Open map** in a message, and every other link to a place, now opens your default map (**Settings → Default map**, or the star next to a map). It used to open the first offline map that covers the place. If the place is outside your default map, an offline map that covers it still opens instead.
+- Update the Android app to 1.76 for the same fix there.
+
 ## 1.73.0
 
 - **Send places in Messages.** The pin button next to the message sends a waypoint, a meeting point, where you are, coordinates, or any spot you choose on the map, with or without a text ("Join me here"). Whoever gets it can open it on the map or save it as a waypoint.

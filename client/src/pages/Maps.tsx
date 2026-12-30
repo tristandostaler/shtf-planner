@@ -752,7 +752,8 @@ export default function MapsPage() {
     const lat = Number(sp.get('lat')), lon = Number(sp.get('lon'));
     if (sp.get('lat') && Number.isFinite(lat) && Number.isFinite(lon)) { setFocus({ lat, lon, z: Number(sp.get('z')) || 14 }); if (!sp.get('place')) setPicked({ lat, lon, pin: true, label: sp.get('label') || undefined }); }
   }, [sp]);
-  // The map to open on: one covering the place being shown, else the default map (Settings), else the first tile map.
+  // The map to open on: the default map (Settings), unless it doesn't reach the place being shown; then an offline map
+  // that covers the place, else the first tile map.
   const defaultMap = String(s.default_map ?? '');
   const opened = useRef(false);
   useEffect(() => {
@@ -760,10 +761,12 @@ export default function MapsPage() {
     if (!sel && maps.length) {
       const tile = maps.filter((m: any) => m.kind !== 'pdf');
       const lat = Number(sp.get('lat')), lon = Number(sp.get('lon'));
-      const covering = sp.get('lat') ? tile.find((m: any) => m.bounds && lon >= m.bounds[0] && lon <= m.bounds[2] && lat >= m.bounds[1] && lat <= m.bounds[3]) : null;
+      const inside = (b: any) => !!b && lon >= b[0] && lon <= b[2] && lat >= b[1] && lat <= b[3];
+      const covering = sp.get('lat') ? tile.find((m: any) => inside(m.bounds)) : null;
       const chosen = maps.find((m: any) => String(m.id) === defaultMap);
-      setSel(covering || chosen || tile.find((m) => !m.library_id) || tile[0] || maps[0]);
-      if (!opened.current && !covering && onlineMap(defaultMap)) setOnline(defaultMap);
+      const reaches = chosen && (!sp.get('lat') || (chosen.kind === 'pdf' ? inside(chosen.georef?.bounds) : !chosen.bounds || inside(chosen.bounds)));
+      setSel((reaches && chosen) || covering || chosen || tile.find((m) => !m.library_id) || tile[0] || maps[0]);
+      if (!opened.current && onlineMap(defaultMap)) setOnline(defaultMap);
     }
     if (!opened.current && !maps.length && onlineMap(defaultMap)) setOnline(defaultMap);
     if (maps.length || onlineMap(defaultMap)) opened.current = true;

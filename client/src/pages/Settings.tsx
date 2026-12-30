@@ -550,7 +550,7 @@ function DefaultMapField() {
         {ONLINE_MAPS.map((m) => <option key={m.id} value={m.id}>{m.name} ({m.by}, saved as you browse)</option>)}
         {maps.map((m: any) => <option key={m.id} value={String(m.id)}>{m.name}{m.kind === 'pdf' ? ' (PDF)' : ''}</option>)}
       </select>
-      <span className="hint">The map the Maps page opens on. A link to a place still opens an offline map that covers it. You can also pick it with the star next to each map on the Maps page.{missing ? ' The map chosen before was deleted, so the first offline map opens.' : ''}</span>
+      <span className="hint">The map the Maps page opens on, also from a link to a place. If the place is outside that map, an offline map that covers it opens instead. You can also pick it with the star next to each map on the Maps page.{missing ? ' The map chosen before was deleted, so the first offline map opens.' : ''}</span>
     </div>
   );
 }
