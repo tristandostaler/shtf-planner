@@ -1,8 +1,9 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { ArrowLeft, Copy, FileDown, LocateFixed, Map as MapIcon, MapPin, MapPinPlus, MessagesSquare, Paperclip, RadioTower, Send, Smile, SmilePlus, Users, X } from 'lucide-react';
+import { ArrowLeft, Copy, FileDown, KeyRound, LocateFixed, Map as MapIcon, MapPin, MapPinPlus, MessagesSquare, Paperclip, QrCode, Send, Smile, SmilePlus, Users, X } from 'lucide-react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { usePageContext } from '../App';
 import { confirmDialog, Empty, Modal, PageHead, toast, toastError } from '../components/ui';
+import { Qr } from '../components/Qr';
 import { SuggestInput } from '../components/SuggestInput';
 import { RecordForm } from '../components/RecordForm';
 import { useRows, useSettings } from '../lib/store';
@@ -10,7 +11,7 @@ import { initials, personColor, useSharing, watchMe } from '../lib/people';
 import { sizeLabel } from '../lib/upload';
 import { IMAGE_ACCEPT, isImage, toJpegCanvas } from '../lib/images';
 import { chatOf, chooseName, conversation, FAMILY, fileUrl, isMine, loadMessages, markRead, react, renewChannel, sendFile, sendMessage, unreadIn, useMessages, type Message, type Reaction } from '../lib/messages';
-import { personKey } from '../../../shared/messages.mjs';
+import { familyKeyCode, personKey } from '../../../shared/messages.mjs';
 import { EMOJI_GROUPS, findPositions, isReaction, oneLine, onlyEmojis, placeText, QUICK_REACTIONS, splitPlace } from '../../../shared/richmessages.mjs';
 import { parsePosition } from '../../../shared/calculators.mjs';
 
@@ -38,6 +39,7 @@ export default function Messages() {
     setSp({}, { replace: true });
   }, [sp]);
   const [mesh, setMesh] = useState(false);
+  const [code, setCode] = useState(false);
   const [renaming, setRenaming] = useState(false);
   useEffect(() => { loadMessages(); }, []);
   const chats = useMemo(() => {
@@ -57,7 +59,7 @@ export default function Messages() {
   return (
     <div className={`page ${chat && !renaming ? 'msg-reading' : ''}`}>
       <PageHead eyebrow={<><MessagesSquare size={14} /> Plan</>} title="Messages" sub="Write to the whole family or to one person, in a browser or the Android app. Phones with a MeshCore radio also get messages without internet."
-        actions={s.name ? <button className="btn" onClick={() => setMesh(true)}><RadioTower size={16} /> MeshCore channel</button> : undefined} />
+        actions={s.name ? <button className="btn" onClick={() => { setCode(false); setMesh(true); }}><KeyRound size={16} /> Family key</button> : undefined} />
       {!s.name || renaming ? <NameForm onDone={() => { setRenaming(false); setOpen(null); }} /> : (
         <>
         {place && !chat && <div className="card tight row" role="status" style={{ marginBottom: 12, gap: 8 }}><MapPin size={16} /><span className="grow">Choose who to send <b>{place.label || coords(place)}</b> to.</span><button className="btn sm ghost" onClick={() => setPlace(null)}>Cancel</button></div>}
@@ -80,9 +82,18 @@ export default function Messages() {
         </>
       )}
       {s.error && <p className="small" role="alert" style={{ color: 'var(--red)' }}>{s.error}</p>}
-      {mesh && s.channel && <Modal title="The family's MeshCore channel" onClose={() => setMesh(false)}>
+      {mesh && s.channel && <Modal title="Family key" onClose={() => setMesh(false)}>
         <div className="col" style={{ gap: 12 }}>
-          <p className="small" style={{ margin: 0 }}>Phones with the Ready app and a radio set this channel up by themselves. For another MeshCore app or device, add a private channel with this name and key. Whoever has the key can read the family channel.</p>
+          <p className="small" style={{ margin: 0 }}>Phones with the Ready app that reach this server get the key by themselves. They use it for the family's MeshCore channel and between nearby phones. Whoever has it can read what the family says there.</p>
+          {code ? <div className="col" style={{ gap: 8, alignItems: 'center', textAlign: 'center' }}>
+            <Qr text={familyKeyCode(s.channel.key)} label="Code with the family's key" />
+            <span className="small">In the Android app (1.70 or later): <b>Messages → Nearby phones → Scan the key</b>. Show this code only to your family.</span>
+            <button className="btn ghost sm" onClick={() => setCode(false)}>Hide the QR code</button>
+          </div> : <div className="row wrap" style={{ gap: 10 }}>
+            <button className="btn" onClick={() => setCode(true)}><QrCode size={16} /> Show the QR code</button>
+            <span className="small muted grow" style={{ minWidth: 180 }}>For a phone that cannot reach this server.</span>
+          </div>}
+          <p className="small" style={{ margin: 0 }}>For another MeshCore app or device, add a private channel with this name and key:</p>
           {[['Name', s.channel.name], ['Key', s.channel.key]].map(([l, v]) => (
             <div key={l} className="row"><span className="muted small" style={{ width: 48 }}>{l}</span><code className="grow" style={{ wordBreak: 'break-all' }}>{v}</code>
               <button className="icon-btn" aria-label={`Copy the ${l.toLowerCase()}`} onClick={() => navigator.clipboard?.writeText(v).then(() => toast('Copied'), toastError)}><Copy size={16} /></button></div>

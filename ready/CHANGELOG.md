@@ -1,5 +1,18 @@
 # Changelog
 
+## 1.70.0
+
+- **Send places in Messages.** The pin button next to the message sends a waypoint, a meeting point, where you are, coordinates, or any spot you choose on the map, with or without a text ("Join me here"). Whoever gets it can open it on the map or save it as a waypoint.
+- **From the map too.** Tap a place or any spot on **Offline maps**, then **Send in Messages**. No waypoint is needed.
+- **Emojis and reactions.** The smiley button adds emojis to a message. The one under a message reacts to it; tap your reaction again to take it back. Between two people, you react to what the other wrote.
+- Coordinates that somebody types in a message open on the map.
+- Fixed: after reloading the page, Messages could stay on "Loading…" in browsers that never shared their position.
+- Update the Android app to 1.71 on every phone. Older versions show places and reactions as codes, such as "r:65e4:00".
+
+## 1.69.0
+
+- **The family's key as a QR code.** On **Messages**, tap **Family key** (it was **MeshCore channel**), then **Show the QR code**. A phone that cannot reach Ready scans it in the Android app 1.70 or later, under **Messages → Nearby phones → Scan the key**, instead of typing the key. Phones that reach Ready still get the key by themselves. Show the code only to your family: whoever scans it can read what the family says by radio and between nearby phones.
+
 ## 1.68.0
 
 - **Hand out the Android app from Ready.** Under **Settings → Android app**, get a copy of the app once. From then on, phones on your network can install it from Ready by scanning a code, also when the internet is down. The copy is updated daily while there is internet. That page needs no passcode: it has only the app, and nothing of your plan.

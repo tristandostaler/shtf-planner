@@ -91,7 +91,11 @@ Add MBTiles or PMTiles files, or a map PDF, on **Offline maps** (menu → Plan).
 
 **Messages** (menu → Plan) is for writing to the whole family or to one person, with pictures and files up to 10 MB, from a browser or Ready's Android app (1.60 or later). Choose your name once on each device, the same one on all of yours. Ready has no accounts, so anyone who can open it can pick any name and read that person's messages.
 
-**Without internet:** the Android app can also send messages, positions and small pictures through a MeshCore radio. Connect the radio in the app, under **Messages**. Every phone gets the key of the family's channel from here. When a phone with a radio reaches Ready, what the family said over the radio appears here too. What you write in a browser goes to phones that can reach Ready, not over the radio.
+**Places:** the pin button sends a waypoint, a meeting point, where you are, coordinates, or a spot you choose on the map. On **Offline maps**, tap a place or any spot, then **Send in Messages**. Whoever gets a place can open it on the map or save it as a waypoint. "Where I am" sends your position once, to those you write to.
+
+**Reactions:** tap the smiley under a message to react to it, and your reaction again to take it back. Phones need the Android app 1.71 or later; older ones show places and reactions as codes.
+
+**Without internet:** the Android app can also send messages, positions and small pictures through a MeshCore radio. Connect the radio in the app, under **Messages**. Every phone gets the family's key from here. For a phone that cannot reach Ready, open **Messages → Family key → Show the QR code** here and scan it in the app (1.70 or later) under **Messages → Nearby phones → Scan the key**. Show it only to your family: whoever has the key can read what is said by radio and between nearby phones. When a phone with a radio reaches Ready, what the family said over the radio appears here too. What you write in a browser goes to phones that can reach Ready, not over the radio.
 
 Ready keeps the latest 5,000 messages and 300 MB of files. They are in Home Assistant backups, not in the JSON export, and the assistant does not see them.
 

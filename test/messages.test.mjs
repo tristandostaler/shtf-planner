@@ -9,7 +9,7 @@ const { openDb, getDb } = await import('../server/db.mjs');
 openDb();
 const M = await import('../server/messages.mjs');
 const { bus, planRev } = await import('../server/crud.mjs');
-const { personKey } = await import('../shared/messages.mjs');
+const { familyKeyCode, personKey } = await import('../shared/messages.mjs');
 
 const T = 1_790_000_000;
 const PNG = Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), Buffer.alloc(100)]);
@@ -76,6 +76,11 @@ test('the family channel key: adopted from a phone once, and renewed', () => {
   M.send('phone-alex', { text: 'After a reset' });
   assert.equal(M.list('phone-sam0', { after: rev }).messages.length, 1, 'a phone that saw older ones gets it');
   assert.notEqual(M.renewChannel().key, '11'.repeat(16));
+});
+
+// The Android app reads this code (FamilyKeyCode.kt), and MessagesScreenTest.kt there has the same form.
+test('the family key as a QR code', () => {
+  assert.equal(familyKeyCode('0123456789abcdef'.repeat(2)), 'ready-family:0123456789abcdef0123456789abcdef');
 });
 
 test('old ones make room', () => {
