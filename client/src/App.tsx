@@ -4,8 +4,9 @@ import {
   LayoutDashboard, BellRing, Users, Siren, Package, ListChecks, FileText, BatteryCharging, Banknote, Radio, CalendarCheck,
   GraduationCap, ShoppingCart, Printer, History, Settings as SettingsIcon, Sparkles, Menu, WifiOff, Lock, Vault as VaultIcon, SlidersHorizontal, Map as MapIcon, Calculator, BookOpen, Library as LibraryIcon, MessagesSquare,
 } from 'lucide-react';
-import { resumeSharing } from './lib/people';
+import { myDevice, resumeSharing } from './lib/people';
 import { loadMessages, unreadCount, useMessages } from './lib/messages';
+import { onOpenChat, subscribe } from './lib/notify';
 import { bootstrap, connectLive, useStore, useDashboard } from './lib/store';
 import { canRead, useLiveAlerts } from './lib/liveAlerts';
 import { api, setUnauthorizedHandler, BASE } from './lib/api';
@@ -181,6 +182,7 @@ function Shell() {
     window.addEventListener('keydown', k);
     return () => window.removeEventListener('keydown', k);
   }, []);
+  useEffect(() => onOpenChat((chat) => nav(`/messages?chat=${encodeURIComponent(chat)}`)), []);
   const tab = (to: string) => (to === '/' ? loc.pathname === '/' : loc.pathname.startsWith(to));
   const moreActive = !['/', '/supplies', '/lists'].some((p) => (p === '/' ? loc.pathname === '/' : loc.pathname.startsWith(p)));
   return (
@@ -268,7 +270,7 @@ export default function App() {
   const [error, setError] = useState('');
   const start = () => {
     setError('');
-    bootstrap().then(() => { connectLive(); resumeSharing(); loadMessages(); setLocked(false); }).catch((e) => { if (e.code === 'PASSCODE') setLocked(true); else setError(e.message); });
+    bootstrap().then(() => { connectLive(); resumeSharing(); loadMessages().then(() => subscribe(myDevice())); setLocked(false); }).catch((e) => { if (e.code === 'PASSCODE') setLocked(true); else setError(e.message); });
   };
   useEffect(() => {
     setUnauthorizedHandler(() => setLocked(true));

@@ -8,5 +8,12 @@ export const personKey = (name) => String(name ?? '').normalize('NFC').trim().re
 /** What the id of a message is made from. `to`: null for the family. `content`: its text, or `file:` and the tag of its file. */
 export const uidSource = ({ from, to, time, content }) => `${to ? 'direct' : 'family'}\n${personKey(from)}\n${time}\n${content}`;
 
+/**
+ * Up to where a person has read each conversation is kept by the server (`reads`: conversation -> rev), the same for all their devices. The
+ * conversation is FAMILY_CHAT, or this for the one with a person (Chats.person in the Android app: change both).
+ */
+export const FAMILY_CHAT = 'family';
+export const directChat = (name) => `p:${personKey(name)}`;
+
 /** The family's key as a QR code, which the Android app scans (FamilyKeyCode.kt there: change both). It is as secret as the key. */
 export const familyKeyCode = (key) => `ready-family:${key}`;

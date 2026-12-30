@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { ArrowLeft, Copy, FileDown, KeyRound, LocateFixed, Map as MapIcon, MapPin, MapPinPlus, MessagesSquare, Paperclip, QrCode, Send, Smile, SmilePlus, Users, X } from 'lucide-react';
+import { ArrowLeft, Bell, BellOff, Copy, FileDown, KeyRound, LocateFixed, Map as MapIcon, MapPin, MapPinPlus, MessagesSquare, Paperclip, QrCode, Send, Smile, SmilePlus, Users, X } from 'lucide-react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { usePageContext } from '../App';
 import { confirmDialog, Empty, Modal, PageHead, toast, toastError } from '../components/ui';
@@ -7,11 +7,12 @@ import { Qr } from '../components/Qr';
 import { SuggestInput } from '../components/SuggestInput';
 import { RecordForm } from '../components/RecordForm';
 import { useRows, useSettings } from '../lib/store';
-import { initials, personColor, useSharing, watchMe } from '../lib/people';
+import { initials, myDevice, personColor, useSharing, watchMe } from '../lib/people';
 import { sizeLabel } from '../lib/upload';
 import { IMAGE_ACCEPT, isImage, toJpegCanvas } from '../lib/images';
-import { chatOf, chooseName, conversation, FAMILY, fileUrl, isMine, loadMessages, markRead, react, renewChannel, sendFile, sendMessage, unreadIn, useMessages, type Message, type Reaction } from '../lib/messages';
-import { familyKeyCode, personKey } from '../../../shared/messages.mjs';
+import { chatOf, chooseName, conversation, FAMILY, fileUrl, isMine, loadMessages, markRead, react, renewChannel, sendFile, sendMessage, setOnScreen, unreadIn, useMessages, type Message, type Reaction } from '../lib/messages';
+import { turnOff, turnOn, useNotify } from '../lib/notify';
+import { directChat, familyKeyCode, personKey } from '../../../shared/messages.mjs';
 import { EMOJI_GROUPS, findPositions, isReaction, oneLine, onlyEmojis, placeText, QUICK_REACTIONS, splitPlace } from '../../../shared/richmessages.mjs';
 import { parsePosition } from '../../../shared/calculators.mjs';
 
@@ -30,7 +31,7 @@ export default function Messages() {
   const [sp, setSp] = useSearchParams();
   const [open, setOpen] = useState<string | null>(sp.get('chat'));
   const [place, setPlace] = useState<Place | null>(null);
-  // A place sent from the map, and perhaps the conversation it was chosen for.
+  // The dashboard and notifications link to one conversation; the map sends a place, perhaps with the conversation it was chosen for.
   useEffect(() => {
     if (![...sp.keys()].length) return;
     const lat = Number(sp.get('lat')), lon = Number(sp.get('lon'));
@@ -50,7 +51,7 @@ export default function Messages() {
       if (!last.has(c) || m.time >= last.get(c)!.time) last.set(c, m);
       if (m.to) names.set(c, isMine(m, s) ? m.to : m.from);
     }
-    for (const p of s.people) if (personKey(p.name) !== personKey(s.name)) names.set(personKey(p.name), p.name);
+    for (const p of s.people) if (personKey(p.name) !== personKey(s.name)) names.set(directChat(p.name), p.name);
     const direct = [...names].map(([id, name]) => ({ id, name, last: last.get(id) })).sort((a, b) => (b.last?.time || 0) - (a.last?.time || 0) || a.name.localeCompare(b.name));
     return [{ id: FAMILY, name: 'Family', last: last.get(FAMILY) }, ...direct];
   }, [s]);
@@ -69,13 +70,14 @@ export default function Messages() {
               const n = unreadIn(s, c.id);
               return (
                 <button key={c.id} type="button" className={`item-row person-row ${c.id === open ? 'on' : ''}`} aria-current={c.id === open} onClick={() => setOpen(c.id)}>
-                  <span className="person-dot" style={{ background: c.id === FAMILY ? 'var(--accent)' : personColor(c.id) }}>{c.id === FAMILY ? <Users size={16} /> : initials(c.name)}</span>
+                  <span className="person-dot" style={{ background: c.id === FAMILY ? 'var(--accent)' : personColor(personKey(c.name)) }}>{c.id === FAMILY ? <Users size={16} /> : initials(c.name)}</span>
                   <span className="grow" style={{ minWidth: 0 }}><span className="title">{c.name}</span><span className="meta"><span className="ellipsis">{(c.last && oneLine(c.last)) || (c.id === FAMILY ? 'Everyone' : 'No messages yet')}</span></span></span>
                   {n > 0 && <span className="badge red">{n}</span>}
                 </button>
               );
             })}</div>
             <p className="small muted" style={{ padding: '10px 16px 14px', margin: 0 }}>You are {s.name}. <button type="button" className="btn ghost sm" onClick={() => setRenaming(true)}>Change</button></p>
+            <Notifications />
           </div>
           {chat ? <Chat key={chat.id} id={chat.id} name={chat.name} place={place} setPlace={setPlace} onBack={() => setOpen(null)} /> : <div className="card msg-none"><Empty icon={<MessagesSquare size={26} />} title="Choose a conversation" text="Family goes to everyone." /></div>}
         </div>
@@ -105,6 +107,22 @@ export default function Messages() {
           }}>Make a new key</button></div>
         </div>
       </Modal>}
+    </div>
+  );
+}
+
+function Notifications() {
+  const n = useNotify();
+  const [busy, setBusy] = useState(false);
+  const run = async (what: (device: string) => Promise<void>) => { setBusy(true); try { await what(myDevice()); } catch (e) { toastError(e); } finally { setBusy(false); } };
+  const on = n.on && n.permission === 'granted';
+  const text = n.permission === 'none' ? (window.isSecureContext ? 'This browser cannot show notifications here.' : 'Notifications need a secure address: open Ready with https.')
+    : n.permission === 'denied' ? 'Notifications are blocked. Allow them for this site in the browser’s settings, then reload.'
+    : on ? (n.closed ? 'Notifications are on, also when Ready is closed.' : 'Notifications are on while Ready is open, also in the background.') : 'Get a notification when somebody writes.';
+  return (
+    <div className="small muted" style={{ padding: '0 16px 14px' }}>
+      <div>{text}</div>
+      {(n.permission === 'default' || n.permission === 'granted') && <button type="button" className="btn sm" style={{ marginTop: 8 }} disabled={busy} onClick={() => run(on ? turnOff : turnOn)}>{on ? <><BellOff size={15} /> Turn off</> : <><Bell size={15} /> Turn on notifications</>}</button>}
     </div>
   );
 }
@@ -216,7 +234,15 @@ function Chat({ id, name, place, setPlace, onBack }: { id: string; name: string;
   const [busy, setBusy] = useState(false);
   const list = useRef<HTMLDivElement>(null), pick = useRef<HTMLInputElement>(null);
   const { messages, reactions } = useMemo(() => conversation(s, id), [s.messages, s.people, s.name, id]);
-  useEffect(() => { if (!document.hidden) markRead(id); }, [s.messages, id]);
+  const latest = s.messages.at(-1)?.rev;
+  useEffect(() => {
+    // One that came while this page was in the background is read once it is looked at.
+    const look = () => { if (!document.hidden) markRead(id); };
+    look();
+    document.addEventListener('visibilitychange', look);
+    return () => document.removeEventListener('visibilitychange', look);
+  }, [latest, id]);
+  useEffect(() => { setOnScreen(id); return () => setOnScreen(null); }, [id]);
   useLayoutEffect(() => { list.current?.scrollTo(0, list.current.scrollHeight); }, [messages.length]);
   const to = id === FAMILY ? null : name;
   const run = async (what: () => Promise<void>) => { setBusy(true); try { await what(); } catch (e) { toastError(e); } finally { setBusy(false); } };

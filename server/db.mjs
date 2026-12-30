@@ -86,6 +86,12 @@ function migrate() {
     CREATE TABLE IF NOT EXISTS message_devices (
       id TEXT PRIMARY KEY, name TEXT NOT NULL, mesh_key TEXT, mesh_name TEXT, seen_at INTEGER NOT NULL
     );
+    CREATE TABLE IF NOT EXISTS message_reads (
+      person TEXT NOT NULL, chat TEXT NOT NULL, rev INTEGER NOT NULL, PRIMARY KEY (person, chat)
+    );
+    CREATE TABLE IF NOT EXISTS message_push (
+      device TEXT PRIMARY KEY, endpoint TEXT NOT NULL, p256dh TEXT NOT NULL, auth TEXT NOT NULL
+    );
     CREATE TABLE IF NOT EXISTS message_files (
       id TEXT PRIMARY KEY, name TEXT NOT NULL, mime TEXT NOT NULL, size INTEGER NOT NULL, data BLOB NOT NULL, created_at INTEGER NOT NULL
     );

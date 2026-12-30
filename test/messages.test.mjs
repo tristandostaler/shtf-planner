@@ -90,3 +90,29 @@ test('old ones make room', () => {
   M.send('phone-alex', { text: 'new', time: T });
   assert.equal(getDb().prepare('SELECT COUNT(*) n FROM messages').get().n, 5000);
 });
+
+test('what was read is the same on all devices of a person', () => {
+  M.clear();
+  const told = [];
+  const hear = (m) => told.push(m.reader);
+  M.register('phone-alex', { name: 'Alex' });
+  M.send('phone-alex', { text: 'Before Sam' });
+  M.register('phone-sam0', { name: 'Sam' });
+  const first = M.list('phone-sam0');
+  assert.equal(first.reads.family, first.rev, 'for somebody new, what was said before is not news');
+  M.register('laptop-sam', { name: ' sam' });
+  M.send('phone-alex', { text: 'Hello', time: T + 50 });
+  M.send('phone-alex', { text: 'You', to: 'Sam', time: T + 51 });
+  const [, hello, you] = M.list('laptop-sam').messages.map((m) => m.rev);
+  bus.on('messages', hear);
+  M.markRead('phone-sam0', { family: hello, 'p:alex': you + 1e9 });
+  assert.deepEqual(told, ['sam']);
+  assert.deepEqual({ ...M.list('laptop-sam').reads }, { family: hello, 'p:alex': you }, 'not further than there is');
+  M.markRead('laptop-sam', { family: 1 });
+  assert.equal(M.list('phone-sam0').reads.family, hello, 'never back');
+  assert.deepEqual(told, ['sam'], 'nothing new, nobody told');
+  assert.equal(M.list('phone-alex').reads['p:sam'], undefined, 'nobody sees what others read');
+  for (const bad of [{ 'p:Alex': 1 }, { other: 1 }, { family: 1.5 }, { family: 'x' }]) assert.throws(() => M.markRead('phone-sam0', bad), /how far/);
+  assert.throws(() => M.markRead('phone-nobody', {}), /name first/);
+  bus.off('messages', hear);
+});

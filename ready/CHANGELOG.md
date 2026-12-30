@@ -1,12 +1,18 @@
 # Changelog
 
-## 1.72.0
+## 1.73.0
 
 - **Send places in Messages.** The pin button next to the message sends a waypoint, a meeting point, where you are, coordinates, or any spot you choose on the map, with or without a text ("Join me here"). Whoever gets it can open it on the map or save it as a waypoint.
 - **From the map too.** Tap a place or any spot on **Offline maps**, then **Send in Messages**. No waypoint is needed.
 - **Emojis and reactions.** The smiley button adds emojis to a message. The one under a message reacts to it; tap your reaction again to take it back. Between two people, you react to what the other wrote.
 - Coordinates that somebody types in a message open on the map.
-- Update the Android app to 1.72 on every phone. Older versions show places and reactions as codes, such as "r:65e4:00".
+- Update the Android app to 1.73 on every phone. Older versions show places and reactions as codes, such as "r:65e4:00".
+
+## 1.72.0
+
+- **Notifications of messages in your browser.** Open **Messages** and tap **Turn on notifications**, once in each browser. They come while Ready is open, also in the background. With your own https address they can also come when Ready is closed; that needs internet. On an iPhone or iPad, first add Ready to the Home Screen. Browsers only allow notifications on a secure (https) address.
+- **What you read on one device is read on all of them.** Unread messages, and their notifications in an open Ready, go away on every browser with your name, and on phones with the Android app 1.72 or later.
+- Somebody who uses Messages for the first time no longer sees everything the family wrote before as unread.
 
 ## 1.71.0
 
