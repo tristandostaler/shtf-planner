@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.71.0
+
+- **Notifications of messages in your browser.** Open **Messages** and tap **Turn on notifications**, once in each browser. They come while Ready is open, also in the background. With your own https address they can also come when Ready is closed; that needs internet. On an iPhone or iPad, first add Ready to the Home Screen. Browsers only allow notifications on a secure (https) address.
+- **What you read on one device is read on all of them.** Unread messages, and their notifications in an open Ready, go away on every browser with your name, and on phones with the Android app 1.72 or later.
+- Somebody who uses Messages for the first time no longer sees everything the family wrote before as unread.
+
 ## 1.70.0
 
 - **Unread messages on the dashboard.** A card shows who wrote and the latest message of each conversation; tap one to open it. It goes away once you have read them in that browser.

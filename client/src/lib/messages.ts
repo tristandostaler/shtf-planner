@@ -1,31 +1,29 @@
 import { useSyncExternalStore } from 'react';
 import { api, BASE } from './api';
 import { myDevice } from './people';
-import { personKey } from '../../../shared/messages.mjs';
+import { announce, notifying, subscribe, tidy } from './notify';
+import { directChat, FAMILY_CHAT, personKey, placeOf, summary } from '../../../shared/messages.mjs';
+export { placeOf, summary };
 
-/** Messages between people (server/messages.mjs). This device keeps only whose it is and what was read. */
+/** Messages between people (server/messages.mjs). This device keeps only whose it is, and what was read until the server knows it too. */
 export type Message = { rev: number; uid: string; from: string; to: string | null; time: number; text: string; via: 'hub' | 'mesh'; file: { id: string; name: string; mime: string; size: number; tag: string } | null };
 export type Someone = { name: string; ago: number; radio: string | null; radio_name: string | null; radio_ago: number | null };
 type State = { name: string; loaded: boolean; error: string; messages: Message[]; people: Someone[]; channel: { name: string; key: string } | null; read: Record<string, number> };
 
-/** The conversation with everyone; the others are the key of a person's name. */
-export const FAMILY = 'family';
+/** The conversation with everyone; the others are directChat() of a person. */
+export const FAMILY = FAMILY_CHAT;
 const KEY = 'ready.messages';
 const saved = (() => { try { return JSON.parse(localStorage.getItem(KEY) || '{}') || {}; } catch { return {}; } })();
-let state: State = { name: saved.name || '', loaded: false, error: '', messages: [], people: [], channel: null, read: saved.read || {} };
+let state: State = { name: saved.name || '', loaded: false, error: '', messages: [], people: [], channel: null, read: Object.fromEntries(Object.entries(saved.read || {}).map(([c, r]) => [c === FAMILY || c.startsWith('p:') ? c : `p:${c}`, Number(r) || 0])) };
 const listeners = new Set<() => void>();
 const set = (patch: Partial<State>) => { state = { ...state, ...patch }; listeners.forEach((l) => l()); };
 const keep = () => { try { localStorage.setItem(KEY, JSON.stringify({ name: state.name, read: state.read })); } catch {} };
 export const useMessages = () => useSyncExternalStore((l) => { listeners.add(l); return () => { listeners.delete(l); }; }, () => state);
 
 export const isMine = (m: Message, s = state) => personKey(m.from) === personKey(s.name);
-export const chatOf = (m: Message, s = state) => (!m.to ? FAMILY : personKey(isMine(m, s) ? m.to : m.from));
+export const chatOf = (m: Message, s = state) => (!m.to ? FAMILY : directChat(isMine(m, s) ? m.to : m.from));
 export const unreadIn = (s: State, chat: string) => s.messages.filter((m) => !isMine(m, s) && chatOf(m, s) === chat && m.rev > (s.read[chat] || 0)).length;
 export const unreadCount = (s: State) => s.messages.filter((m) => !isMine(m, s) && m.rev > (s.read[chatOf(m, s)] || 0)).length;
-/** A place, as MeshCore apps write it: m:lat,lon|label|flags */
-export const placeOf = (text: string) => { const m = /^m:(-?[\d.]+),(-?[\d.]+)\|([^|]*)\|/.exec(text); return m ? { lat: Number(m[1]), lon: Number(m[2]), label: m[3] } : null; };
-/** What a message says, in one line. */
-export const summary = (m?: Message) => (!m ? '' : m.file ? (m.file.mime.startsWith('image/') ? 'Picture' : m.file.name) : placeOf(m.text) ? 'A place' : m.text);
 /** Conversations with something unread, the latest first. */
 export function unreadChats(s: State) {
   const chats = new Map<string, { id: string; name: string; count: number; last: Message }>();
@@ -39,6 +37,28 @@ export function unreadChats(s: State) {
 }
 export const fileUrl = (id: string) => `${BASE}/api/messages/files/${id}`;
 
+/** The conversation on screen: nothing needs to be announced for it. */
+let onScreen: string | null = null;
+export const setOnScreen = (chat: string | null) => { onScreen = chat; };
+
+/** Whatever device of this person got further. */
+function further(reads: Record<string, number> = {}) {
+  const read = { ...state.read };
+  for (const [c, rev] of Object.entries(reads)) read[c] = Math.max(read[c] || 0, rev);
+  return read;
+}
+let told = '';
+function tellRead(known: Record<string, number> = {}) {
+  const reads = Object.fromEntries(Object.entries(state.read).filter(([c, rev]) => rev > (known[c] || 0)));
+  const what = JSON.stringify([myDevice(), reads]);
+  if (!Object.keys(reads).length || what === told) return;
+  told = what;
+  // Not reached: told again with the next messages.
+  api('/messages/read', { body: { device: myDevice(), reads } }).catch(() => { told = ''; });
+}
+/** Another device of `reader` read something, or a message came (without `reader`). */
+export const concernsMe = (reader?: string) => !reader || reader === personKey(state.name);
+
 let loading: Promise<void> | null = null, again = false, toldAgain = false;
 /** Gets what is new. One at a time; asked during another, it runs once more. */
 export function loadMessages(): Promise<void> {
@@ -47,16 +67,28 @@ export function loadMessages(): Promise<void> {
   loading = (async () => {
     try {
       let more = true;
+      // What was there before this page opened is not news: the dashboard shows it.
+      const quiet = !state.loaded, news: Message[] = [];
       while (more) {
         const after = state.messages.at(-1)?.rev || 0;
         const r = await api(`/messages?device=${myDevice()}&after=${after}`);
         const fresh = new Set(r.messages.map((m: Message) => `${m.uid} ${m.to}`));
         // The latest change is last; a message told again replaces what was here.
+        const known = new Set(state.messages.map((m) => `${m.uid} ${m.to}`));
+        news.push(...r.messages.filter((m: Message) => !known.has(`${m.uid} ${m.to}`)));
         const messages = [...state.messages.filter((m) => !fresh.has(`${m.uid} ${m.to}`)), ...r.messages];
-        set({ messages, people: r.people, channel: r.channel, loaded: true, error: '' });
+        set({ messages, people: r.people, channel: r.channel, loaded: true, error: '', read: further(r.reads) });
         more = r.more;
+        // Read here while the server was away, or before it kept this (older servers give no `reads`).
+        if (!more && r.reads) tellRead(r.reads);
       }
       toldAgain = false;
+      keep();
+      tidy(unreadChats(state).map((c) => c.id));
+      if (!quiet && notifying()) for (const c of unreadChats(state)) {
+        const m = news.filter((x) => !isMine(x) && chatOf(x) === c.id && x.rev > (state.read[c.id] || 0)).at(-1);
+        if (m && !(c.id === onScreen && !document.hidden)) announce({ chat: c.id, uid: m.uid, title: c.name, body: `${m.to ? '' : `${m.from}: `}${summary(m)}` });
+      }
     } catch (e: any) {
       // The server does not know this device (any more): say again whose it is, once, and then ask again.
       if (e.status === 409 && !toldAgain) { toldAgain = true; await register(state.name).then(() => { again = true; }, (x) => set({ error: x.message })); }
@@ -77,12 +109,13 @@ async function register(name: string) {
 export async function chooseName(name: string) {
   await register(name);
   await loadMessages();
+  subscribe(myDevice());
 }
 
-/** What is there when somebody first opens the page is not news. */
+/** For all devices of this person. */
 export function markRead(chat: string) {
   const last = state.messages.filter((m) => chatOf(m) === chat).at(-1)?.rev || 0;
-  if (last > (state.read[chat] || 0)) { set({ read: { ...state.read, [chat]: last } }); keep(); }
+  if (last > (state.read[chat] || 0)) { set({ read: { ...state.read, [chat]: last } }); keep(); tellRead(); tidy(unreadChats(state).map((c) => c.id)); }
 }
 
 let lastTime = 0;

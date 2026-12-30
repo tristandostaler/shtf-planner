@@ -26,6 +26,7 @@ import * as officialAlerts from './official-alerts.mjs';
 import * as alertReads from './alertreads.mjs';
 import * as people from './people.mjs';
 import * as messages from './messages.mjs';
+import * as push from './push.mjs';
 import { alertKey } from '../shared/alertread.mjs';
 import { exportChirp, importChirp } from './chirp.mjs';
 import { geocode } from './geocode.mjs';
@@ -662,6 +663,10 @@ app.delete('/api/people/:id', wrap((req, res) => { noStore(res); return { people
 // Kept by server/messages.mjs. /api/events and /api/alerts/stream only say that there is something new; each device then asks for its own.
 app.get('/api/messages', wrap((req, res) => { noStore(res); return messages.list(req.query.device, req.query); }));
 app.post('/api/messages', wrap((req) => messages.send(req.body?.device, req.body || {})));
+app.post('/api/messages/read', wrap((req, res) => { noStore(res); return messages.markRead(req.body?.device, req.body?.reads); }));
+app.get('/api/messages/push', wrap((req, res) => { noStore(res); return { key: push.publicKey() }; }));
+app.put('/api/messages/push/:id', wrap((req) => messages.subscribe(req.params.id, req.body || {})));
+app.delete('/api/messages/push/:id', wrap((req) => push.unsubscribe(req.params.id)));
 app.put('/api/messages/devices/:id', wrap((req, res) => { noStore(res); return messages.register(req.params.id, req.body || {}); }));
 app.delete('/api/messages/devices/:id', wrap((req) => messages.unregister(req.params.id)));
 app.post('/api/messages/channel/renew', wrap((req, res) => { noStore(res); return messages.renewChannel(); }));

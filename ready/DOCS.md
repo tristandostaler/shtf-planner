@@ -91,7 +91,11 @@ Add MBTiles or PMTiles files, or a map PDF, on **Offline maps** (menu → Plan).
 
 **Messages** (menu → Plan) is for writing to the whole family or to one person, with pictures and files up to 10 MB, from a browser or Ready's Android app (1.60 or later). Choose your name once on each device, the same one on all of yours. Ready has no accounts, so anyone who can open it can pick any name and read that person's messages.
 
-**What is new** shows on the dashboard, with who wrote, and as a red number or dot in the menu. Browsers show no notifications; the Android app does (1.71 or later also while it is closed, within about 15 minutes, or within seconds with **Instant alerts** in its settings).
+**What is new** shows on the dashboard, with who wrote, and as a red number or dot in the menu. What you read on one device is read on all devices with your name (Android app 1.72 or later).
+
+**Notifications in a browser:** open **Messages** and tap **Turn on notifications**, once in each browser. This needs a secure (https) address. They come while Ready is open, also in the background. When you open Ready at its own https address, not through Home Assistant's menu, they can also come while Ready is closed. The maker of your browser (Google, Apple, Mozilla or Microsoft) then delivers them, so Ready and your device both need internet; the text is encrypted, and only your browser can read it. On an iPhone or iPad, first add Ready to the Home Screen. The Home Assistant phone app shows none: use Ready's Android app.
+
+**Notifications on Android** also come while the app is closed (1.71 or later), within about 15 minutes, or within seconds with **Instant alerts** in its settings.
 
 **Without internet:** the Android app can also send messages, positions and small pictures through a MeshCore radio. Connect the radio in the app, under **Messages**. Every phone gets the family's key from here. For a phone that cannot reach Ready, open **Messages → Family key → Show the QR code** here and scan it in the app (1.70 or later) under **Messages → Nearby phones → Scan the key**. Show it only to your family: whoever has the key can read what is said by radio and between nearby phones. When a phone with a radio reaches Ready, what the family said over the radio appears here too. What you write in a browser goes to phones that can reach Ready, not over the radio.
 

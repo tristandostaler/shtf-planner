@@ -41,3 +41,29 @@ self.addEventListener('fetch', (e) => {
     e.respondWith(fetch(e.request).then((r) => { if (r.ok) { const copy = r.clone(); caches.open(CACHE).then((c) => c.put('/', copy)); } return r; }).catch(() => caches.match('/')));
   }
 });
+
+// A message came while Ready may be closed (server/push.mjs). With Ready on screen, the page decides (client/src/lib/notify.ts).
+self.addEventListener('push', (e) => {
+  let n;
+  try { n = e.data.json(); } catch { return; }
+  e.waitUntil((async () => {
+    const pages = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
+    if (pages.some((p) => p.visibilityState === 'visible')) return;
+    const tag = `ready-message-${n.chat}`;
+    const old = await self.registration.getNotifications({ tag });
+    // An open page was first: shown again without a sound, as browsers want something shown for each push.
+    const known = old.some((o) => o.data && o.data.uid === n.uid);
+    await self.registration.showNotification(n.title, { body: n.body, tag, data: n, renotify: !known, silent: known, icon: '/icon-192.png' });
+  })());
+});
+self.addEventListener('notificationclick', (e) => {
+  const n = e.notification.data;
+  e.notification.close();
+  if (!n || !n.chat) return;
+  e.waitUntil((async () => {
+    const [page] = await self.clients.matchAll({ type: 'window' });
+    if (!page) return self.clients.openWindow(`/messages?chat=${encodeURIComponent(n.chat)}`);
+    page.postMessage({ type: 'ready-open-chat', chat: n.chat });
+    return page.focus();
+  })());
+});

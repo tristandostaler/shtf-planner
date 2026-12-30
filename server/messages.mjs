@@ -5,7 +5,8 @@ import { createHash, randomBytes } from 'node:crypto';
 import { bus } from './crud.mjs';
 import { getDb, getSecret, setSecret, tx } from './db.mjs';
 import { sniffImage } from './photos.mjs';
-import { personKey, uidSource } from '../shared/messages.mjs';
+import * as push from './push.mjs';
+import { directChat, FAMILY_CHAT, personKey, summary, uidSource } from '../shared/messages.mjs';
 
 export const MAX_FILE_BYTES = 10 * 1024 * 1024;
 const MAX_TEXT = 4000;
@@ -49,17 +50,23 @@ export function register(id, body = {}) {
   if (!name) throw err('Give your name');
   const key = /^[0-9a-f]{64}$/.test(body.mesh_key || '') ? body.mesh_key : null;
   const old = device(id);
+  const me = personKey(name);
+  // For somebody new, what the family said before is not news.
+  if (!directory().some((p) => personKey(p.name) === me)) {
+    getDb().prepare('INSERT OR IGNORE INTO message_reads(person, chat, rev) VALUES (?, ?, ?)').run(me, FAMILY_CHAT, revNow());
+  }
   getDb().prepare(`INSERT INTO message_devices(id, name, mesh_key, mesh_name, seen_at) VALUES (?, ?, ?, ?, ?)
     ON CONFLICT(id) DO UPDATE SET name = excluded.name, mesh_key = excluded.mesh_key, mesh_name = excluded.mesh_name, seen_at = excluded.seen_at`)
     .run(id, name, key, key ? clean(body.mesh_name, 60) || null : null, nowS());
   getDb().prepare('DELETE FROM message_devices WHERE seen_at < ?').run(nowS() - FORGET_DEVICE_S);
+  getDb().exec('DELETE FROM message_push WHERE device NOT IN (SELECT id FROM message_devices)');
   if (/^[0-9a-f]{32}$/.test(body.channel_key || '') && !getSecret(CHANNEL)) setSecret(CHANNEL, body.channel_key);
   if (old?.name !== name || old?.mesh_key !== key) told();
   return { people: directory(), channel: channel() };
 }
 
 export function unregister(id) {
-  if (validId(id)) getDb().prepare('DELETE FROM message_devices WHERE id = ?').run(id);
+  if (validId(id)) { getDb().prepare('DELETE FROM message_devices WHERE id = ?').run(id); push.unsubscribe(id); }
   return { ok: true };
 }
 
@@ -97,7 +104,38 @@ export function list(deviceId, { after = 0, limit = 500 } = {}) {
   const rows = getDb().prepare(`SELECT m.*, f.name file_name, f.mime file_mime, f.size file_size FROM messages m LEFT JOIN message_files f ON f.id = m.file_id
     WHERE m.rev > ? AND (m.to_name IS NULL OR m.to_key = ? OR m.from_key = ?) ORDER BY m.rev ${from ? 'ASC' : 'DESC'} LIMIT ?`).all(from, me, me, n);
   if (!from) rows.reverse();
-  return { rev: from && rows.length === n ? rows.at(-1).rev : revNow(), more: !!from && rows.length === n, messages: rows.map(forClient), people: directory(), channel: channel() };
+  return { rev: from && rows.length === n ? rows.at(-1).rev : revNow(), more: !!from && rows.length === n, messages: rows.map(forClient), reads: readsOf(me), people: directory(), channel: channel() };
+}
+
+// ---------------- what was read ----------------
+
+const readsOf = (person) => Object.fromEntries(getDb().prepare('SELECT chat, rev FROM message_reads WHERE person = ?').all(person).map((r) => [r.chat, r.rev]));
+
+/** This person has read these conversations up to these revs, on one of their devices. Never goes back. */
+export function markRead(deviceId, reads = {}) {
+  const me = personKey(seen(deviceId).name);
+  const rows = Object.entries(reads && typeof reads === 'object' ? reads : {});
+  if (rows.length > 1000 || rows.some(([chat, rev]) => (chat !== FAMILY_CHAT && !(chat.length <= 80 && chat.length > 2 && chat === directChat(chat.slice(2)))) || !Number.isSafeInteger(rev) || rev < 0)) throw err('Give the conversations and how far they were read');
+  const last = revNow();
+  const put = getDb().prepare('INSERT INTO message_reads(person, chat, rev) VALUES (?, ?, ?) ON CONFLICT(person, chat) DO UPDATE SET rev = excluded.rev WHERE excluded.rev > rev');
+  let n = 0;
+  tx(() => { for (const [chat, rev] of rows) if (rev > 0) n += Number(put.run(me, chat, Math.min(rev, last)).changes); });
+  // `reader`: only this person's devices need to ask.
+  if (n) bus.emit('messages', { rev: last, reader: me });
+  return { reads: readsOf(me) };
+}
+
+/** This browser wants notifications while Ready is closed. */
+export function subscribe(deviceId, sub) { return push.subscribe(seen(deviceId).id, sub); }
+
+/** Tells the closed browsers of whom a message is for. */
+function pushOut(m) {
+  const to = m.to && personKey(m.to), from = personKey(m.from);
+  const devices = getDb().prepare('SELECT d.id, d.name FROM message_devices d JOIN message_push p ON p.device = d.id').all()
+    .filter((d) => personKey(d.name) !== from && (!to || personKey(d.name) === to)).map((d) => d.id);
+  if (!devices.length) return;
+  const chat = to ? directChat(m.from) : FAMILY_CHAT;
+  push.notify(devices, { chat, uid: m.uid, title: to ? m.from : 'Family', body: `${to ? '' : `${m.from}: `}${[...summary(m)].slice(0, 300).join('')}` }, chat);
 }
 
 /**
@@ -119,11 +157,13 @@ export function send(deviceId, body = {}) {
   if (time > nowS() + 86400 || time < 1_500_000_000) time = nowS();
   const tag = file ? (/^[0-9a-f]{8}$/.test(body.file_tag || '') ? body.file_tag : randomBytes(4).toString('hex')) : null;
   const uid = uidOf({ from, to, time, content: file ? `file:${tag}` : text });
+  let isNew = false;
   const rev = tx(() => {
     // By the clock, so that it also grows after a reset or an older backup.
     const next = Math.max(revNow() + 1, Date.now());
     const old = getDb().prepare(`SELECT m.rev, m.uid, f.size FROM messages m LEFT JOIN message_files f ON f.id = m.file_id WHERE m.uid = ? AND m.to_key IS ?`).get(uid, to && personKey(to));
     if (!old) {
+      isNew = true;
       getDb().prepare('INSERT INTO messages(rev, uid, from_name, from_key, to_name, to_key, time, text, file_id, file_tag, via) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
         .run(next, uid, from, personKey(from), to, to && personKey(to), time, file ? '' : text, file?.id ?? null, tag, body.via === 'mesh' ? 'mesh' : 'hub');
       return next;
@@ -136,7 +176,9 @@ export function send(deviceId, body = {}) {
   });
   prune();
   told();
-  return { message: forClient(getDb().prepare(`SELECT m.*, f.name file_name, f.mime file_mime, f.size file_size FROM messages m LEFT JOIN message_files f ON f.id = m.file_id WHERE m.rev = ?`).get(rev)) };
+  const message = forClient(getDb().prepare(`SELECT m.*, f.name file_name, f.mime file_mime, f.size file_size FROM messages m LEFT JOIN message_files f ON f.id = m.file_id WHERE m.rev = ?`).get(rev));
+  if (isNew) pushOut(message);
+  return { message };
 }
 
 // ---------------- files ----------------
@@ -178,7 +220,7 @@ export function prune() {
 
 /** Everything is reset, the channel key too. */
 export function clear() {
-  getDb().exec('DELETE FROM messages; DELETE FROM message_files; DELETE FROM message_devices;');
+  getDb().exec('DELETE FROM messages; DELETE FROM message_files; DELETE FROM message_devices; DELETE FROM message_reads; DELETE FROM message_push;');
   setSecret(CHANNEL, null);
   told();
 }
