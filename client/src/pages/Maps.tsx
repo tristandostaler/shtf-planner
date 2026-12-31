@@ -23,7 +23,7 @@ import { ago } from '../components/CrisisLog';
 import { usePlanner, RouteLayer, RouteBar, RoutesCard, type Planner } from '../components/RoutePlanner';
 import { mapSource, pdfSource, streetSource } from '../lib/routes';
 import { api } from '../lib/api';
-import { ageText, isStale, myDevice, personColor, initials, usePeople, usePeopleUpdates, watchMe, type Person } from '../lib/people';
+import { ageText, isStale, myDevice, personColor, initials, usePeople, usePeopleUpdates, useSharing, watchMe, type Person } from '../lib/people';
 import { PeopleCard } from '../components/PeopleCard';
 
 const WP_ICON: Record<string, string> = { water: '💧', cache: '📦', shelter: '⛺', medical: '⛑️', fuel: '⛽', food: '🍞', hazard: '⚠️', checkpoint: '🚩', other: '📍' };
@@ -33,6 +33,13 @@ const personDetail = (p: Person) => [ageText(p), p.acc != null && `±${fmtNum((w
 const isOnline = (source: any): source is string => typeof source === 'string';
 /** Where the online maps open around home: the town and its surroundings. */
 const HOME_ZOOM = 12;
+/** And around this device: the streets nearby. */
+const ME_ZOOM = 14;
+/** The map opens on this device only when its position is at most this old (Home Assistant may give an old one). */
+const OPEN_ON_FIX_MS = 3_600_000;
+const recent = (me: any) => (me && Date.now() - me.at <= OPEN_ON_FIX_MS ? me : null);
+/** On this device: '1' when "Show my position" was left on, '0' when it was turned off. */
+const FOLLOW_KEY = 'ready.show-position';
 const HEIGHT_KEY = 'ready.map-height';
 const WIDTH_KEY = 'ready.map-width';
 
@@ -348,10 +355,28 @@ function TileMap({ planner, picker, source, home, places, people, me, pin, focus
   const fit = () => { const m = map.current; if (m && source.bounds) m.fitBounds([[source.bounds[0], source.bounds[1]], [source.bounds[2], source.bounds[3]]], { padding: 20, maxZoom: source.maxzoom }); };
   // Going from one online map to another stays at the same place.
   const last = useRef<{ center: [number, number]; zoom: number } | null>(null);
+  /** Where a map opens: on this device when its position is known and on the map, else on home. */
+  const openingAt = () => {
+    const on = (p: any) => p && (isOnline(source) || !source.bounds || (p.lon >= source.bounds[0] && p.lon <= source.bounds[2] && p.lat >= source.bounds[1] && p.lat <= source.bounds[3]));
+    const you = recent(me), p = on(you) ? you : on(home) ? home : null;
+    if (!p) return null;
+    const zoom = p === you ? ME_ZOOM : HOME_ZOOM;
+    return { center: [p.lon, p.lat] as [number, number], zoom: isOnline(source) ? zoom : Math.max(Number(source.minzoom || 0), Math.min(zoom, Number(source.maxzoom ?? zoom))) };
+  };
+  // Until the map is touched or asked to show something, it goes to this device's first position.
+  const settled = useRef(false);
+  useEffect(() => { if (focus || planner.open) settled.current = true; }, [focus, planner.open]);
   useEffect(() => {
-    // The online maps cover the world: start around home when it is set.
-    const start: { center: [number, number]; zoom: number } = isOnline(source) && last.current ? last.current : isOnline(source) && home ? { center: [home.lon, home.lat], zoom: HOME_ZOOM }
-      : { center: source.center ? [source.center[0], source.center[1]] : [0, 20], zoom: source.center?.[2] ?? 2 };
+    if (settled.current || !map.current || !recent(me)) return;
+    settled.current = true;
+    const at = openingAt();
+    if (at) map.current.jumpTo(at);
+  }, [me]);
+  useEffect(() => {
+    // Start around this device or home when they are on the map.
+    const opening = openingAt();
+    const start: { center: [number, number]; zoom: number } = isOnline(source) && last.current ? last.current : opening
+      ?? { center: source.center ? [source.center[0], source.center[1]] : [0, 20], zoom: source.center?.[2] ?? 2 };
     const m = new maplibregl.Map({
       container: box.current!, style: styleFor(source), ...start,
       // Zoom 0 shows the whole world; MapLibre's default allows -2, where nothing lines up any more.
@@ -379,7 +404,7 @@ function TileMap({ planner, picker, source, home, places, people, me, pin, focus
     const redraw = () => { if (plan.current.open) setDrawn((n) => n + 1); };
     m.on('move', redraw);
     m.on('resize', redraw);
-    if (!isOnline(source) && source.bounds && !focus) m.fitBounds([[source.bounds[0], source.bounds[1]], [source.bounds[2], source.bounds[3]]], { padding: 20, duration: 0, maxZoom: source.maxzoom });
+    if (!isOnline(source) && source.bounds && !focus && !opening) m.fitBounds([[source.bounds[0], source.bounds[1]], [source.bounds[2], source.bounds[3]]], { padding: 20, duration: 0, maxZoom: source.maxzoom });
     m.once('style.load', () => { styled.current = m; });
     map.current = m;
     return () => { const c = m.getCenter(); last.current = isOnline(source) ? { center: [c.lng, c.lat], zoom: m.getZoom() } : null; stopTrying?.(); m.remove(); map.current = null; };
@@ -487,7 +512,7 @@ function TileMap({ planner, picker, source, home, places, people, me, pin, focus
     if (focus?.menu && !plan.current.open) openMenu(focus, 38);
   }, [focus, source]);
   return (
-    <div className="map-box-wrap">
+    <div className="map-box-wrap" onPointerDownCapture={() => { settled.current = true; }} onWheelCapture={() => { settled.current = true; }} onKeyDownCapture={() => { settled.current = true; }}>
       <div ref={box} className="map-box" />
       {!moving && <div className="map-pick">{picker}</div>}
       {planner.open && map.current && <RouteLayer planner={planner} toPx={(p) => map.current!.project([p.lon, p.lat])} toPos={(q) => { const l = map.current!.unproject([q.x, q.y]); return { lat: l.lat, lon: l.lng }; }}
@@ -506,7 +531,7 @@ function TileMap({ planner, picker, source, home, places, people, me, pin, focus
 const PDF_MAX_ZOOM = 100;
 
 /** A map PDF rendered with pdf.js. GeoPDFs place markers and your GPS position on the page. */
-function PdfMap({ planner, picker, page, m, places, people, me, pin, focus, onPick }: { planner: Planner; picker: React.ReactNode; page: { current: (() => Promise<any>) | null }; m: any; places: Place[]; people: Person[]; me: any; pin: { lat: number; lon: number } | null; focus: any; onPick: (p: { lat: number; lon: number } | null) => void }) {
+function PdfMap({ planner, picker, page, m, places, people, home, me, pin, focus, onPick }: { planner: Planner; picker: React.ReactNode; home: { lat: number; lon: number } | null; page: { current: (() => Promise<any>) | null }; m: any; places: Place[]; people: Person[]; me: any; pin: { lat: number; lon: number } | null; focus: any; onPick: (p: { lat: number; lon: number } | null) => void }) {
   const wrap = useRef<HTMLDivElement>(null);
   const canvas = useRef<HTMLCanvasElement>(null);
   const [zoom, setZoom] = useState(1);
@@ -589,6 +614,19 @@ function PdfMap({ planner, picker, page, m, places, people, me, pin, focus, onPi
     const q = toPx(focus.lat, focus.lon)!, w = wrap.current!;
     w.scrollTo({ left: q.x - w.clientWidth / 2, top: q.y - w.clientHeight / 2 });
   }, [focus, vp]);
+  // Opens on this device when its position is known and on the map, else on home, until the map is touched.
+  const settled = useRef(false);
+  const touched = () => { settled.current = true; };
+  useEffect(() => { settled.current = false; }, [m.id]);
+  useEffect(() => {
+    if (focus || planner.open || zoom !== 1) settled.current = true;
+    if (settled.current || !vp || !g) return;
+    const you = recent(me), p = you && inside(you.lat, you.lon) ? you : home && inside(home.lat, home.lon) ? home : null;
+    if (you) settled.current = true;
+    if (!p) return;
+    const q = toPx(p.lat, p.lon)!, w = wrap.current!;
+    w.scrollTo({ left: q.x - w.clientWidth / 2, top: q.y - w.clientHeight / 2 });
+  }, [me, vp, focus, planner.open]);
   const pinPx = pin && inside(pin.lat, pin.lon) ? toPx(pin.lat, pin.lon) : null;
   const mePx = me && inside(me.lat, me.lon) ? toPx(me.lat, me.lon) : null;
   const meNear = () => { if (mePx && wrap.current) wrap.current.scrollTo({ left: mePx.x - wrap.current.clientWidth / 2, top: mePx.y - wrap.current.clientHeight / 2, behavior: 'smooth' }); };
@@ -606,7 +644,7 @@ function PdfMap({ planner, picker, page, m, places, people, me, pin, focus, onPi
         {me && g && !inside(me.lat, me.lon) && <span className="small muted">You are outside this map</span>}
       </div>
       {err && <div className="small" style={{ color: 'var(--red)' }}>{err}</div>}
-      <div ref={wrap} className="pdf-map" onClick={click}>
+      <div ref={wrap} className="pdf-map" onClick={click} onPointerDownCapture={touched} onWheelCapture={touched} onKeyDownCapture={touched}>
         <div style={{ position: 'relative', width: vp ? Math.floor(vp.width) : '100%' }}>
           <canvas ref={canvas} />
           {g && vp && places.filter((p) => inside(p.lat, p.lon)).map((p) => { const q = toPx(p.lat, p.lon)!; return <div key={p.key} className="map-marker pdf" style={{ left: q.x, top: q.y }}><span>{p.icon}</span><b>{p.name}</b></div>; })}
@@ -728,7 +766,18 @@ export default function MapsPage() {
   const [picked, setPicked] = useState<{ lat: number; lon: number; pin?: boolean; label?: string } | null>(null);
   const [selected, setSelected] = useState<Place | null>(null);
   const [me, setMe] = useState<any>(null);
-  const [follow, setFollow] = useState(false);
+  const [follow, setFollow] = useState(() => { try { return localStorage.getItem(FOLLOW_KEY) === '1'; } catch { return false; } });
+  const asked = useRef(false); // by the button, now: only then is a missing position worth a message
+  const showMe = (on: boolean) => { asked.current = on; setFollow(on); try { localStorage.setItem(FOLLOW_KEY, on ? '1' : '0'); } catch { /* not remembered */ } };
+  // Where this device may be located already, the page shows it and opens on it without asking anything.
+  const sharing = useSharing();
+  useEffect(() => {
+    let left = false;
+    try { if (localStorage.getItem(FOLLOW_KEY)) return; } catch { /* as if never chosen */ }
+    if (sharing.on) { setFollow(true); return; }
+    navigator.permissions?.query({ name: 'geolocation' }).then((p) => { if (!left && p.state === 'granted') setFollow(true); }).catch(() => {});
+    return () => { left = true; };
+  }, []);
   const [edit, setEdit] = useState<any>(null);
   const [focus, setFocus] = useState<any>(null);
   const street = useStreetMap();
@@ -793,9 +842,9 @@ export default function MapsPage() {
     if (!follow) return;
     let found = false;
     return watchMe({
-      onFix: (p) => { if (p.ha && !found) toast('This app does not share live GPS, so this is where Home Assistant last saw your phone', { ms: 6000 }); found = true; setMe(p); },
-      onWaiting: (reason) => toastError(new Error(reason)),
-      onFail: (reason) => { toastError(new Error(reason)); setFollow(false); },
+      onFix: (p) => { if (p.ha && !found && asked.current) toast('This app does not share live GPS, so this is where Home Assistant last saw your phone', { ms: 6000 }); found = true; setMe(p); },
+      onWaiting: (reason) => { if (asked.current) toastError(new Error(reason)); },
+      onFail: (reason) => { if (asked.current) toastError(new Error(reason)); setFollow(false); },
     });
   }, [follow]);
 
@@ -939,7 +988,7 @@ export default function MapsPage() {
     <div className="page">
       <PageHead eyebrow={<><MapIcon size={14} /> Plan</>} title="Offline maps" sub="Maps that work without internet: street, topographic, dark and satellite maps, saved as you browse them, maps from the Library, and your own MBTiles, PMTiles and map PDFs, served by Ready. Meeting points and waypoints show on them, and so does your GPS position."
         actions={<>
-          <button className={`btn ${follow ? 'primary' : ''}`} onClick={() => setFollow(!follow)}><LocateFixed size={16} /> {follow ? (me ? [me.acc != null && `±${Math.round(me.acc)} m`, me.ha && me.at && ago(new Date(me.at).toISOString())].filter(Boolean).join(' · ') || 'Position shown' : 'Locating…') : 'Show my position'}</button>
+          <button className={`btn ${follow ? 'primary' : ''}`} onClick={() => showMe(!follow)}><LocateFixed size={16} /> {follow ? (me ? [me.acc != null && `±${Math.round(me.acc)} m`, me.ha && me.at && ago(new Date(me.at).toISOString())].filter(Boolean).join(' · ') || 'Position shown' : 'Locating…') : 'Show my position'}</button>
           <button className="btn primary" onClick={() => fileRef.current?.click()} disabled={progress != null}><Upload size={16} /> Add map</button>
           <input ref={fileRef} type="file" accept=".mbtiles,.pmtiles,.pdf,application/pdf" hidden onChange={(e) => onFiles(e.target.files)} />
         </>} />
@@ -952,7 +1001,7 @@ export default function MapsPage() {
           {!view && savingBar}
           {view ? <MapFrame above={savingBar} below={planner.open && src && <RouteBar planner={planner} me={me ? { lat: me.lat, lon: me.lon } : null} home={homeAt} />}>{isOnline(view) || view.kind !== 'pdf'
             ? <TileMap planner={planner} picker={picker} source={view} home={homeAt} places={places} people={others} me={me} pin={pin} focus={focus} onPick={(p) => { setPicked(p); setSelected(null); }} onSelect={(p) => { setSelected(p); setPicked(null); }} onAdd={addAt} onMove={moveTo} onPlace={onPlace} />
-            : <PdfMap planner={planner} picker={picker} page={pdfPage} m={view} places={places} people={others} me={me} pin={pin} focus={focus} onPick={(p) => { setPicked(p); setSelected(null); }} />}
+            : <PdfMap planner={planner} picker={picker} page={pdfPage} m={view} places={places} people={others} home={homeAt} me={me} pin={pin} focus={focus} onPick={(p) => { setPicked(p); setSelected(null); }} />}
             {form}</MapFrame>
             : <div className="card"><Empty icon="🗺️" title="No offline maps yet" text="Add an .mbtiles or .pmtiles tile set or a map PDF (GeoPDFs from USGS, Avenza or QGIS show your position). See “Where to get maps” for free sources." action={<div className="row wrap"><button className="btn primary" onClick={() => fileRef.current?.click()}><Upload size={16} /> Add map</button><button className="btn" onClick={() => show('online')}><Globe size={16} /> Use the street map</button></div>} /></div>}
         </div>
