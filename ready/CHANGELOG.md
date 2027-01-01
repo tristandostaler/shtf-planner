@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.74.2
+
+**Radio channels**
+- **Export CHIRP CSV** (Comms & radio) numbers the channels from 1 instead of 0, as many radios have no channel 0. The Android app does the same from 1.90.
+
 ## 1.74.1
 
 **Colours in the menu**

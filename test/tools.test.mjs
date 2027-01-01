@@ -255,6 +255,7 @@ test('CHIRP CSV: export, import back, replace in one undo step', () => {
   const lines = csv.trim().split('\r\n');
   assert.equal(lines.length, 3);
   assert.ok(lines[0].startsWith('Location,Name,Frequency,Duplex,Offset,Tone,rToneFreq'));
+  assert.deepEqual(lines.slice(1).map((l) => l.split(',')[0]), ['1', '2']); // numbered from 1, not 0
   assert.ok(lines[1].includes('462.675000') && lines[1].includes(',5.00,') && lines[1].includes('"Family, check-in"'));
   const parsed = chirp.parseChirp(csv);
   assert.deepEqual(parsed.map((p) => [p.name, p.mhz, p.duplex, p.offset_mhz, p.tone_mode, p.tone, p.service]),

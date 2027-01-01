@@ -59,13 +59,13 @@ const step = (mhz) => {
 };
 const dcs = (n) => String(Math.max(0, Number(n) || 23)).padStart(3, '0');
 
-/** The channel plan as a CHIRP CSV file. */
+/** The channel plan as a CHIRP CSV file. Channels are numbered from 1: many radios have no channel 0. */
 export function exportChirp(channels = crud.list('radio_channels', { limit: 5000 })) {
   const lines = [CHIRP_COLUMNS.join(',')];
   channels.forEach((c, i) => {
     const tone = c.tone || 88.5;
     const values = {
-      Location: i, Name: String(c.name || '').slice(0, 16), Frequency: Number(c.mhz).toFixed(6),
+      Location: i + 1, Name: String(c.name || '').slice(0, 16), Frequency: Number(c.mhz).toFixed(6),
       Duplex: c.duplex || '', Offset: Number(c.offset_mhz || 0).toFixed(6),
       Tone: c.tone_mode || '', rToneFreq: Number(tone).toFixed(1), cToneFreq: Number(tone).toFixed(1),
       DtcsCode: dcs(c.dtcs), DtcsPolarity: 'NN', RxDtcsCode: dcs(c.dtcs), CrossMode: 'Tone->Tone',
