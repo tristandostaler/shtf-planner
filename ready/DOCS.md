@@ -137,7 +137,7 @@ Ready runs on your Home Assistant, so it is unreachable when Home Assistant is o
 
 ## The Android app
 
-**Settings → Android app** keeps a copy of Ready's Android app here, so that phones can install it without internet. Get the copy once; it is then updated daily. Inside Home Assistant, the download works on phones that are signed in to Home Assistant. For other phones, turn on [direct access](#direct-access-optional) and scan the code shown on that card at the direct address: the page it opens needs no passcode, and has only the app.
+**Settings → Android app** keeps a copy of Ready's Android app here, so that phones can install it without internet. Ready gets it by itself when it starts (about 50 MB), and replaces it when a newer version is out (it looks every 6 hours). Without internet, it keeps the copy it has. The copy is not in Home Assistant backups; it is fetched again after a restore. Inside Home Assistant, the download works on phones that are signed in to Home Assistant. For other phones, turn on [direct access](#direct-access-optional) and scan the code shown on that card at the direct address: the page it opens needs no passcode, and has only the app.
 
 ## Official alerts
 

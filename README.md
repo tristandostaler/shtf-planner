@@ -97,7 +97,7 @@ npm test             # server tests (throwaway database)
 | `HA_SYNC` | on | Set to `0` to stop reading Home Assistant sensors |
 | `ALERTS_POLL_MINUTES` | `10` | How often official alerts are checked (when turned on in Settings) |
 | `ALERTS_SYNC` | on | Set to `0` to never check official alerts |
-| `APP_SYNC` | on | Set to `0` to not update the copy of the Android app daily |
+| `APP_SYNC` | on | Set to `0` to not fetch and update the copy of the Android app by itself |
 
 ### Manuals
 
@@ -135,7 +135,7 @@ Open `http://<computer-ip>:8787` on the phone and use "Add to Home Screen". Open
 
 ### Hand out the Android app
 
-[Ready for Android](https://github.com/tristandostaler/Ready-Android/releases/latest) works offline and keeps its own copy of the plan. **Settings → Android app** gets a copy of it from GitHub (checked against GitHub's checksum) and keeps it up to date once a day. Phones on your network then install it from this server, also without internet: scan the code shown there, or open `/get-app` in the phone's browser. That page needs no passcode, because a new phone has none: it has only the app, and nothing of your plan. Set `APP_SYNC=0` to turn the daily update off.
+[Ready for Android](https://github.com/tristandostaler/Ready-Android/releases/latest) works offline and keeps its own copy of the plan. Ready gets a copy of it (about 50 MB) from GitHub when it starts, checks it against GitHub's checksum, and looks for a newer version every 6 hours; without internet, it keeps the copy it has. Phones on your network then install it from this server, also without internet: scan the code shown in **Settings → Android app**, or open `/get-app` in the phone's browser. That page needs no passcode, because a new phone has none: it has only the app, and nothing of your plan. Set `APP_SYNC=0` to turn this off; the button in **Settings → Android app** still gets the copy.
 
 ### When the server is out of reach
 

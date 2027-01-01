@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.75.0
+
+**The Android app is always here to hand out**
+- Ready now gets a copy of its Android app (about 50 MB) by itself when it starts, so phones on your network can install it without internet. Before, you had to press a button in **Settings → Android app** first.
+- It looks for a newer version at each start and every 6 hours, and replaces the copy once the new one has arrived complete. Without internet, the copy it has keeps working, and Ready tries again by itself.
+
 ## 1.74.2
 
 **Radio channels**

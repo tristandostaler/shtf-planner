@@ -1,4 +1,4 @@
-// Hands out the Ready Android app (its APK) from this Hub: fetched from the app's releases on GitHub once somebody asks for it, kept here, and refreshed daily,
+// Hands out the Ready Android app (its APK) from this Hub: fetched from the app's releases on GitHub when the server starts, kept here, and replaced when there is a newer one,
 // so that a phone on the home network can install it without internet. The APK is public: its page needs no passcode, and shows nothing of the plan.
 import { createHash } from 'node:crypto';
 import { createWriteStream, existsSync, mkdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
@@ -12,7 +12,7 @@ import { safeFetch, safeStream } from './web.mjs';
 export const RELEASES_PAGE = 'https://github.com/tristandostaler/Ready-Android/releases/latest';
 const LATEST = 'https://api.github.com/repos/tristandostaler/Ready-Android/releases/latest';
 const MAX = 300 * 1024 * 1024;
-const DAY = 24 * 60 * 60 * 1000;
+const MINUTE = 60 * 1000;
 const dir = () => join(DATA_DIR, 'android-app');
 const APK = () => join(dir(), 'Ready.apk');
 const INFO = () => join(dir(), 'info.json');
@@ -31,6 +31,7 @@ export const net = {
 let work = null; // { got, total }
 let running = null;
 let error = '';
+let auto = false; // does this server look for the app by itself?
 
 function info() {
   try {
@@ -44,7 +45,7 @@ const addresses = () => Object.values(networkInterfaces()).flat().filter((a) => 
 
 export function status() {
   const i = info();
-  return { ready: !!i, version: i?.version || null, size: i?.size || null, checked_at: i?.checked_at || null, progress: work && { ...work }, error, addresses: addresses(), releases: RELEASES_PAGE };
+  return { auto, ready: !!i, version: i?.version || null, size: i?.size || null, checked_at: i?.checked_at || null, progress: work && { ...work }, error, addresses: addresses(), releases: RELEASES_PAGE };
 }
 
 async function run() {
@@ -87,11 +88,25 @@ export function fetchLatest() {
 /** The file to send, or null while there is none. */
 export function apk() { const i = info(); return i && { path: APK(), ...i }; }
 
-/** Keeps it up to date, but only on Hubs where somebody asked for the app. */
-export function startRefresh() {
-  const look = () => { const i = info(); if (i && Date.now() - Date.parse(i.checked_at) > DAY) fetchLatest(); };
-  setTimeout(look, 60_000).unref();
-  setInterval(look, 60 * 60 * 1000).unref();
+/**
+ * Gets the app when the server starts, then looks for a newer one every few hours. After a failure (no internet yet, say) it tries again soon, then
+ * hourly. A server that restarts again and again does not ask GitHub each time: one look within `recent` is enough. Returns a function that stops it.
+ */
+export function startRefresh({ first = 5000, every = 6 * 60 * MINUTE, retry = [MINUTE, 5 * MINUTE, 15 * MINUTE, 60 * MINUTE], recent = 10 * MINUTE } = {}) {
+  let timer;
+  let failed = 0;
+  let stopped = false;
+  auto = true;
+  const next = (ms) => { if (!stopped) timer = setTimeout(look, ms).unref(); };
+  const look = async () => {
+    const age = Date.now() - Date.parse(info()?.checked_at);
+    if (age >= 0 && age < recent) return next(every);
+    await fetchLatest();
+    if (error) next(retry[Math.min(failed++, retry.length - 1)]);
+    else { failed = 0; next(every); }
+  };
+  next(first);
+  return () => { stopped = true; auto = false; clearTimeout(timer); };
 }
 
 const html = (s) => String(s).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);

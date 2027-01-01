@@ -13,7 +13,7 @@ const picture = (n, size = 40) => Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 
 const none = Buffer.alloc(0);
 let server;
 before(async () => {
-  server = spawn(process.execPath, ['server/index.mjs'], { env: { ...process.env, PORT: String(PORT), DATA_DIR: mkdtempSync(join(tmpdir(), 'ready-tiles-')), APP_PASSCODE: '' }, stdio: 'ignore' });
+  server = spawn(process.execPath, ['server/index.mjs'], { env: { ...process.env, PORT: String(PORT), DATA_DIR: mkdtempSync(join(tmpdir(), 'ready-tiles-')), APP_PASSCODE: '', APP_SYNC: '0' }, stdio: 'ignore' });
   for (let i = 0; i < 100; i++) { try { if ((await fetch(`http://127.0.0.1:${PORT}/api/health`)).ok) return; } catch {} await new Promise((r) => setTimeout(r, 100)); }
   throw new Error('The server did not start');
 });

@@ -2,7 +2,7 @@ import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { mkdtempSync, mkdirSync, writeFileSync, readFileSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, rmSync, writeFileSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Readable } from 'node:stream';
@@ -42,6 +42,37 @@ test('the app is fetched once, checked, and replaced only by a complete newer on
   await app.fetchLatest();
   assert.deepEqual([app.status().version, app.status().error], ['1.70', '']);
   assert.match(app.page(app.apk(), 'http://1.2.3.4:8787"><script>'), /&#34;&#62;&#60;script/);
+});
+
+test('a server gets the app by itself, tries again after a failure, and takes a newer one', async () => {
+  const until = async (ok) => { for (let i = 0; i < 300 && !ok(); i++) await new Promise((r) => setTimeout(r, 10)); assert.ok(ok()); };
+  const fast = { first: 1, every: 20, retry: [5], recent: 0 };
+  rmSync(join(process.env.DATA_DIR, 'android-app'), { recursive: true });
+  let looks = 0;
+  app.net.latest = async () => { looks++; throw new Error('no internet'); };
+  const stop = app.startRefresh(fast);
+  await until(() => looks >= 2);
+  assert.deepEqual([app.status().auto, app.status().ready, app.status().error], [true, false, 'no internet']);
+  serve(release('v2.0', APK), APK);
+  await until(() => app.status().version === '2.0');
+  const newer = Buffer.concat([APK, Buffer.from('newer')]);
+  serve(release('v2.1', newer), newer);
+  await until(() => app.status().version === '2.1');
+  assert.ok(readFileSync(app.apk().path).equals(newer));
+  app.net.latest = async () => { looks++; throw new Error('no internet'); };
+  await until(() => app.status().error);
+  assert.equal(app.status().version, '2.1', 'the copy stays without internet');
+  stop();
+  await app.fetchLatest();
+
+  serve(release('v2.1', newer), newer);
+  await app.fetchLatest();
+  looks = 0;
+  app.net.latest = async () => { looks++; return release('v2.1', newer); };
+  const stopAgain = app.startRefresh({ ...fast, recent: 60_000 });
+  await new Promise((r) => setTimeout(r, 60));
+  stopAgain();
+  assert.equal(looks, 0, 'a restart soon after a look does not ask again');
 });
 
 test('a new record that several phones bring is created once', () => {

@@ -115,7 +115,7 @@ app.post('/api/session', wrap(async (req, res) => {
 }));
 
 // ---------------- the Android app, for phones without it ----------------
-// Before the passcode on purpose: the app is public, and a new phone has no session yet. Only once somebody fetched it (POST /api/android-app).
+// Before the passcode on purpose: the app is public, and a new phone has no session yet. Only once it is here (startRefresh, or POST /api/android-app).
 const androidApk = (req, res, next) => { const a = androidApp.apk(); if (!a) return next(); req.apk = a; next(); };
 app.get('/get-app', androidApk, (req, res, next) => {
   if (!req.apk) return next();

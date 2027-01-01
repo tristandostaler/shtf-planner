@@ -426,7 +426,7 @@ test('what the assistant reads is marked as untrusted and comes in parts', async
 test('stored pages are served without scripts, with ranges, and redirects stay inside the archive', async () => {
   const data = mkdtempSync(join(tmpdir(), 'ready-library-http-'));
   const port = 20000 + Math.floor(Math.random() * 20000);
-  child = spawn(process.execPath, ['server/index.mjs'], { env: { ...process.env, PORT: String(port), DATA_DIR: data, DB_PATH: join(data, 'r.db'), APP_PASSCODE: '', INGRESS_PORT: '' }, stdio: 'ignore' });
+  child = spawn(process.execPath, ['server/index.mjs'], { env: { ...process.env, PORT: String(port), DATA_DIR: data, DB_PATH: join(data, 'r.db'), APP_PASSCODE: '', INGRESS_PORT: '', APP_SYNC: '0' }, stdio: 'ignore' });
   const base = `http://127.0.0.1:${port}/api/library`;
   await until(async () => { try { return (await fetch(base)).ok; } catch { return false; } }, 15000);
   const zim = sampleZim();

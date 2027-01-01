@@ -47,7 +47,7 @@ async function setup() {
       child = spawn(process.execPath, ['--import', `data:text/javascript,${encodeURIComponent(FAKE_DISK)}`, 'ha-start.mjs'], {
         cwd: p('app'),
         env: { ...process.env, PATH: `${p('bin')}:${process.env.PATH}`, HA_OPTIONS_FILE: p('data/options.json'), HA_CONFIG_DIR: p('config'), HA_DATA_DIR: p('data'), HA_CARD_MOUNT: p('mnt'), HA_CARD_RETRY_MS: '600',
-          PORT: String(port), INGRESS_PORT: String(ingress), INGRESS_PROXY_IP: '127.0.0.1', GDRIVE_SYNC: '0', HA_SYNC: '0', ALERTS_SYNC: '0', NODE_TEST_CONTEXT: '' },
+          PORT: String(port), INGRESS_PORT: String(ingress), INGRESS_PROXY_IP: '127.0.0.1', GDRIVE_SYNC: '0', HA_SYNC: '0', ALERTS_SYNC: '0', APP_SYNC: '0', NODE_TEST_CONTEXT: '' },
       });
       children.add(child);
       for (const s of [child.stdout, child.stderr]) s.on('data', (d) => { log += d; });

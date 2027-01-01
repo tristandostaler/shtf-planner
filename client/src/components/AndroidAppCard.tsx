@@ -5,14 +5,16 @@ import { fmtBytes } from '../lib/vault';
 import { Qr } from './Qr';
 import { toastError } from './ui';
 
-type Status = { ready: boolean; version: string | null; size: number | null; checked_at: string | null; progress: { got: number; total: number } | null; error: string; addresses: string[]; releases: string };
+type Status = { auto: boolean; ready: boolean; version: string | null; size: number | null; checked_at: string | null; progress: { got: number; total: number } | null; error: string; addresses: string[]; releases: string };
 
 /** Settings → Android app: this server hands the app (its APK) to phones on the network, also without internet. */
 export function AndroidAppCard() {
   const [st, setSt] = useState<Status | null>(null);
   const load = () => api<Status>('/android-app').then(setSt).catch(() => {});
   useEffect(() => { load(); }, []);
-  useEffect(() => { if (!st?.progress) return; const t = setInterval(load, 1000); return () => clearInterval(t); }, [!!st?.progress]);
+  // The server also gets the app by itself: until it is here, look now and then.
+  const wait = st?.progress ? 1000 : st?.auto && !st.ready ? 10_000 : 0;
+  useEffect(() => { if (!wait) return; const t = setInterval(load, wait); return () => clearInterval(t); }, [wait]);
   useEffect(() => { if (st && location.hash === '#android') document.getElementById('android')?.scrollIntoView({ block: 'start' }); }, [!!st]);
   if (!st) return null;
   const get = () => api<Status>('/android-app', { body: {} }).then(setSt).catch(toastError);
@@ -24,7 +26,7 @@ export function AndroidAppCard() {
   return (
     <div className="card col" id="android" style={{ gap: 14 }}>
       <h2><Smartphone size={18} style={{ verticalAlign: -3 }} /> Android app</h2>
-      <p className="small muted" style={{ margin: 0 }}>Ready can keep a copy of its Android app here and hand it to phones on your network, also when the internet is down. {st.ready ? 'The copy is kept up to date while there is internet.' : 'Get the copy now, while there is internet.'}</p>
+      <p className="small muted" style={{ margin: 0 }}>Ready keeps a copy of its Android app here and hands it to phones on your network, also when the internet is down. {!st.auto ? (st.ready ? 'Automatic updates of the copy are off on this server.' : 'Get the copy now, while there is internet.') : st.ready ? 'While there is internet, a newer version replaces it by itself.' : 'It is fetched by itself as soon as there is internet.'}</p>
       {st.ready && !BASE && page && (
         <div className="row wrap" style={{ gap: 18, alignItems: 'flex-start' }}>
           <Qr text={page} label="Code that opens the page with the app" />

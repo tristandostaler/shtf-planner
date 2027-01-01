@@ -329,7 +329,7 @@ test('vault: a slow download of a large file is complete and leaves no listeners
   const data = mkdtempSync(join(tmpdir(), 'ready-vault-http-'));
   const port = 20000 + Math.floor(Math.random() * 20000);
   const child = spawn(process.execPath, ['server/index.mjs'], {
-    env: { ...process.env, PORT: String(port), DATA_DIR: data, DB_PATH: join(data, 'r.db'), APP_PASSCODE: '', INGRESS_PORT: '', VAULT_CHUNK_BYTES: '65536', VAULT_MAX_FILE_MB: '64', GDRIVE_SYNC: '0', HA_SYNC: '0', ALERTS_SYNC: '0' },
+    env: { ...process.env, PORT: String(port), DATA_DIR: data, DB_PATH: join(data, 'r.db'), APP_PASSCODE: '', INGRESS_PORT: '', VAULT_CHUNK_BYTES: '65536', VAULT_MAX_FILE_MB: '64', GDRIVE_SYNC: '0', HA_SYNC: '0', ALERTS_SYNC: '0', APP_SYNC: '0' },
     stdio: ['ignore', 'ignore', 'pipe'],
   });
   t.after(() => child.kill());

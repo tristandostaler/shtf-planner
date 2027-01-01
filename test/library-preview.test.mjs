@@ -127,7 +127,7 @@ test('only a few previews stay open', async () => {
 
 test('previews are served like stored pages: no scripts, ranges, redirects inside the archive', async () => {
   const port = 20000 + Math.floor(Math.random() * 20000);
-  child = spawn(process.execPath, ['--no-warnings', 'server/index.mjs'], { env: { ...process.env, PORT: String(port), DB_PATH: join(dir, 'web.db') }, stdio: 'ignore' });
+  child = spawn(process.execPath, ['--no-warnings', 'server/index.mjs'], { env: { ...process.env, PORT: String(port), DB_PATH: join(dir, 'web.db'), APP_SYNC: '0' }, stdio: 'ignore' });
   const base = `http://127.0.0.1:${port}/api/library/preview`;
   for (let n = 0; ; n++) { try { await fetch(base.replace('/preview', '')); break; } catch { if (n > 200) throw new Error('no server'); await new Promise((r) => setTimeout(r, 25)); } }
   const open = async (body) => { const r = await fetch(base, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }); return { status: r.status, ...(await r.json()) }; };
