@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.77.0
+
+**Zoom in on manuals, documents and pictures**
+- PDFs zoom with two fingers, a double tap, or Ctrl and the mouse wheel, besides the buttons. What you zoom in on stays in place, small print stays sharp, and you can go up to 8 times as large. Move over the page with a finger or by dragging with the mouse; a swipe at the edge still turns the page. It also works inside the Home Assistant app.
+- Photos of receipts and warranties, pictures in the **Library**, in **Messages** and in the assistant's chat open over the whole screen, where they zoom the same way.
+- The text of saved emails and text files can be made larger with two fingers or the new buttons.
+- A very short text file is shown, instead of loading without end.
+- The Android app does the same from 1.91.
+
 ## 1.76.0
 
 **Share nearby is in the menu**

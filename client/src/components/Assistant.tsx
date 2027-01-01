@@ -11,6 +11,7 @@ import { attachDocument, isDocument, DOCUMENT_ACCEPT, MAX_DOCUMENTS, type Doc } 
 import { undo, useSettings, refresh } from '../lib/store';
 import { useSessions, useActive, setActive, setChatHandlers, loadChat, forget, stopChat, unqueue, submit, isBusy, messageImages, messageDocs, type Msg } from '../lib/chats';
 import { toast, toastError, confirmDialog } from './ui';
+import { PhotoLink } from './ZoomPhoto';
 import { DeepSeekCard, useAiStatus } from '../pages/Settings';
 import { getPageContext, usePendingPrompt, takePendingPrompt, takePendingImages } from '../App';
 
@@ -50,7 +51,7 @@ function Photos({ srcs, onRemove }: { srcs: string[]; onRemove?: (i: number) => 
     <div className="photo-strip">
       {srcs.map((src, i) => (
         <div key={i} className="photo-thumb">
-          <a href={src} target="_blank" rel="noreferrer"><img src={src} alt={`Photo ${i + 1}`} /></a>
+          <PhotoLink src={src} alt={`Photo ${i + 1}`}><img src={src} alt={`Photo ${i + 1}`} /></PhotoLink>
           {onRemove && <button type="button" className="photo-remove" onClick={() => onRemove(i)} aria-label={`Remove photo ${i + 1}`}><X size={12} /></button>}
         </div>
       ))}

@@ -7,6 +7,7 @@ import { api, BASE } from '../lib/api';
 import { sizeLabel, uploadInPieces } from '../lib/upload';
 import { Bar, Empty, Modal, PageHead, Seg, confirmDialog, toast, toastError } from '../components/ui';
 import { PdfViewer } from '../components/PdfViewer';
+import { PhotoLink, ZoomText } from '../components/ZoomPhoto';
 import { LIBRARY_CATEGORIES, SUGGESTIONS } from '../../../shared/library-catalog.mjs';
 import { setAiOpen, usePageContext } from '../App';
 import { SuggestInput } from '../components/SuggestInput';
@@ -248,7 +249,7 @@ function Preview({ look, onClose }: { look: Look; onClose: () => void }) {
         {p && <>
           <p className="tiny muted" style={{ margin: 0 }}>Preview, read from the internet: nothing is saved yet. {[kindOf(p).label, p.pages ? `${p.pages.toLocaleString()} ${p.docs ? 'files' : p.kind === 'epub' ? 'chapters' : 'pages'}` : '', sizeLabel(p.size), p.date].filter(Boolean).join(' · ')}</p>
           {p.kind === 'pdf' && <PdfViewer url={file} page={at.page} onPage={(page) => setAt({ ...at, page })} />}
-          {p.kind === 'image' && <img src={file} alt={p.title} style={{ maxWidth: '100%', alignSelf: 'center' }} />}
+          {p.kind === 'image' && <PhotoLink src={file} alt={p.title} className="doc-photo"><img src={file} alt={p.title} /></PhotoLink>}
           {p.kind === 'media' && (/^audio/.test(p.mime) ? <audio controls src={file} style={{ width: '100%' }} /> : <video controls src={file} style={{ width: '100%', maxHeight: '60vh', background: '#000' }} />)}
           {['zim', 'epub', 'html', 'text'].includes(p.kind) && <Reader item={p} spine={p.spine || undefined} path={at.path} hash={at.hash} pdfPage={at.page} onPath={go} />}
           {p.kind === 'zim' && <Browse base={`/library/preview/${p.id}`} onPick={go} />}
@@ -517,7 +518,7 @@ export function LibraryDetail() {
             {framed && !row.map && path && <Reader key={id} item={row} spine={detail?.spine} path={path} hash={hash} pdfPage={Number(params.get('page')) || 1} onPath={goPath} />}
             {row.kind === 'html' && <Reader key={id} item={row} path="index.html" hash="" onPath={() => {}} />}
             {row.kind === 'text' && <TextView id={id} ready={row.status === 'ready'} page={params.get('page') ? page : 0} />}
-            {row.kind === 'image' && <a className="doc-photo card flush" href={fileUrl(id)} target="_blank" rel="noreferrer"><img src={fileUrl(id)} alt={row.title} /></a>}
+            {row.kind === 'image' && <PhotoLink className="doc-photo card flush" src={fileUrl(id)} alt={row.title}><img src={fileUrl(id)} alt={row.title} /></PhotoLink>}
             {row.kind === 'media' && (/^audio/.test(row.mime) ? <audio controls src={fileUrl(id)} style={{ width: '100%' }} /> : <video controls src={fileUrl(id)} style={{ width: '100%', maxHeight: '80vh', borderRadius: 12, background: '#000' }} />)}
             {row.kind === 'other' && <Empty icon={<Download size={22} />} title="Ready cannot open this kind of file" text="It is kept safe here. Download it to open it in another app." action={<a className="btn primary" href={fileUrl(id, true)} download>Download</a>} />}
           </div>
@@ -568,7 +569,7 @@ function TextView({ id, ready, page }: { id: number; ready: boolean; page: numbe
   useEffect(() => { if (ready) api(`/library/${id}/text`).then((r) => setPages(r.pages)).catch(toastError); }, [id, ready]);
   useEffect(() => { if (page && pages) document.getElementById(`lib-page-${page}`)?.scrollIntoView({ block: 'start' }); }, [page, pages]);
   if (!pages) return <div className="card muted">Loading…</div>;
-  return <div className="card doc-text">{pages.length ? pages.map((p) => <span key={p.page} id={`lib-page-${p.page}`}>{p.text}</span>) : 'This file is too large to show here. Download it to read it.'}</div>;
+  return <div className="card"><ZoomText>{pages.length ? pages.map((p) => <span key={p.page} id={`lib-page-${p.page}`}>{p.text}</span>) : 'This file is too large to show here. Download it to read it.'}</ZoomText></div>;
 }
 
 const ZOOM = 'ready-library-zoom', DARK = 'ready-library-dark';

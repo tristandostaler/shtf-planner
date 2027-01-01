@@ -7,6 +7,7 @@ import { api, BASE } from '../lib/api';
 import { Empty, PageHead, toast, toastError } from '../components/ui';
 import { RecordForm } from '../components/RecordForm';
 import { PdfViewer } from '../components/PdfViewer';
+import { PhotoLink, ZoomText } from '../components/ZoomPhoto';
 import { photoToDataUrl } from '../lib/photos';
 import { fmtMoney } from '../lib/format';
 import { ITEM_LABEL, groupOf, itemHref, useEquipmentGroups, warrantyBadge, type Link as DocLink } from '../lib/equipment';
@@ -206,19 +207,19 @@ function Preview({ d, f }: { d: any; f: any }) {
   const [params] = useSearchParams();
   const [page, setPage] = useState(Math.max(1, Number(params.get('page')) || 1)); // ?page= from a search result
   const [text, setText] = useState<string | null>(null);
-  const textual = f && f.status === 'ready' && f.mime !== 'application/pdf';
+  const textual = f && ['ready', 'no_text'].includes(f.status) && f.mime !== 'application/pdf';
   useEffect(() => {
     setText(null);
     if (!textual) return;
     api(`/manuals/docs/${d.id}/text`).then((r: any) => setText(r.text || '')).catch(() => setText(''));
   }, [d.id, d.file_id, textual]);
-  if (!f) return d.details ? <div className="card"><div className="small strong" style={{ marginBottom: 6 }}>Text</div><pre className="doc-text">{d.details}</pre></div> : null;
+  if (!f) return d.details ? <div className="card"><ZoomText title="Text">{d.details}</ZoomText></div> : null;
   if (f.missing) return <div className="card small" style={{ borderColor: 'var(--red)' }}><AlertTriangle size={14} /> The file is missing from the server (restored from a backup without its files?).</div>;
   if (f.mime === 'application/pdf') return <PdfViewer url={docFileUrl(d.id)} page={page} onPage={setPage} />;
-  if (SHOWN_IMAGES.includes(f.mime)) return <a href={docFileUrl(d.id)} target="_blank" rel="noreferrer" className="card flush doc-photo"><img src={docFileUrl(d.id)} alt={d.name} /></a>;
+  if (SHOWN_IMAGES.includes(f.mime)) return <PhotoLink src={docFileUrl(d.id)} alt={d.name} className="card flush doc-photo"><img src={docFileUrl(d.id)} alt={d.name} /></PhotoLink>;
   if (String(f.mime).startsWith('image/')) return <div className="card small">This photo format (HEIC) cannot be shown in every browser. <a href={docFileUrl(d.id, true)} download>Download it</a> to view it.</div>;
   if (f.status === 'pending' || f.status === 'indexing') return <div className="card small"><Loader2 size={14} className="spin" /> Reading the file…</div>;
-  return <div className="card"><div className="small strong" style={{ marginBottom: 6 }}>{f.mime === 'message/rfc822' ? 'Email' : 'Text'}</div>{text == null ? <Loader2 size={14} className="spin" /> : <pre className="doc-text">{text || '(no text)'}</pre>}</div>;
+  return <div className="card"><ZoomText title={f.mime === 'message/rfc822' ? 'Email' : 'Text'}>{text == null ? <Loader2 size={14} className="spin" /> : text || '(no text)'}</ZoomText></div>;
 }
 
 function Field({ label, children }: { label: string; children: React.ReactNode }) {
@@ -277,7 +278,7 @@ export function EquipmentDocDetail() {
             </div>
           )}
           {f?.status === 'error' && <div className="card small" style={{ borderColor: 'var(--red)' }}><AlertTriangle size={14} /> The file could not be read: {f.error} <button className="btn sm" onClick={reindex}><RefreshCw size={13} /> Try again</button></div>}
-          {f?.status === 'no_text' && <div className="card small"><AlertTriangle size={14} /> This PDF is a scan without text: the assistant cannot read it. Attach a photo of it in the chat instead.</div>}
+          {f?.status === 'no_text' && f.mime === 'application/pdf' && <div className="card small"><AlertTriangle size={14} /> This PDF is a scan without text: the assistant cannot read it. Attach a photo of it in the chat instead.</div>}
 
           <div className="card col" style={{ gap: 6 }}>
             {w && <div><span className={`badge ${w.cls}`}>{w.text}</span></div>}

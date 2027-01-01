@@ -43,7 +43,7 @@ let scrollLocks = 0;
 // Open dialogs, newest last: Escape closes only the one on top (a photo picker opened from a detail view).
 const modalStack: object[] = [];
 
-function lockScroll() {
+export function lockScroll() {
   if (scrollLocks++ === 0) document.body.style.overflow = 'hidden';
   return () => { if (--scrollLocks === 0) document.body.style.overflow = ''; };
 }

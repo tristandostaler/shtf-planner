@@ -3,6 +3,7 @@ import { ArrowLeft, Bell, BellOff, Copy, FileDown, KeyRound, LocateFixed, Map as
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { usePageContext } from '../App';
 import { confirmDialog, Empty, Modal, PageHead, toast, toastError } from '../components/ui';
+import { PhotoLink } from '../components/ZoomPhoto';
 import { Qr } from '../components/Qr';
 import { SuggestInput } from '../components/SuggestInput';
 import { RecordForm } from '../components/RecordForm';
@@ -286,7 +287,7 @@ function Chat({ id, name, place, setPlace, onBack }: { id: string; name: string;
               <div className={`msg ${mine ? 'mine' : ''}`}>
                 {!mine && id === FAMILY && <div className="msg-from">{m.from}</div>}
                 {m.file ? (m.file.mime.startsWith('image/')
-                  ? <a href={fileUrl(m.file.id)} target="_blank" rel="noreferrer"><img src={fileUrl(m.file.id)} alt={`Picture from ${m.from}`} loading="lazy" onLoad={() => { const l = list.current; if (l && l.scrollHeight - l.scrollTop - l.clientHeight < 500) l.scrollTo(0, l.scrollHeight); }} /></a>
+                  ? <PhotoLink src={fileUrl(m.file.id)} alt={`Picture from ${m.from}`}><img src={fileUrl(m.file.id)} alt={`Picture from ${m.from}`} loading="lazy" onLoad={() => { const l = list.current; if (l && l.scrollHeight - l.scrollTop - l.clientHeight < 500) l.scrollTo(0, l.scrollHeight); }} /></PhotoLink>
                   : <a className="btn sm" href={fileUrl(m.file.id)} download={m.file.name}><FileDown size={15} /> {m.file.name} ({sizeLabel(m.file.size)})</a>)
                   : <>{said.text && <RichText text={said.text} />}{said.place && <PlaceCard place={said.place} from={m.from} />}</>}
                 <div className="msg-time">{hour(m.time)}{m.via === 'mesh' ? ' · MeshCore' : ''}{can && <button type="button" className="msg-react" aria-label="React" title="React" aria-expanded={reacting === key} onClick={() => setReacting(reacting === key ? '' : key)}><SmilePlus size={14} /></button>}</div>
