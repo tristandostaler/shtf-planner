@@ -2,7 +2,7 @@ import { lazy, Suspense, useEffect, useState, useSyncExternalStore } from 'react
 import { BrowserRouter, NavLink, Route, Routes, useLocation, useNavigate, Link } from 'react-router-dom';
 import {
   LayoutDashboard, BellRing, Users, Siren, Package, ListChecks, FileText, BatteryCharging, Banknote, Radio, CalendarCheck,
-  GraduationCap, ShoppingCart, Printer, History, Settings as SettingsIcon, Sparkles, Menu, WifiOff, Lock, Vault as VaultIcon, SlidersHorizontal, Map as MapIcon, Calculator, BookOpen, Library as LibraryIcon, MessagesSquare,
+  GraduationCap, ShoppingCart, Printer, History, Settings as SettingsIcon, Sparkles, Menu, WifiOff, Lock, Vault as VaultIcon, SlidersHorizontal, Map as MapIcon, Calculator, BookOpen, Library as LibraryIcon, MessagesSquare, Share2,
 } from 'lucide-react';
 import { myDevice, resumeSharing } from './lib/people';
 import { loadMessages, unreadCount, useMessages } from './lib/messages';
@@ -28,6 +28,7 @@ import Tasks from './pages/Tasks';
 import Skills from './pages/Skills';
 import Shopping from './pages/Shopping';
 import Binder from './pages/Binder';
+import Share from './pages/Share';
 import SettingsPage from './pages/Settings';
 import HistoryPage from './pages/History';
 import More from './pages/More';
@@ -68,6 +69,7 @@ export const NAV = [
   ] },
   { group: 'Tools', items: [
     { to: '/tools', label: 'Field tools', icon: Calculator, tone: 'green' },
+    { to: '/share', label: 'Share nearby', icon: Share2, tone: 'green' },
     { to: '/binder', label: 'Print binder', icon: Printer, tone: 'accent' },
     { to: '/customize', label: 'Customize', icon: SlidersHorizontal, tone: '' },
     { to: '/history', label: 'Activity & undo', icon: History, tone: '' },
@@ -101,7 +103,7 @@ export const ROUTE_FOR: Record<string, (id?: number | null, extra?: { pdf_page?:
   dashboard: () => '/', alerts: () => '/alerts', household: () => '/household', scenarios: () => '/scenarios', scenario: (id) => (id ? `/scenarios/${id}` : '/scenarios'), recovery: () => '/recovery',
   supplies: () => '/supplies', lists: () => '/lists', list: (id) => (id ? `/lists/${id}` : '/lists'), documents: () => '/documents', vault: () => '/vault', power: () => '/power',
   cash: () => '/cash', comms: () => '/comms', tasks: () => '/tasks', skills: () => '/skills', shopping: () => '/shopping', binder: () => '/binder',
-  settings: () => '/settings', history: () => '/history', customize: () => '/customize', tools: () => '/tools', maps: () => '/maps',
+  settings: () => '/settings', history: () => '/history', customize: () => '/customize', tools: () => '/tools', share: () => '/share', maps: () => '/maps',
   manuals: () => '/manuals', manual: (id, extra) => (id ? `/manuals/${id}${extra?.pdf_page ? `?page=${extra.pdf_page}` : ''}` : '/manuals'),
   library: () => '/library', library_item: (id) => (id ? `/library/${id}` : '/library'),
   equipment_doc: (id) => (id ? `/manuals/doc/${id}` : '/manuals'),
@@ -221,6 +223,7 @@ function Shell() {
           <Route path="/settings" element={<SettingsPage />} />
           <Route path="/customize" element={<Customize />} />
           <Route path="/tools" element={<ToolsPage />} />
+          <Route path="/share" element={<Share />} />
           <Route path="/manuals" element={<Manuals />} />
           <Route path="/manuals/:id" element={<ManualDetail />} />
           <Route path="/manuals/doc/:id" element={<EquipmentDocDetail />} />

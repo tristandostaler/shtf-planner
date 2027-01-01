@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { Settings as SettingsIcon, LogOut, KeyRound, ExternalLink, Download, Upload, RotateCcw, Wallet, Sparkles, Loader2, ShieldCheck, Trash2, Target, Home, Zap, Radio, SlidersHorizontal, MapPin, Crosshair, Plug, Plus, RefreshCw, Printer, Globe, CheckCircle2, AlertTriangle } from 'lucide-react';
+import { Settings as SettingsIcon, LogOut, KeyRound, ExternalLink, Download, Upload, RotateCcw, Wallet, Sparkles, Loader2, ShieldCheck, Trash2, Target, Home, Zap, Radio, SlidersHorizontal, MapPin, Crosshair, Plug, Plus, RefreshCw, Printer, Globe, CheckCircle2, AlertTriangle, Share2 } from 'lucide-react';
 import { useSettings, saveSettings, bootstrap, useHa, useRows, loadHa, useMaps } from '../lib/store';
 import { useGps } from './Tools';
 import * as C from '../../../shared/calculators.mjs';
@@ -11,7 +11,6 @@ import { Link } from 'react-router-dom';
 import { SettingField } from './Household';
 import { BinderFields } from './Binder';
 import { SuggestInput } from '../components/SuggestInput';
-import { AndroidAppCard } from '../components/AndroidAppCard';
 import { StorageCard } from '../components/StorageCard';
 import { ONLINE_MAPS, onlineMap } from '../../../shared/maptiles.mjs';
 
@@ -454,7 +453,10 @@ export default function SettingsPage() {
           </div>
         </div>
 
-        <AndroidAppCard />
+        <div className="card row wrap" id="android">
+          <span className="grow"><b>Android app</b><br /><span className="small muted">Install it on a phone from this server, also without internet.</span></span>
+          <Link className="btn" to="/share"><Share2 size={16} /> Share nearby</Link>
+        </div>
 
         <StorageCard />
 

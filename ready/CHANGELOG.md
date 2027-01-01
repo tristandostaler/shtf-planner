@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.76.0
+
+**Share nearby is in the menu**
+- Giving the Android app to a phone now has its own page, **Share nearby**, in the menu under **Tools** (on a phone: **More → Share nearby**), as in the Android app. Scan the code there with the other phone; no internet needed. It was deep in **Settings**, which now has a button to it.
+
 ## 1.75.0
 
 **The Android app is always here to hand out**

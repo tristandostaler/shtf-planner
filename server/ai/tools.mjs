@@ -14,7 +14,7 @@ import { listMaps } from '../maps.mjs';
 import * as manuals from '../manuals.mjs';
 import * as library from '../library.mjs';
 
-export const PAGES = ['dashboard', 'alerts', 'household', 'scenarios', 'scenario', 'supplies', 'lists', 'list', 'documents', 'vault', 'power', 'cash', 'comms', 'tasks', 'skills', 'shopping', 'binder', 'settings', 'history', 'customize', 'tools', 'maps', 'manuals', 'manual', 'equipment_doc', 'library', 'library_item', 'recovery'];
+export const PAGES = ['dashboard', 'alerts', 'household', 'scenarios', 'scenario', 'supplies', 'lists', 'list', 'documents', 'vault', 'power', 'cash', 'comms', 'tasks', 'skills', 'shopping', 'binder', 'settings', 'history', 'customize', 'tools', 'share', 'maps', 'manuals', 'manual', 'equipment_doc', 'library', 'library_item', 'recovery'];
 
 const collectionEnum = { type: 'string', enum: COLLECTION_NAMES };
 // Settings the assistant does not change: the theme is the user's, ha_links is set up on the Settings page.
