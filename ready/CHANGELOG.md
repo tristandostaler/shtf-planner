@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.74.1
+
+**Colours in the menu**
+- The icons of the menu have the same colours as in the Android app, both in the menu on the side and on the **More** page of a phone. The Android app shows them on tablets too from 1.89.
+
 ## 1.74.0
 
 **Offline maps open where you are**

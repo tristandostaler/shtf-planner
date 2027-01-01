@@ -15,7 +15,7 @@ export default function More() {
           <div className="card flush">
             {g.items.map((it: any) => (
               <Link key={it.to} to={it.to} className="item-row">
-                <div className="icon-tile" style={{ width: 34, height: 34 }}><it.icon size={17} /></div>
+                <div className={`icon-tile ${it.tone}`} style={{ width: 34, height: 34 }}><it.icon size={17} /></div>
                 <span className="grow title">{it.label}</span>
                 {counts[it.to] > 0 && <span className="badge red">{counts[it.to]}</span>}
                 <ChevronRight size={18} className="muted" />

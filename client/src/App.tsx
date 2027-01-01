@@ -41,36 +41,37 @@ import { EquipmentDocDetail } from './pages/EquipmentDocs';
 // The map viewer (MapLibre) is large: load it only when the Maps page opens.
 const MapsPage = lazy(() => import('./pages/Maps'));
 
+/** The menu. `tone` is the colour of a page's icon (an `.icon-tile` class, empty for grey), the same as in the Android app's `ReadyMenu.kt`: change both. */
 export const NAV = [
-  { group: 'Overview', items: [{ to: '/', label: 'Dashboard', icon: LayoutDashboard, end: true }, { to: '/alerts', label: 'Alerts', icon: BellRing }] },
+  { group: 'Overview', items: [{ to: '/', label: 'Dashboard', icon: LayoutDashboard, tone: 'accent', end: true }, { to: '/alerts', label: 'Alerts', icon: BellRing, tone: 'red' }] },
   { group: 'Plan', items: [
-    { to: '/scenarios', label: 'Scenarios', icon: Siren },
-    { to: '/household', label: 'Household', icon: Users },
-    { to: '/comms', label: 'Comms & radio', icon: Radio },
-    { to: '/messages', label: 'Messages', icon: MessagesSquare },
-    { to: '/maps', label: 'Offline maps', icon: MapIcon },
+    { to: '/scenarios', label: 'Scenarios', icon: Siren, tone: 'red' },
+    { to: '/household', label: 'Household', icon: Users, tone: 'blue' },
+    { to: '/comms', label: 'Comms & radio', icon: Radio, tone: 'blue' },
+    { to: '/messages', label: 'Messages', icon: MessagesSquare, tone: 'blue' },
+    { to: '/maps', label: 'Offline maps', icon: MapIcon, tone: 'green' },
   ] },
   { group: 'Stock', items: [
-    { to: '/supplies', label: 'Supplies', icon: Package },
-    { to: '/lists', label: 'Lists & kits', icon: ListChecks },
-    { to: '/documents', label: 'Documents', icon: FileText },
-    { to: '/vault', label: 'Document vault', icon: VaultIcon },
-    { to: '/manuals', label: 'Manuals & warranties', icon: BookOpen },
-    { to: '/library', label: 'Library', icon: LibraryIcon },
-    { to: '/power', label: 'Power & batteries', icon: BatteryCharging },
-    { to: '/cash', label: 'Cash', icon: Banknote },
-    { to: '/shopping', label: 'Shopping', icon: ShoppingCart },
+    { to: '/supplies', label: 'Supplies', icon: Package, tone: 'accent' },
+    { to: '/lists', label: 'Lists & kits', icon: ListChecks, tone: 'green' },
+    { to: '/documents', label: 'Documents', icon: FileText, tone: 'accent' },
+    { to: '/vault', label: 'Document vault', icon: VaultIcon, tone: 'accent' },
+    { to: '/manuals', label: 'Manuals & warranties', icon: BookOpen, tone: 'blue' },
+    { to: '/library', label: 'Library', icon: LibraryIcon, tone: 'green' },
+    { to: '/power', label: 'Power & batteries', icon: BatteryCharging, tone: 'yellow' },
+    { to: '/cash', label: 'Cash', icon: Banknote, tone: 'accent' },
+    { to: '/shopping', label: 'Shopping', icon: ShoppingCart, tone: 'accent' },
   ] },
   { group: 'Maintain', items: [
-    { to: '/tasks', label: 'Tasks', icon: CalendarCheck },
-    { to: '/skills', label: 'Skills', icon: GraduationCap },
+    { to: '/tasks', label: 'Tasks', icon: CalendarCheck, tone: 'accent' },
+    { to: '/skills', label: 'Skills', icon: GraduationCap, tone: 'blue' },
   ] },
   { group: 'Tools', items: [
-    { to: '/tools', label: 'Field tools', icon: Calculator },
-    { to: '/binder', label: 'Print binder', icon: Printer },
-    { to: '/customize', label: 'Customize', icon: SlidersHorizontal },
-    { to: '/history', label: 'Activity & undo', icon: History },
-    { to: '/settings', label: 'Settings & AI', icon: SettingsIcon },
+    { to: '/tools', label: 'Field tools', icon: Calculator, tone: 'green' },
+    { to: '/binder', label: 'Print binder', icon: Printer, tone: 'accent' },
+    { to: '/customize', label: 'Customize', icon: SlidersHorizontal, tone: '' },
+    { to: '/history', label: 'Activity & undo', icon: History, tone: '' },
+    { to: '/settings', label: 'Settings & AI', icon: SettingsIcon, tone: '' },
   ] },
 ];
 
@@ -145,7 +146,7 @@ function Sidebar() {
           <div className="nav-group">{g.group}</div>
           {g.items.map((it: any) => (
             <NavLink key={it.to} to={it.to} end={it.end} className={({ isActive }) => `nav-link ${isActive ? 'active' : ''}`}>
-              <it.icon size={18} /> {it.label}
+              <span className={`icon-tile ${it.tone}`}><it.icon size={16} /></span> {it.label}
               {counts[it.to] > 0 && <span className="count">{counts[it.to]}</span>}
             </NavLink>
           ))}
