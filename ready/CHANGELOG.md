@@ -3,7 +3,7 @@
 ## 1.74.0
 
 **Offline maps open where you are**
-- When your position is on, the map opens on you. When it is not known, it opens on your home, also for maps you added or downloaded, if home is on them. The Android app does the same from 1.85.
+- When your position is on, the map opens on you. When it is not known, it opens on your home, also for maps you added or downloaded, if home is on them. The Android app does the same from 1.87.
 - **Show my position** is remembered on each device, and is on by itself where you already allowed Ready to use your location or share your position.
 - The map stays put once you touch it, or when you open it for a certain place.
 
