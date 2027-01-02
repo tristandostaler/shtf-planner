@@ -410,6 +410,51 @@ test('a file missing after a restore is noticed, not shown as readable', async (
   L.remove(it.id);
 });
 
+test('a file that is back after it was missing is used again, without a download', async () => {
+  const L = await start();
+  const buf = mapZim();
+  const up = await put(L, 'map.zim', buf);
+  const note = await put(L, 'note.txt', Buffer.from('Prime the hand pump in winter'));
+  const files = [up, note].map((i) => { const p = L.filePath(i.id).path; return { p, data: readFileSync(p) }; });
+  const { getDb } = await import('../server/db.mjs');
+  getDb().prepare('UPDATE library_items SET source_url = ? WHERE id = ?').run(`${origin}/never.zim`, up.id);
+  for (const f of files) rmSync(f.p);
+  L.resumeWork();
+  assert.equal(L.get(up.id).status, 'error');
+  assert.equal(L.get(up.id).map, null);
+
+  // Half copied: not taken, and left alone.
+  writeFileSync(files[0].p, files[0].data.subarray(0, 500));
+  L.resumeWork();
+  assert.equal(L.get(up.id).status, 'error');
+  assert.equal(existsSync(files[0].p), true);
+
+  for (const f of files) writeFileSync(f.p, f.data);
+  L.resumeWork();
+  await L.idle();
+  assert.equal(L.get(up.id).status, 'ready');
+  assert.equal(L.get(up.id).error, null);
+  assert.ok(L.get(up.id).map);
+  assert.equal(L.get(note.id).status, 'ready');
+  assert.equal(L.search('hand pump')[0].id ?? L.search('hand pump')[0].item_id, note.id);
+
+  // Resume finds it too, without asking the site.
+  rmSync(files[0].p);
+  L.resumeWork();
+  writeFileSync(files[0].p, files[0].data);
+  hits = [];
+  assert.equal(L.resume(up.id).status, 'ready');
+  assert.equal(hits.length, 0);
+
+  // Deleting an entry whose file came back takes the file along.
+  rmSync(files[0].p);
+  L.resumeWork();
+  writeFileSync(files[0].p, files[0].data);
+  L.remove(up.id);
+  assert.equal(existsSync(files[0].p), false);
+  L.remove(note.id);
+});
+
 test('what the assistant reads is marked as untrusted and comes in parts', async () => {
   const L = await start();
   const it = await put(L, 'wiki.zim', sampleZim());

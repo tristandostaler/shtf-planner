@@ -47,6 +47,7 @@ Good to know:
 - **Backups:** Home Assistant backups cannot include the card. Ready keeps a copy of the database (your plan, chats and vault) in the app's config folder under `card-copy/`, renewed once a day, and that copy is in the backups. Maps, manuals and library files are not. If the vault is so large that the copy does not fit, **Storage** says so.
 - **Restoring a backup does not change the card.** To go back to the plan in the backup, clear the option, restart the app, and choose **Continue with that copy**.
 - **If the card is missing or broken**, Ready shows a page that says so and starts by itself when the card is back. You can also choose **Continue with that copy** there. If Home Assistant refuses to start the app because the device does not exist, clear the option first.
+- **Changing to another card:** stop the app, copy the whole `ready-planner` folder to the new card (with its `storage-id` file), choose the new card in the **Configuration** tab, and start the app when the copy is complete. If library items say their file is gone, check that the files are in `ready-planner/library` and restart the app: nothing needs to be downloaded again.
 - **After reinstalling Home Assistant**, choose the card again and tap **Use the data on the card** in **Settings → Storage**.
 
 ## Customize

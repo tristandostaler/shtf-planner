@@ -58,6 +58,8 @@ function db() {
 
 const EXT = { zim: 'zim', pdf: 'pdf', epub: 'epub', text: 'txt', html: 'html', mbtiles: 'mbtiles', pmtiles: 'pmtiles' };
 const fileOf = (r) => join(LIBRARY_DIR, `${r.id}.${EXT[r.kind] || 'bin'}`);
+/** Every name the file of an item can have, for one whose kind is not known. */
+const filesOf = (id) => [...Object.values(EXT), 'bin'].map((ext) => join(LIBRARY_DIR, `${Number(id)}.${ext}`));
 const partOf = (id) => join(LIBRARY_DIR, `download-${Number(id)}.part`);
 const indexOf = (id) => join(LIBRARY_DIR, `${Number(id)}.idx`);
 
@@ -127,7 +129,8 @@ export function remove(id) {
   closeHandle(r.id);
   closeMap(LIBRARY_MAPS + r.id);
   tx(() => { db().prepare('DELETE FROM library_text WHERE item_id = ?').run(r.id); db().prepare('DELETE FROM library_items WHERE id = ?').run(r.id); });
-  if (r.kind) rmSync(fileOf(r), { force: true });
+  // Without a kind its file was missing, but may have come back since.
+  for (const f of r.kind ? [fileOf(r)] : filesOf(r.id)) rmSync(f, { force: true });
   rmSync(partOf(r.id), { force: true });
   dropIndex(r.id);
   changed(isMap(r));
@@ -259,6 +262,18 @@ function settle(id, tmp, name, { expected } = {}) {
   return get(id);
 }
 
+/**
+ * Takes back the file of an item that was missing at an earlier start, for example because Ready was started before
+ * everything was copied to a new card. Only a complete one: the same size as before, and it opens. True when it is back.
+ */
+function takeBack(r) {
+  const path = !r.kind && r.size && filesOf(r.id).find((f) => existsSync(f) && statSync(f).size === r.size);
+  if (!path) return false;
+  try { settle(r.id, path, r.name || ''); } catch (e) { console.error(`[library] the file of ${r.id} is back but cannot be used:`, e.message); return false; }
+  rmSync(partOf(r.id), { force: true });
+  return true;
+}
+
 // ---------------------------------------------------------------- uploads (server/uploads.mjs)
 
 export const { startUpload, uploadStatus, writeChunk, finishUpload, abortUpload } = chunkedUploads({
@@ -313,6 +328,7 @@ export function pause(id) {
 export function resume(id) {
   const r = row(id);
   if (!r.source_url || !['paused', 'error'].includes(r.status) || r.kind) throw err('That item cannot be resumed');
+  if (takeBack(r)) return publicItem(row(id));
   set(r.id, { status: 'queued', error: null });
   changed();
   pump();
@@ -558,10 +574,11 @@ export function setFullText(id, on = true) {
 
 /** Continues what a restart interrupted, and notices files that are gone: Home Assistant backups leave archives out. */
 export function resumeWork() {
+  for (const r of db().prepare('SELECT * FROM library_items WHERE kind IS NULL').all()) takeBack(r);
   for (const r of db().prepare("SELECT * FROM library_items WHERE status = 'ready' AND kind IS NOT NULL").all()) {
     if (!existsSync(fileOf(r))) {
       dropIndex(r.id);
-      set(r.id, { status: 'error', kind: null, fulltext: null, received: 0, etag: null, error: `The file is not on this server any more (Home Assistant backups leave Kiwix archives out). ${r.source_url ? 'Resume to download it again.' : 'Delete this entry and upload the file again.'}` });
+      set(r.id, { status: 'error', kind: null, fulltext: null, received: 0, etag: null, error: `The file is not on this server any more (Home Assistant backups leave Kiwix archives out). ${r.source_url ? 'Resume to download it again.' : 'Delete this entry and upload the file again.'} If you are still copying Ready’s files to a new card or disk, restart Ready when that is done instead: it then finds the file by itself.` });
     } else if (r.fulltext === 'ready' && !existsSync(indexOf(r.id))) set(r.id, { fulltext: 'queued' });
   }
   for (const { id } of db().prepare("SELECT id FROM library_items WHERE status = 'indexing'").all()) queueIndex(id);

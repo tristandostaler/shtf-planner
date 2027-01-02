@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.77.1
+
+**Maps and books are found again after changing the SD card**
+- If Ready was started before everything was copied to a new card, it marked the maps, Kiwix archives and books of the **Library** as gone and wanted to download them again, even once the files were there. It now uses the files that are back: by itself when it starts, or when you tap **Resume**.
+- Very large archives whose text you had made searchable need that turned on again.
+
 ## 1.77.0
 
 **Zoom in on manuals, documents and pictures**
