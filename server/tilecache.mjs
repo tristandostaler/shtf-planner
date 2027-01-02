@@ -1,5 +1,5 @@
-// The online maps' tiles that browsers saved, kept here too so that the family's phones can take them from Ready
-// instead of the internet. Browsers send what they save (client/src/lib/streetMap.ts); nothing is downloaded here.
+// The online maps' tiles that browsers saved: the household's only store of them, so that every browser and phone has them
+// without internet. Browsers download and send them (client/src/lib/streetMap.ts); nothing is downloaded here.
 // Each map has its own SQLite file, DATA_DIR/tiles/<map>.db, outside the plan: no undo, no export, not in backups.
 import { DatabaseSync } from 'node:sqlite';
 import { mkdirSync, readdirSync, rmSync, statfsSync } from 'node:fs';

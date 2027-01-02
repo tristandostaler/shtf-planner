@@ -9,7 +9,7 @@ import { Map as MapIcon, Star, Upload, Trash2, LocateFixed, Plus, Home, ZoomIn, 
 import * as C from '../../../shared/calculators.mjs';
 import { BASE } from '../lib/api';
 import { sizeLabel, uploadInPieces } from '../lib/upload';
-import { streetStyle, keepFilled, useStreetMap, loadStreetMapSize, savedTileKeys, clearStreetMap, saveTiles, cancelSaving, shareSavedTiles, clearHubTiles } from '../lib/streetMap';
+import { streetStyle, keepFilled, useStreetMap, openStreetMaps, savedTileKeys, clearStreetMap, saveTiles, cancelSaving } from '../lib/streetMap';
 import { AREA_TILE_LIMIT, ONLINE_MAPS, VIEW_MAX_ZOOM, ancestorPart, onlineMap, countTiles, defaultRange, listTiles, zoomDetail } from '../../../shared/maptiles.mjs';
 import { useMaps, useRows, useSettings, saveSettings, loadMaps, updateRow, deleteRow } from '../lib/store';
 import { Modal, PageHead, Empty, toast, toastError, confirmDialog, InlineEdit, Bar } from '../components/ui';
@@ -270,7 +270,7 @@ function placeMenu(p: Place, onPlace: (a: PlaceAction | 'move', p: Place) => voi
 
 type Area = { west: number; south: number; east: number; north: number; z: number };
 
-/** Saves the online map of the area on screen on this device, for the zoom levels picked. */
+/** Saves the online map of the area on screen on Ready, for the zoom levels picked. */
 function SaveAreaDialog({ map, area, onClose }: { map: string; area: Area; onClose: () => void }) {
   const { name, maxzoom, tileBytes } = onlineMap(map)!;
   const [[lo, hi], setRange] = useState<number[]>(() => defaultRange(area, area.z, AREA_TILE_LIMIT, maxzoom));
@@ -289,9 +289,10 @@ function SaveAreaDialog({ map, area, onClose }: { map: string; area: Area; onClo
       const n = `${r.saved} map tile${r.saved === 1 ? '' : 's'} saved`;
       if (r.stopped === 'offline') toastError(new Error(`${n}, then the connection was lost. Save the area again to get the rest.`));
       else if (r.stopped === 'refused') toastError(new Error(`${n}, then stopped: the map service is refusing more for now. Wait a few hours, then save the area again to get the rest.`));
-      else if (r.stopped === 'storage') toastError(new Error(`${n}, then this browser ran out of space for them.`));
+      else if (r.stopped === 'storage') toastError(new Error(`${n}, then stopped: they could not be sent to Ready.`));
+      else if (r.stopped === 'hub') toastError(new Error(`Stopped after ${n}: Ready could not take more. See the reason under Maps.`));
       else if (r.failed) toastError(new Error(`${n}; ${r.failed} could not be downloaded. Save the area again to retry them.`));
-      else toast(r.stopped ? `Stopped: ${n}` : `${n} on this device`);
+      else toast(r.stopped ? `Stopped: ${n}` : `${n} on Ready`);
     } catch (e) { toastError(e); }
   };
   return (
@@ -300,14 +301,14 @@ function SaveAreaDialog({ map, area, onClose }: { map: string; area: Area; onClo
       <button className="btn primary" disabled={!fresh || !count || tooMany} onClick={save}><Download size={15} /> Save</button>
     </>}>
       <div className="col" style={{ gap: 12 }}>
-        <p className="small muted">Saves the area on screen of the map you are viewing ({name}), on this device, with a copy on Ready for the phones. Pick the zoom levels: lower ones cover a big area with little detail, higher ones add detail but many more tiles.</p>
+        <p className="small muted">Saves the area on screen of the map you are viewing ({name}), on Ready, for every browser and phone that uses it. Pick the zoom levels: lower ones cover a big area with little detail, higher ones add detail but many more tiles.</p>
         <div className="field"><label htmlFor="area-lo">From zoom <b className="num">{lo}</b></label>
           <input id="area-lo" type="range" min={0} max={maxzoom} value={lo} onChange={(e) => { const v = Number(e.target.value); setRange([v, Math.max(v, hi)]); }} /></div>
         <div className="field"><label htmlFor="area-hi">To zoom <b className="num">{hi}</b></label>
           <input id="area-hi" type="range" min={0} max={maxzoom} value={hi} onChange={(e) => { const v = Number(e.target.value); setRange([Math.min(v, lo), v]); }} /></div>
         <div className="small muted">{zoomDetail(lo, hi)}</div>
         <div className="small strong" style={tooMany ? { color: 'var(--red)' } : undefined} role="status">
-          {blocked ? 'This browser does not let Ready save maps (private window, or storage is blocked).'
+          {blocked ? 'Ready is out of reach, so the area can’t be saved now.'
             : !have ? 'Checking what is already saved…'
               : !count ? 'Everything in this range is already saved.'
                 : `${fmtNum(count, 0)} tiles to download, about ${sizeLabel(count * tileBytes)}${fresh && total > count ? ` (${fmtNum(total - count, 0)} already saved)` : ''}`}
@@ -781,17 +782,12 @@ export default function MapsPage() {
   const [edit, setEdit] = useState<any>(null);
   const [focus, setFocus] = useState<any>(null);
   const street = useStreetMap();
-  useEffect(() => { loadStreetMapSize(); shareSavedTiles(); }, []);
-  const savedSize = (map: string) => street.sizes[map]?.bytes || 0;
+  useEffect(() => { openStreetMaps(); }, []);
+  const savedSize = (map: string) => street.hub[map]?.bytes || 0;
   const clearStreet = async (map: string) => {
     const { name } = onlineMap(map)!;
-    if (!(await confirmDialog(`Clear what is saved of “${name}”?`, { danger: true, ok: 'Clear', detail: `Deletes the ${sizeLabel(savedSize(map))} of this map saved in this browser, from browsing and from saved areas. It downloads again when you view the map online. Your other maps and places are kept.` }))) return;
+    if (!(await confirmDialog(`Clear what is saved of “${name}”?`, { danger: true, ok: 'Clear', detail: `Deletes the ${sizeLabel(savedSize(map))} of this map saved on Ready, for every browser. Without internet the map is then empty. What phones copied to themselves stays. Your other maps and places are kept.` }))) return;
     try { await clearStreetMap(map); toast(`${name}: saved areas cleared`); } catch (e) { toastError(e); }
-  };
-  const clearHub = async (map: string) => {
-    const { name } = onlineMap(map)!;
-    if (!(await confirmDialog(`Clear Ready’s copy of “${name}”?`, { danger: true, ok: 'Clear', detail: `Deletes the ${sizeLabel(street.hub[map]?.bytes || 0)} of this map kept on Ready for the phones. What is saved in browsers and on phones stays. Areas saved or refreshed from now on are copied to Ready again.` }))) return;
-    try { await clearHubTiles(map); toast(`${name}: Ready’s copy cleared`); } catch (e) { toastError(e); }
   };
   const fileRef = useRef<HTMLInputElement>(null);
   usePageContext(`Offline maps page (${maps.length} maps, ${wps.length} waypoints${online || sel ? `, viewing "${online ? onlineMap(online)!.name : sel.name}"` : ''})`);
@@ -1056,14 +1052,14 @@ export default function MapsPage() {
                 <div key={m.id} role="button" tabIndex={0} aria-pressed={online === m.id} className="item-row" style={{ cursor: 'pointer', ...(online === m.id ? { background: 'var(--accent-soft)' } : {}) }}
                   onClick={() => show(m.id)} onKeyDown={(e) => { if ((e.key === 'Enter' || e.key === ' ') && e.target === e.currentTarget) { e.preventDefault(); show(m.id); } }}>
                   <div className="icon-tile" style={{ width: 34, height: 34 }}><Globe size={16} /></div>
-                  <div className="grow"><div className="title">{m.name} ({m.by})</div><div className="meta"><span>{m.about[0].toUpperCase() + m.about.slice(1)}</span><span>{savedSize(m.id) ? `${sizeLabel(savedSize(m.id))} saved here` : 'Saved here as you browse'}</span></div></div>
+                  <div className="grow"><div className="title">{m.name} ({m.by})</div><div className="meta"><span>{m.about[0].toUpperCase() + m.about.slice(1)}</span><span>{savedSize(m.id) ? `${sizeLabel(savedSize(m.id))} saved on Ready` : 'Saved on Ready as you browse'}</span></div></div>
                   <DefaultStar v={m.id} label={`"${m.name}"`} />
                 </div>
               ))}
               {online && <div className="col small" style={{ gap: 8, padding: '4px 16px 14px' }}>
-                <span className="muted">Areas you view stay available without internet, and are refreshed monthly. To save more at once, use the <Download size={13} style={{ verticalAlign: -2 }} aria-label="download" /> button on the map. New areas come from {onlineMap(online)!.by}, which sees the area you look at. Each map is saved separately. What is saved here is also copied to Ready{street.hub[online]?.count ? ` (${sizeLabel(street.hub[online].bytes)} from all browsers)` : ''}, where the Android app can take it, without internet too.</span>
-                <div><button className="btn sm ghost danger" onClick={() => clearStreet(online)} disabled={!!street.saving || !street.sizes[online]?.count}><Trash2 size={14} /> Clear saved areas of this map</button>
-                  {!!street.hub[online]?.count && <button className="btn sm ghost danger" onClick={() => clearHub(online)}><Trash2 size={14} /> Clear Ready’s copy</button>}</div>
+                <span className="muted">Areas you view are saved on Ready, where every browser and phone that uses it finds them without internet. They are refreshed monthly. To save more at once, use the <Download size={13} style={{ verticalAlign: -2 }} aria-label="download" /> button on the map. New areas come from {onlineMap(online)!.by}, which sees the area you look at. Each map is saved separately.</span>
+                {!!street.waiting[online]?.count && <span role="status" style={street.problem ? { color: 'var(--red)' } : undefined}>{street.problem ? `${sizeLabel(street.waiting[online].bytes)} could not be sent to Ready yet and is only in this browser: ${street.problem}. Ready tries again every minute while this page is open.` : `Sending ${sizeLabel(street.waiting[online].bytes)} from this browser to Ready. Keep this page open.`}</span>}
+                <div><button className="btn sm ghost danger" onClick={() => clearStreet(online)} disabled={!!street.saving || !(savedSize(online) || street.waiting[online]?.count)}><Trash2 size={14} /> Clear saved areas of this map</button></div>
               </div>}
             </div>
           </div>

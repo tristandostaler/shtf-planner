@@ -3,10 +3,11 @@ import * as maplibregl from 'maplibre-gl';
 import { ancestorPart, ONLINE_MAPS, onlineMap, packTiles, REFUSALS_LIMIT, TILE_HEAD, readTileHead, tileAddress } from '../../../shared/maptiles.mjs';
 import { api, BASE } from './api';
 
-// The online maps (street, topographic, dark, satellite: ONLINE_MAPS), kept on this device: every tile viewed is saved,
-// saved tiles show without internet, and a missing one is replaced by the closest zoomed-out tile, enlarged. Tiles are in this browser's IndexedDB; a copy
-// goes to Ready's server, from which the family's phones take them (server/tilecache.mjs). IndexedDB rather than the service worker's cache, because it also works inside Home
-// Assistant and over plain http, where there is no service worker.
+// The online maps (street, topographic, dark, satellite: ONLINE_MAPS), saved on Ready's server (server/tilecache.mjs), so that every
+// browser and phone of the household has them without internet. Every tile viewed is saved there, saved tiles show without
+// internet, and a missing one is replaced by the closest zoomed-out tile, enlarged. The browser downloads (the server never does)
+// and keeps nothing for itself: a tile waits in its IndexedDB only until Ready has it. Until 1.77 browsers kept their own copy
+// there; `moveToHub` brings those to Ready.
 
 const REFRESH_MS = 30 * 86400_000;
 const DAY_MS = 86400_000;
@@ -17,12 +18,12 @@ const PAUSE_MS = 15_000;
 /** Without data: the map has no picture there at that zoom. */
 type Tile = { data: ArrayBuffer; at: number };
 type Size = { bytes: number; count: number };
-/** `sizes`, `offline` and `hub` (what Ready's server has) by map id. */
-type State = { sizes: Record<string, Size>; offline: Record<string, boolean>; hub: Record<string, Size>; saving: { map: string; done: number; total: number } | null };
+/** By map id. `hub`: what is saved on Ready. `waiting`: what this browser still has to send there. `problem`: why it can't. */
+type State = { waiting: Record<string, Size>; problem: string; offline: Record<string, boolean>; hub: Record<string, Size>; saving: { map: string; done: number; total: number } | null };
 
 // ---------------------------------------------------------------- state shown on the page
 
-let state: State = { sizes: {}, offline: {}, hub: {}, saving: null };
+let state: State = { waiting: {}, problem: '', offline: {}, hub: {}, saving: null };
 const listeners = new Set<() => void>();
 const set = (p: Partial<State>) => {
   if ((Object.keys(p) as (keyof State)[]).every((k) => state[k] === p[k])) return;
@@ -68,8 +69,12 @@ function remember(key: string, tile: Tile) {
   if (recent.size > RECENT_MAX) recent.delete(recent.keys().next().value!);
 }
 
-async function saved(key: string): Promise<Tile | undefined> {
-  const have = recent.get(key) ?? (await stored(key));
+/** Tiles waiting to be sent, when the browser does not let Ready store anything (a private window, for example). */
+const held = new Map<string, Tile>();
+const HELD_MAX = 1000;
+
+async function saved(key: string, signal?: AbortSignal): Promise<Tile | undefined> {
+  const have = recent.get(key) ?? held.get(key) ?? (await stored(key)) ?? (await fromHub(key, signal)) ?? undefined;
   if (have) remember(key, have);
   return have;
 }
@@ -78,8 +83,17 @@ async function stored(key: string): Promise<Tile | undefined> {
 }
 
 /** Saves one tile and keeps the running total, in one transaction (several tabs can save at once). */
+/** Saves one tile: it waits here, with a running total, until it is on Ready. */
 async function put(key: string, tile: Tile) {
   remember(key, tile);
+  try { await store(key, tile); } catch (e) {
+    if (held.size >= HELD_MAX) throw e;
+    held.set(key, tile);
+  }
+  unsent.add(key);
+  sendSoon(1000);
+}
+async function store(key: string, tile: Tile) {
   const { map } = parseKey(key);
   const t = (await db()).transaction(['tiles', 'meta'], 'readwrite');
   const done = finished(t);
@@ -91,7 +105,25 @@ async function put(key: string, tile: Tile) {
   meta.put(next, totalKey(map));
   await done;
   showSize(map, next);
-  toHub(key);
+}
+/** Takes tiles of one map off this browser: they are on Ready. One saved again meanwhile (newer than `at`) stays. */
+async function discard(map: string, keys: [key: string, at: number][]) {
+  for (const [key, at] of keys) if ((held.get(key)?.at ?? Infinity) <= at) held.delete(key);
+  const t = (await db()).transaction(['tiles', 'meta'], 'readwrite');
+  const done = finished(t);
+  done.catch(() => {});
+  const tiles = t.objectStore('tiles'), meta = t.objectStore('meta');
+  const [total, ...old] = await Promise.all([result<any>(meta.get(totalKey(map))), ...keys.map(([key]) => result<Tile | undefined>(tiles.get(key)))]);
+  let bytes = total?.bytes || 0, count = total?.count || 0;
+  (old as (Tile | undefined)[]).forEach((o, i) => {
+    if (!o || o.at > keys[i][1]) return;
+    tiles.delete(keys[i][0]);
+    bytes -= o.data.byteLength; count--;
+  });
+  const next = { bytes: Math.max(0, bytes), count: Math.max(0, count) };
+  meta.put(next, totalKey(map));
+  await done;
+  showSize(map, next);
 }
 
 /** The size shown on the page, a few times a second at most: every change redraws the page, also while the map moves. */
@@ -99,59 +131,76 @@ let changed: Record<string, Size> = {};
 let sizeTimer = 0;
 function showSize(map: string, next: Size) {
   changed[map] = next;
-  sizeTimer ||= window.setTimeout(() => { sizeTimer = 0; set({ sizes: { ...state.sizes, ...changed } }); changed = {}; }, 500);
+  sizeTimer ||= window.setTimeout(() => { sizeTimer = 0; set({ waiting: { ...state.waiting, ...changed } }); changed = {}; }, 500);
 }
 
-export async function loadStreetMapSize() {
+async function loadWaiting() {
   try {
     const meta = (await db()).transaction('meta').objectStore('meta');
     const totals = await Promise.all(ONLINE_MAPS.map((m) => result<any>(meta.get(totalKey(m.id)))));
-    set({ sizes: Object.fromEntries(ONLINE_MAPS.map((m, i) => [m.id, { bytes: totals[i]?.bytes || 0, count: totals[i]?.count || 0 }])) });
-  } catch { /* storage is blocked: nothing is saved */ }
+    set({ waiting: Object.fromEntries(ONLINE_MAPS.map((m, i) => [m.id, { bytes: totals[i]?.bytes || 0, count: totals[i]?.count || 0 }])) });
+  } catch { /* storage is blocked: nothing is waiting */ }
 }
 
-/** The saved tiles of one map, as "z/x/y". */
+async function waitingKeys(map: string): Promise<string[]> {
+  try { return (await result((await db()).transaction('tiles').objectStore('tiles').getAllKeys(keysOf(map)))) as string[]; } catch { return []; }
+}
+/** The saved tiles of one map, as "z/x/y". Throws when Ready is out of reach. */
 export async function savedTileKeys(map: string): Promise<Set<string>> {
-  const keys = (await result((await db()).transaction('tiles').objectStore('tiles').getAllKeys(keysOf(map)))) as string[];
+  const keys = [...(await hubTiles(map)).keys(), ...(await waitingKeys(map))];
   return new Set(map === STREET ? keys : keys.map((k) => k.slice(map.length + 1)));
 }
 
+/** Clears a map on Ready, for everyone, and what this browser still had to send of it. */
 export async function clearStreetMap(map: string) {
   dropRefreshes(map);
-  const t = (await db()).transaction(['tiles', 'meta'], 'readwrite');
-  t.objectStore('tiles').delete(keysOf(map));
-  t.objectStore('meta').delete(totalKey(map));
-  await finished(t);
-  for (const key of [...recent.keys()]) if (parseKey(key).map === map) recent.delete(key);
+  for (const k of [...unsent]) if (parseKey(k).map === map) unsent.delete(k);
+  await sending;
+  await api(`/tiles/${map}`, { method: 'DELETE' });
+  onHub.delete(map);
+  for (const m of [recent, held]) for (const key of [...m.keys()]) if (parseKey(key).map === map) m.delete(key);
+  try {
+    const t = (await db()).transaction(['tiles', 'meta'], 'readwrite');
+    t.objectStore('tiles').delete(keysOf(map));
+    t.objectStore('meta').delete(totalKey(map));
+    await finished(t);
+  } catch { /* storage is blocked: nothing was waiting */ }
   delete changed[map];
-  set({ sizes: { ...state.sizes, [map]: { bytes: 0, count: 0 } } });
+  set({ waiting: { ...state.waiting, [map]: { bytes: 0, count: 0 } } });
+  await loadHubTiles();
 }
 
-// ---------------------------------------------------------------- the copy on Ready's server, for the phones
+// ---------------------------------------------------------------- what is saved on Ready
 
 type HubMap = Size & { id: string; rev: number; cleared: number };
 const SEND_BYTES = 2 * 1024 * 1024;
 const SEND_COUNT = 100;
 const unsent = new Set<string>();
-let sendTimer = 0, sending = false;
-function toHub(key: string) { unsent.add(key); sendSoon(3000); }
+let sendTimer = 0;
+let sending: Promise<void> | null = null;
 function sendSoon(ms: number) { sendTimer ||= window.setTimeout(() => { sendTimer = 0; send(); }, ms); }
+/** Sends what waits. Never throws: `state.problem` says why something could not be sent, and it is tried again later. */
+const send = () => (sending ??= sendAll().finally(() => { sending = null; }));
 
-/** Sends what was saved, a piece at a time. What could not be sent waits for the next try. */
-async function send() {
-  if (sending) return;
-  sending = true;
+const cleared: Record<string, number> = {};
+async function sendAll() {
   try {
     while (unsent.size) {
       const { map } = parseKey(unsent.values().next().value!);
-      const keys: string[] = [], tiles: { z: number; x: number; y: number; at: number; data: Uint8Array }[] = [];
+      const keys: string[] = [], tiles: { z: number; x: number; y: number; at: number; data: Uint8Array }[] = [], sent: [string, number][] = [];
       let size = 0;
+      if (cleared[map] == null) await loadHubTiles();
       for (const key of unsent) {
         const p = parseKey(key);
         if (p.map !== map) continue;
-        const t = recent.get(key) ?? (await stored(key));
+        const t = held.get(key) ?? (await stored(key)) ?? recent.get(key);
         keys.push(key);
-        if (t) { tiles.push({ z: p.z, x: p.x, y: p.y, at: t.at, data: new Uint8Array(t.data) }); size += t.data.byteLength; }
+        if (t) {
+          // Ready refuses what was saved before the map was cleared there. It is the only copy now, so it goes as saved after.
+          tiles.push({ z: p.z, x: p.x, y: p.y, at: Math.max(t.at, (cleared[map] || 0) + 1), data: new Uint8Array(t.data) });
+          sent.push([key, t.at]);
+          size += t.data.byteLength;
+        }
         if (size >= SEND_BYTES || keys.length >= SEND_COUNT) break;
       }
       // Taken off first: one saved again meanwhile is then sent again.
@@ -159,49 +208,87 @@ async function send() {
       if (!tiles.length) continue;
       try {
         const r = await fetch(`${BASE}/api/tiles/${map}`, { method: 'PUT', headers: { 'content-type': 'application/octet-stream' }, body: packTiles(tiles) as BodyInit, credentials: 'same-origin' });
-        if (r.status === 400) continue; // not accepted, and never will be
-        if (!r.ok) throw new Error(`Ready answered ${r.status}`);
+        if (r.status === 400) continue; // not accepted, and never will be: it stays in this browser
+        if (!r.ok) throw new Error((await r.json().catch(() => null))?.error || `Ready answered ${r.status}`);
       } catch (e) { keys.forEach((k) => unsent.add(k)); throw e; }
+      const list = await onHub.get(map)?.catch(() => null);
+      tiles.forEach((t) => list?.set(keyOf(map, t.z, t.x, t.y), t.at));
+      await discard(map, sent).catch(() => {}); // storage is blocked: they were only held in memory
     }
+    set({ problem: '' });
     await loadHubTiles();
-  } catch { sendSoon(5 * 60_000); } finally { sending = false; }
+  } catch (e: any) {
+    set({ problem: e instanceof TypeError ? 'Ready is out of reach' : e?.message || 'Ready is out of reach' });
+    sendSoon(60_000);
+  }
 }
 
-export async function loadHubTiles(): Promise<HubMap[]> {
+async function loadHubTiles(): Promise<HubMap[]> {
   const list = await api<HubMap[]>('/tiles');
+  for (const m of list) cleared[m.id] = m.cleared;
   set({ hub: Object.fromEntries(list.map((m) => [m.id, { bytes: m.bytes, count: m.count }])) });
   return list;
 }
 
-const clearedKey = (map: string) => `ready-tiles-cleared-${map}`;
-let compared = false;
-/** Once per visit: sends what this browser saved before and Ready does not have. */
-export async function shareSavedTiles() {
+/**
+ * When the page opens: what is saved on Ready, with what other browsers added meanwhile, and sends what this browser
+ * still has, also the copies it kept for itself before 1.78. They are deleted here only once Ready has them.
+ */
+export async function openStreetMaps() {
+  await loadWaiting();
   try {
-    const list = await loadHubTiles();
-    if (compared) return;
-    compared = true;
-    for (const { id, cleared } of list) {
-      // Cleared on Ready, and what was saved before that was gone through already: only what is saved from now on is sent.
-      if (cleared && localStorage.getItem(clearedKey(id)) === String(cleared)) continue;
-      const mine = await savedTileKeys(id);
-      if (mine.size) {
-        const r = await fetch(`${BASE}/api/tiles/${id}/index`, { credentials: 'same-origin' });
-        if (!r.ok) throw new Error(`Ready answered ${r.status}`);
-        const view = new DataView(await r.arrayBuffer());
-        for (let p = 0; p + TILE_HEAD <= view.byteLength; p += TILE_HEAD) { const t = readTileHead(view, p); mine.delete(`${t.z}/${t.x}/${t.y}`); }
-        for (const k of mine) { const [z, x, y] = k.split('/').map(Number); unsent.add(keyOf(id, z, x, y)); }
-      }
-      if (cleared) localStorage.setItem(clearedKey(id), String(cleared));
+    await loadHubTiles();
+    onHub.clear();
+    for (const { id } of ONLINE_MAPS) {
+      const keys = await waitingKeys(id);
+      if (!keys.length) continue;
+      const there = await hubTiles(id);
+      const both = keys.filter((k) => there.has(k));
+      for (let i = 0; i < both.length; i += 500) await discard(id, both.slice(i, i + 500).map((k) => [k, unsent.has(k) ? 0 : Date.now()]));
+      for (const k of keys) if (!there.has(k)) unsent.add(k);
     }
-    if (unsent.size) sendSoon(1000);
-  } catch { compared = false; /* storage is blocked, or Ready is out of reach: next visit */ }
+    if (unsent.size) sendSoon(500);
+  } catch { setTimeout(() => { if (!document.hidden) openStreetMaps(); }, 60_000); }
 }
 
-export async function clearHubTiles(map: string) {
-  for (const k of [...unsent]) if (parseKey(k).map === map) unsent.delete(k);
-  await api(`/tiles/${map}`, { method: 'DELETE' });
-  await loadHubTiles();
+/** What Ready has of each map: when each tile was saved, by key. Asked for once a visit; what is sent is added. */
+const onHub = new Map<string, Promise<Map<string, number>>>();
+let hubPausedUntil = 0;
+function hubTiles(map: string): Promise<Map<string, number>> {
+  let list = onHub.get(map);
+  if (!list) {
+    list = (async () => {
+      const r = await fetch(`${BASE}/api/tiles/${map}/index`, { credentials: 'same-origin' });
+      if (!r.ok) throw new Error(`Ready answered ${r.status}`);
+      const view = new DataView(await r.arrayBuffer()), tiles = new Map<string, number>();
+      for (let p = 0; p + TILE_HEAD <= view.byteLength; p += TILE_HEAD) { const t = readTileHead(view, p); tiles.set(keyOf(map, t.z, t.x, t.y), t.at); }
+      return tiles;
+    })();
+    onHub.set(map, list);
+    list.catch(() => { if (onHub.get(map) === list) onHub.delete(map); });
+  }
+  return list;
+}
+
+/** A tile saved on Ready, or null when it is not there or Ready is out of reach. */
+async function fromHub(key: string, signal?: AbortSignal): Promise<Tile | null> {
+  if (Date.now() < hubPausedUntil) return null;
+  const { map, z, x, y } = parseKey(key);
+  const ctl = new AbortController(), stop = () => ctl.abort();
+  signal?.addEventListener('abort', stop);
+  const timer = setTimeout(stop, TIMEOUT_MS);
+  try {
+    const list = await hubTiles(map), at = list.get(key);
+    if (at == null) return null;
+    const r = await fetch(`${BASE}/api/tiles/${map}/${z}/${x}/${y}`, { credentials: 'same-origin', signal: ctl.signal });
+    if (r.status === 404) { list.delete(key); return null; } // cleared by someone else
+    if (!r.ok) throw new Error(`Ready answered ${r.status}`);
+    return { data: r.status === 204 ? new ArrayBuffer(0) : await r.arrayBuffer(), at };
+  } catch (e) {
+    if (signal?.aborted) throw e; // moved away before it loaded
+    hubPausedUntil = Date.now() + PAUSE_MS;
+    return null;
+  } finally { clearTimeout(timer); signal?.removeEventListener('abort', stop); }
 }
 
 // ---------------------------------------------------------------- download
@@ -341,10 +428,10 @@ async function obtain(key: string, signal: AbortSignal) {
   const { map, z, x, y } = parseKey(key);
   for (let up = 0; up <= z; up++) {
     const p = ancestorPart(x, y, up), k = keyOf(map, z - up, p.x, p.y);
-    let t = await saved(k);
+    let t = await saved(k, signal);
     if (!t) {
       t = { data: await download(k, signal), at: Date.now() };
-      put(k, t).catch(() => {}); // storage full or blocked: still shows
+      put(k, t).catch(() => {}); // nowhere to keep it: still shows
     }
     if (t.data.byteLength) return;
   }
@@ -445,18 +532,18 @@ const SAVE_TIMEOUT_MS = 30_000;
 let stopSaving: AbortController | null = null;
 export const cancelSaving = () => stopSaving?.abort();
 
-type Stopped = '' | 'cancelled' | 'offline' | 'refused' | 'storage';
+type Stopped = '' | 'hub' | 'cancelled' | 'offline' | 'refused' | 'storage';
 /** Downloads tiles to keep. Goes on when you leave the page; stops at the first sign of no connection, or when the service keeps refusing. */
 export async function saveTiles(map: string, list: [number, number, number][]): Promise<{ saved: number; failed: number; stopped: Stopped }> {
   if (stopSaving) throw new Error('An area is already being saved');
   const ctl = (stopSaving = new AbortController());
-  // Ask the browser not to delete the map when the device runs low on space.
-  navigator.storage?.persist?.().catch(() => {});
+  await send(); // whether Ready takes them, before anything is downloaded
   let next = 0, ok = 0, failed = 0, refusals = 0;
   let stopped: Stopped = '';
   set({ saving: { map, done: 0, total: list.length } });
   const worker = async () => {
     while (next < list.length && !stopped) {
+      if (state.problem) { stopped ||= 'hub'; break; } // Ready is full or out of reach: this browser is not the place to keep them
       const key = keyOf(map, ...list[next++]);
       let data: ArrayBuffer;
       try { data = await download(key, ctl.signal, 'default', SAVE_TIMEOUT_MS); } catch (e) {
@@ -474,6 +561,11 @@ export async function saveTiles(map: string, list: [number, number, number][]): 
       set({ saving: { map, done: ok + failed, total: list.length } });
     }
   };
-  try { await Promise.all(Array.from({ length: SAVE_DOWNLOADS }, worker)); } finally { stopSaving = null; set({ saving: null }); }
+  try {
+    await Promise.all(Array.from({ length: SAVE_DOWNLOADS }, worker));
+    await sending;
+    await send();
+    if (state.problem) stopped ||= 'hub';
+  } finally { stopSaving = null; set({ saving: null }); }
   return { saved: ok, failed, stopped };
 }

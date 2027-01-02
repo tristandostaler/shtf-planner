@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.78.0
+
+**Saved map areas are on Ready, for everyone**
+- What you save of the **Street**, **Topographic**, **Dark** and **Satellite** maps is now kept on Ready (on the SD card, if that is where its data is) instead of in each browser. Every browser shows what any of them saved, without internet, as long as it can reach Ready.
+- **Open Offline maps once in each browser where you saved maps before.** What it has is then sent to Ready, and removed from the browser only once Ready has it. Keep the page open until the message about sending, under **Maps**, is gone.
+- Areas the Android app or this page could already take from Ready are there at once: nothing needs to be downloaded again.
+- **Clear saved areas of this map** now clears them for every browser.
+
 ## 1.77.1
 
 **Maps and books are found again after changing the SD card**
