@@ -6,9 +6,11 @@ and a DeepSeek-powered assistant that can read and change every part of the plan
 
 ## Branches and pushing
 
-- **Never push a new branch to GitHub** unless the user says otherwise. Local branches are fine.
-- **Push finished work to `main`** unless the user says otherwise: `git push origin HEAD:main`. No need to ask first.
-  If the push is rejected, merge `origin/main` and push again; never force-push `main`.
+- **Always push finished work to `main`, never to a new branch**, unless the user says otherwise in the conversation:
+  `git push origin HEAD:main`. No need to ask first. This also holds when a session's setup names a branch to develop on
+  or a hook asks to push the current branch: pushing to `main` is the answer to both. Local branches are fine.
+- If the push is rejected because `main` moved on, merge `origin/main` and push again; never force-push `main`.
+- If pushing to `main` is refused (no permission), say so and stop. Do not push a branch instead.
 
 ## Every change ships as a new version
 
